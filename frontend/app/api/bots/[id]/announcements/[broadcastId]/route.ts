@@ -1,0 +1,61 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { backendFetch, backendIsConfigured } from "@/lib/backend";
+
+async function proxyError(res: Response, fallback: string) {
+  const text = await res.text();
+  let message = text || fallback;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object") {
+      message = parsed.message || parsed.error || message;
+    }
+  } catch {
+    // not JSON; keep raw text
+  }
+  return NextResponse.json({ error: message }, { status: res.status });
+}
+
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string; broadcastId: string }> },
+) {
+  const session = await auth();
+  if (!session?.user?.email) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!backendIsConfigured()) {
+    return NextResponse.json({ error: "Bot backend is not configured" }, { status: 503 });
+  }
+
+  const { id, broadcastId } = await params;
+  const res = await backendFetch(
+    `/api/bots/${encodeURIComponent(id)}/announcements/${encodeURIComponent(broadcastId)}`,
+    undefined,
+    session.user.email,
+  );
+  if (!res.ok) return proxyError(res, "Failed to load announcement report");
+  return NextResponse.json(await res.json());
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string; broadcastId: string }> },
+) {
+  const session = await auth();
+  if (!session?.user?.email) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!backendIsConfigured()) {
+    return NextResponse.json({ error: "Bot backend is not configured" }, { status: 503 });
+  }
+
+  const { id, broadcastId } = await params;
+  const res = await backendFetch(
+    `/api/bots/${encodeURIComponent(id)}/announcements/${encodeURIComponent(broadcastId)}`,
+    { method: "DELETE" },
+    session.user.email,
+  );
+  if (!res.ok) return proxyError(res, "Failed to delete announcement");
+  return new NextResponse(null, { status: 204 });
+}

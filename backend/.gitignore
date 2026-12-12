@@ -1,0 +1,19 @@
+# IDEs
+.idea/
+.vscode/
+.vim/
+*.iml
+
+# Maven
+target/
+
+# Logs
+*.log
+
+# Local environment — do not commit secrets
+.env
+.env.local
+*.env
+
+# Mac
+.DS_Store

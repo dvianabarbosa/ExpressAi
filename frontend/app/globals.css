@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/* Selector-based dark mode: dark: utilities only apply inside a .dark ancestor,
+   so they're scoped to specific subtrees (e.g. the HR landing) and never triggered
+   globally by a visitor's system color-scheme preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+/* This body rule is unlayered, so it BEATS Tailwind utilities (v4 cascade layers) — the
+   variables must therefore follow the app's .dark class (set by the theme toggle / flavor
+   default), NOT the visitor's OS preference, or unclassed text (h1s etc.) renders near-black
+   on dark surfaces. zinc-950 / zinc-100 to match the dark palette. */
+.dark {
+  --background: #09090b;
+  --foreground: #f4f4f5;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Voice-section waveform. Written as plain CSS rather than a Tailwind theme animation
+   so the keyframes and the reduced-motion opt-out live in one place. Animating scaleY
+   rather than height keeps all 18 bars on the compositor. */
+@keyframes voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-bar {
+  animation: none;
+  transform: scaleY(0.25);
+  opacity: 0.35;
+  transition: opacity 0.3s ease;
+}
+
+.voice-bar[data-playing="true"] {
+  animation: voice-bar 1.05s ease-in-out infinite;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar,
+  .voice-bar[data-playing="true"] {
+    animation: none;
+    transform: scaleY(0.5);
+  }
+}
+
+/* The assistant's pet in the dashboard (spec assistant-appearance). Lists draw it still; only a
+   `.pet-live` wrapper floats and blinks, and never under reduced motion. Same motion as the
+   landing hero, whose own rules live in app/_home/HomeClient.tsx. */
+@media (prefers-reduced-motion: no-preference) {
+  .pet-live .mascot-body { animation: pet-float 4.6s cubic-bezier(.45,0,.55,1) infinite; }
+  .pet-live .mascot-eyes { transform-box: fill-box; transform-origin: center; animation: pet-blink 5.4s infinite; }
+}
+@keyframes pet-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes pet-blink { 0%,93%,97%,100% { transform: scaleY(1); } 95% { transform: scaleY(.08); } }
+
+/* Test chat typing indicator (spec assistant-test-chat): three dots, still under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .test-chat-dot { animation: test-chat-dot 1s ease-in-out infinite; }
+}
+@keyframes test-chat-dot { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }

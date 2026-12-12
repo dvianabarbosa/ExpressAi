@@ -1,0 +1,130 @@
+# Routes the Lightsail container service's single public endpoint to the `web`
+# (Next.js) and `app` (Spring) containers. Replaces the host nginx vhosts
+# app.expressai.bot.conf and www.expressai.bot.conf.
+#
+# TLS terminates at the Lightsail load balancer, so this listens on plain HTTP.
+
+worker_processes auto;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+                    '$status $body_bytes_sent "$http_referer" '
+                    '"$http_user_agent" "$http_x_forwarded_for"';
+    access_log /dev/stdout main;
+    error_log  /dev/stderr warn;
+
+    sendfile      on;
+    server_tokens off;
+
+    # Matches the old host vhost. Bot avatars are posted as data URLs, so this
+    # ceiling is load-bearing, not decorative.
+    client_max_body_size 12M;
+
+    # TLS terminates at the Lightsail load balancer, which forwards plain HTTP.
+    # Using $scheme here would report "http" to the apps and break secure-cookie
+    # handling in both NextAuth and Spring (SESSION_COOKIE_SECURE=true). Trust
+    # the load balancer's header, and default to https when it is absent.
+    map $http_x_forwarded_proto $fwd_proto {
+        default $http_x_forwarded_proto;
+        ''      https;
+    }
+
+    # Sibling containers in the same deployment. UPSTREAM_HOST is substituted by
+    # entrypoint.sh: the documented address form is the service private domain
+    # (expressai.service.local), but same-deployment siblings may also be
+    # reachable on localhost. Left configurable so the answer can be changed
+    # without rebuilding the image.
+    # WEB_HOST / APP_HOST default to UPSTREAM_HOST (entrypoint.sh); the home-server
+    # compose stack sets them to the sibling service names, since compose siblings
+    # are separate hosts rather than one shared network namespace.
+    upstream web { server ${WEB_HOST}:3001; }
+    upstream app { server ${APP_HOST}:8080; }
+
+    # Empty unless DOCS_HOST is explicitly enabled by the home compose stack.
+    include /etc/nginx/docs-enabled/*.conf;
+
+    # ---------------------------------------------------------------------
+    # Default server — answers the health check, and serves the full
+    # application on the service's default *.cs.amazonlightsail.com domain so
+    # the whole stack can be validated before any DNS is moved.
+    # Also the vhost for app.expressai.bot.
+    # ---------------------------------------------------------------------
+    server {
+        listen 80 default_server;
+        server_name app.expressai.bot _;
+
+        include /etc/nginx/snippets/block-scanners.conf;
+
+        # Deployment health check. Exact match, so it wins over the "/" prefix
+        # and never reaches an upstream — the check must not go red because
+        # Next.js is slow to boot.
+        location = /healthz {
+            access_log off;
+            add_header Content-Type text/plain;
+            return 200 "ok\n";
+        }
+
+        # The Instagram Lab renderer is an internal call the backend makes directly to the web
+        # container over localhost:3001. Nothing outside should reach it; without this it would
+        # be served by the catch-all below like any other Next.js route.
+        location ^~ /api/internal/ig/ { return 404; }
+
+        location ^~ /api/internal/voice/  { include /etc/nginx/snippets/proxy.conf; proxy_pass http://app; }
+        location ^~ /api/v1/              { include /etc/nginx/snippets/proxy.conf; proxy_pass http://app; }
+        location ^~ /api/webhooks/whatsapp  { include /etc/nginx/snippets/proxy.conf; proxy_pass http://app; }
+        location ^~ /api/webhooks/instagram { include /etc/nginx/snippets/proxy.conf; proxy_pass http://app; }
+        location ^~ /api/webhooks/stripe    { include /etc/nginx/snippets/proxy.conf; proxy_pass http://app; }
+
+        location / {
+            include /etc/nginx/snippets/proxy.conf;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_pass http://web;
+        }
+    }
+
+    # ---------------------------------------------------------------------
+    # Canonical marketing site.
+    # ---------------------------------------------------------------------
+    server {
+        listen 80;
+        server_name www.expressai.bot;
+
+        include /etc/nginx/snippets/block-scanners.conf;
+
+        location = /healthz {
+            access_log off;
+            add_header Content-Type text/plain;
+            return 200 "ok\n";
+        }
+
+        # The Instagram Lab renderer is an internal call the backend makes directly to the web
+        # container over localhost:3001. Nothing outside should reach it; without this it would
+        # be served by the catch-all below like any other Next.js route.
+        location ^~ /api/internal/ig/ { return 404; }
+
+        location / {
+            include /etc/nginx/snippets/proxy.conf;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_pass http://web;
+        }
+    }
+
+    # ---------------------------------------------------------------------
+    # Apex redirects to www, as the host nginx did.
+    # ---------------------------------------------------------------------
+    server {
+        listen 80;
+        server_name expressai.bot;
+
+        return 301 https://www.expressai.bot$request_uri;
+    }
+}

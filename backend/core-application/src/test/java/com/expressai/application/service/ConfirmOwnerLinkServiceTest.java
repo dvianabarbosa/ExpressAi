@@ -1,0 +1,253 @@
+package com.expressai.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.expressai.application.port.in.ConfirmOwnerLinkUseCase.LinkPreview;
+import com.expressai.application.port.out.AccountSecurityNotifier;
+import com.expressai.application.port.out.BotAdminLinkCodeRepository;
+import com.expressai.application.port.out.BotAdminLinkCodeRepository.PendingConfirmation;
+import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.ConversationRepository;
+import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.UserRepository;
+import com.expressai.application.port.out.WhatsappGateway;
+import com.expressai.application.port.out.WhatsappTemplateGateway;
+import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.LinkTokens;
+import com.expressai.domain.entity.Bot;
+import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.entity.User;
+import com.expressai.domain.id.BotId;
+import com.expressai.domain.id.ConversationId;
+import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.Email;
+import com.expressai.domain.valuetype.WhatsappJid;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class ConfirmOwnerLinkServiceTest {
+
+  private static final Instant NOW = Instant.parse("2026-04-26T15:00:00Z");
+  private static final UserId OWNER = UserId.of("u-1");
+  private static final BotId BOT_ID = BotId.of("bot-1");
+  private static final String PHONE_NUMBER_ID = "PHONE_NUMBER_ID_123";
+  private static final String TOKEN = "the-emailed-token";
+  private static final String TOKEN_HASH = LinkTokens.sha256Hex(TOKEN);
+  private static final WhatsappJid SENDER = WhatsappJid.of("5511999999999@s.whatsapp.net");
+
+  @Mock private BotAdminLinkCodeRepository codes;
+  @Mock private BotRepository bots;
+  @Mock private ConversationRepository conversations;
+  @Mock private WhatsappGateway whatsapp;
+  @Mock private IdGenerator ids;
+  @Mock private Clock clock;
+  @Mock private WhatsappTemplateGateway templates;
+  @Mock private UserRepository users;
+  @Mock private AccountSecurityNotifier notifier;
+
+  private ConfirmOwnerLinkService service;
+
+  @BeforeEach
+  void setUp() {
+    lenient().when(users.findById(OWNER))
+        .thenReturn(Optional.of(User.newSignup(OWNER, Email.of("login@example.com"), NOW)));
+    service = new ConfirmOwnerLinkService(
+        codes, bots, conversations, whatsapp, ids, clock, templates,
+        new AdminLinkAlerts(users, notifier, "https://app.example.test"));
+  }
+
+  private Bot bot() {
+    Bot bot = Bot.create(BOT_ID, OWNER, "Helper", "Friendly", NOW.minusSeconds(86400));
+    bot.attachWhatsappPhoneNumber(PHONE_NUMBER_ID, "+15551234567", NOW.minusSeconds(86400));
+    return bot;
+  }
+
+  @Test
+  void confirmLinksTheBotDeletesRowAndAnnouncesOnTheThread() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    Conversation thread = Conversation.start(ConversationId.of("c-1"), BOT_ID, SENDER, NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("msg-1");
+
+    Optional<LinkPreview> result = service.confirm(TOKEN);
+
+    assertThat(result).isPresent();
+    assertThat(result.get().botName()).isEqualTo("Helper");
+    assertThat(result.get().maskedPhone()).endsWith("999");
+    assertThat(result.get().maskedPhone()).doesNotContain("5511999");
+    assertThat(bot.hasVerifiedAdminPhone()).isTrue();
+    assertThat(bot.adminPhone()).contains("5511999999999");
+    verify(bots).save(bot);
+    verify(codes).delete(BOT_ID);
+    assertThat(thread.isOwnerAdmin()).isTrue();
+    verify(conversations).save(thread);
+    ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+    verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), text.capture());
+    assertThat(text.getValue()).contains("✅");
+    assertThat(thread.messages().get(thread.messages().size() - 1).content())
+        .isEqualTo(text.getValue());
+    // The account's LOGIN address hears about it, never only the bot's own mailbox.
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    verify(notifier).send(eq("login@example.com"), anyString(), body.capture());
+    assertThat(body.getValue()).contains("999").doesNotContain("5511999")
+        .contains("https://app.example.test/dashboard/bots/bot-1/settings")
+        .doesNotContain("Sustituye");
+  }
+
+  @Test
+  void relinkingADifferentPhoneNamesTheReplacedOneInTheAlert() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.linkAdminPhone("34670111222", NOW.minusSeconds(86400));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+
+    service.confirm(TOKEN);
+
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    verify(notifier).send(eq("login@example.com"), anyString(), body.capture());
+    assertThat(body.getValue()).contains("Sustituye a ••••••••222");
+  }
+
+  @Test
+  void aFailedAlertEmailDoesNotBreakTheLink() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    doThrow(new RuntimeException("smtp down")).when(notifier).send(any(), any(), any());
+
+    assertThat(service.confirm(TOKEN)).isPresent();
+    assertThat(bot.hasVerifiedAdminPhone()).isTrue();
+  }
+
+  @Test
+  void confirmingTheLinkProvisionsTheActivityAlertTemplateForTheBotsLanguage() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.setWhatsappBusinessAccountId("waba-1", NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    Conversation thread = Conversation.start(ConversationId.of("c-1"), BOT_ID, SENDER, NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("msg-1");
+    when(templates.listTemplates("waba-1")).thenReturn(List.of());
+
+    service.confirm(TOKEN);
+
+    ArgumentCaptor<WhatsappTemplateGateway.CreateTemplateCommand> cmd =
+        ArgumentCaptor.forClass(WhatsappTemplateGateway.CreateTemplateCommand.class);
+    verify(templates).createTemplate(cmd.capture());
+    assertThat(cmd.getValue().name()).isEqualTo("owner_activity_alert");
+    assertThat(cmd.getValue().language()).isEqualTo("es");
+    assertThat(cmd.getValue().category())
+        .isEqualTo(WhatsappTemplateGateway.TemplateCategory.UTILITY);
+  }
+
+  @Test
+  void anExistingTemplateInTheSameLanguageIsNotRecreated() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.setWhatsappBusinessAccountId("waba-1", NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    Conversation thread = Conversation.start(ConversationId.of("c-1"), BOT_ID, SENDER, NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("msg-1");
+    when(templates.listTemplates("waba-1")).thenReturn(List.of(
+        new WhatsappTemplateGateway.TemplateSummary("t-1", "owner_activity_alert", "PENDING",
+            "UTILITY", "es")));
+
+    service.confirm(TOKEN);
+
+    verify(templates, never()).createTemplate(any());
+  }
+
+  @Test
+  void aTemplateFailureDoesNotBreakTheLink() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.setWhatsappBusinessAccountId("waba-1", NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    Conversation thread = Conversation.start(ConversationId.of("c-1"), BOT_ID, SENDER, NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("msg-1");
+    when(templates.listTemplates("waba-1")).thenThrow(new RuntimeException("graph down"));
+
+    assertThat(service.confirm(TOKEN)).isPresent();
+  }
+
+  @Test
+  void confirmWithUnknownOrExpiredTokenReturnsEmptyAndTouchesNothing() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(anyString(), eq(NOW))).thenReturn(Optional.empty());
+
+    assertThat(service.confirm("stale-token")).isEmpty();
+
+    verify(bots, never()).save(any());
+    verify(codes, never()).delete(any());
+    verify(whatsapp, never()).sendText(any(), any(), any());
+  }
+
+  @Test
+  void previewShowsBotAndMaskedPhoneWithoutLinking() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
+
+    Optional<LinkPreview> result = service.preview(TOKEN);
+
+    assertThat(result).isPresent();
+    assertThat(result.get().botName()).isEqualTo("Helper");
+    assertThat(result.get().maskedPhone()).endsWith("999");
+    verify(bots, never()).save(any());
+    verify(codes, never()).delete(any());
+  }
+
+  @Test
+  void confirmStillLinksWhenTheThreadIsGoneOrTheSendFails() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.empty());
+    doThrow(new RuntimeException("send failed"))
+        .when(whatsapp).sendText(any(), any(), any());
+
+    Optional<LinkPreview> result = service.confirm(TOKEN);
+
+    assertThat(result).isPresent();
+    assertThat(bot.hasVerifiedAdminPhone()).isTrue();
+    verify(bots).save(bot);
+    verify(codes).delete(BOT_ID);
+  }
+}

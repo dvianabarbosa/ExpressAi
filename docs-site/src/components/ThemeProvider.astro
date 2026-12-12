@@ -1,0 +1,49 @@
+---
+// Override of Starlight's ThemeProvider: the docs are a brand surface and open
+// LIGHT by default. Only an explicit picker choice ('dark' or 'auto') changes
+// that; Starlight's default treats "nothing stored" as "follow the OS", which
+// turned the whole site dark on any dark-mode Mac.
+import { Icon } from '@astrojs/starlight/components';
+---
+
+{/* Intentionally inlined to avoid FOUC. */}
+<script is:inline>
+	window.StarlightThemeProvider = (() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const choice =
+			storedTheme === 'dark' || storedTheme === 'light' || storedTheme === 'auto'
+				? storedTheme
+				: 'light';
+		const resolved =
+			choice === 'auto'
+				? window.matchMedia('(prefers-color-scheme: dark)').matches
+					? 'dark'
+					: 'light'
+				: choice;
+		document.documentElement.dataset.theme = resolved;
+		return {
+			updatePickers(theme = choice) {
+				document.querySelectorAll('starlight-theme-select').forEach((picker) => {
+					const select = picker.querySelector('select');
+					if (select) select.value = theme;
+					/** @type {HTMLTemplateElement | null} */
+					const tmpl = document.querySelector(`#theme-icons`);
+					const newIcon = tmpl && tmpl.content.querySelector('.' + theme);
+					if (newIcon) {
+						const oldIcon = picker.querySelector('svg.label-icon');
+						if (oldIcon) {
+							oldIcon.replaceChildren(...newIcon.cloneNode(true).childNodes);
+						}
+					}
+				});
+			},
+		};
+	})();
+</script>
+
+<template id="theme-icons">
+	<Icon name="sun" class="light" />
+	<Icon name="moon" class="dark" />
+	<Icon name="laptop" class="auto" />
+</template>

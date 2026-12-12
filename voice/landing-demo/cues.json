@@ -1,0 +1,77 @@
+{
+  "es": {
+    "durationSeconds": 25.2,
+    "lines": [
+      {
+        "from": "caller",
+        "at": 0.0,
+        "text": "Hola, buenas. ¿Todavía estáis abiertos?"
+      },
+      {
+        "from": "agent",
+        "at": 4.25,
+        "text": "Sí, hasta las once y media. ¿Lo quieres para recoger o a domicilio?"
+      },
+      {
+        "from": "caller",
+        "at": 9.35,
+        "text": "Para recoger. Dos rolls de salmón y una sopa de miso."
+      },
+      {
+        "from": "agent",
+        "at": 15.35,
+        "text": "Perfecto: dos rolls de salmón y una sopa de miso, 18,50 €. Te mando el enlace de pago por WhatsApp y lo tienes listo en veinte minutos."
+      }
+    ]
+  },
+  "en": {
+    "durationSeconds": 20.75,
+    "lines": [
+      {
+        "from": "caller",
+        "at": 0.0,
+        "text": "Hi there — are you still open?"
+      },
+      {
+        "from": "agent",
+        "at": 3.0,
+        "text": "Yes, until half past eleven. Would you like that for pickup or delivery?"
+      },
+      {
+        "from": "caller",
+        "at": 7.95,
+        "text": "Pickup. Two salmon rolls and a miso soup."
+      },
+      {
+        "from": "agent",
+        "at": 11.7,
+        "text": "Perfect — two salmon rolls and a miso soup, €18.50. I'm sending the payment link to your WhatsApp, and it'll be ready in twenty minutes."
+      }
+    ]
+  },
+  "va": {
+    "durationSeconds": 25.25,
+    "lines": [
+      {
+        "from": "caller",
+        "at": 0.0,
+        "text": "Hola, bones. Encara esteu oberts?"
+      },
+      {
+        "from": "agent",
+        "at": 4.5,
+        "text": "Sí, fins a les onze i mitja. El vols per a recollir o a domicili?"
+      },
+      {
+        "from": "caller",
+        "at": 9.45,
+        "text": "Per a recollir. Dos rolls de salmó i una sopa de miso."
+      },
+      {
+        "from": "agent",
+        "at": 14.65,
+        "text": "Perfecte: dos rolls de salmó i una sopa de miso, 18,50 €. T'envie l'enllaç de pagament per WhatsApp i el tens llest en vint minuts."
+      }
+    ]
+  }
+}

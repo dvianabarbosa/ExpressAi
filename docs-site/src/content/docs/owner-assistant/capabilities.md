@@ -1,0 +1,46 @@
+---
+title: What the owner assistant can do
+description: Understand the owner assistant's tools, immediate actions and permission boundaries.
+---
+
+The owner assistant answers only on the WhatsApp number linked to this bot. It is separate from the customer assistant and works with this bot's data and connected accounts.
+
+## Ask for help
+
+- Get a business overview, metrics and the bot's available automations.
+- Read and change supported automation settings. Changes still require the relevant feature and valid settings.
+- Set a one-time reminder for yourself, even when customer daily reminders are off.
+- Create a Google Calendar event using the calendar selected for this bot.
+- List recent customer conversations and read a thread to understand what happened.
+- Read the saved website knowledge, search the web and inspect public pages.
+- Search and read email when inbox reading is enabled; draft a new email or a reply for confirmation.
+
+When a reply relies on web pages, the assistant's sources are checked automatically. A claim the cited page does not clearly support is listed under **⚠️ Couldn't confirm from the source:** at the end of the reply; check those before acting on them.
+
+Be specific about dates, recipients and which setting to change. Times use the business clock; reminder, order-cutoff or operating-hours timezone overrides can affect that clock. Ask the assistant to state the timezone if a time matters.
+
+## It remembers you
+
+The assistant saves facts you tell it — your suppliers, how you like reports, who your accountant is — and uses them later without being asked. Say "remember that…" to save something on purpose, or "forget…" to remove it. To see or edit everything it has saved, open **Conversations**, select your owner thread and use the **Memory** panel, as for [customer memory](/conversations/customer-memory/).
+
+Memory has the same limits as customer memory (up to 20 facts). `/reset`, **Reset chat memory** and unlinking the number clear it. It belongs to the linked owner thread: if you link a different phone, the assistant starts with an empty memory.
+
+## Answer website visitors
+
+If your website's chat widget is connected through the [web chat API](/developers/rest-api/), a visitor who asks for a person reaches you here. Each visitor message arrives as **🌐 Web #CODE · name**, where the code tells visitors apart. To answer, **swipe-reply** to that message in WhatsApp: your reply goes straight to the visitor's chat window and the assistant does not see it. A message you send without quoting a visitor's message goes to the assistant as usual.
+
+Outside WhatsApp's 24-hour window you get one alert per visitor instead, and the held messages arrive when you next write to the bot. Every visitor also appears in **Conversations** with a **Web** badge, so you can answer from the dashboard too.
+
+## Work in the background
+
+For something bigger than one answer — a long supplier search, reading a week of conversations, comparing several websites — the assistant will say it is working on it in the background and write back on the same chat when done. Ask "how is it going?" any time, or tell it to cancel.
+
+## Respect the boundaries
+
+Reading information, changing supported automations, scheduling your reminder and creating a calendar event do not require a YES message. Email sends and replies do. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
+
+The assistant cannot use a searched phone number for cold WhatsApp outreach. WhatsApp requires prior opt-in, and Instagram messaging can only reply to conversations the other person started. A public handle is not permission or an API destination for unsolicited DMs.
+
+It does not manage Instagram Lab posts or send dashboard announcements through chat. Review searched facts and email recipients before approving outreach; a draft is not proof of sending.
+
+See [confirmations and commands](/owner-assistant/confirmations-and-commands/) and [email and alerts](/owner-assistant/email-and-alerts/).

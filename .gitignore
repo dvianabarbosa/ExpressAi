@@ -1,0 +1,80 @@
+# Local environment — never commit secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# IDEs
+.idea/
+.vscode/
+.vim/
+*.iml
+
+# macOS
+.DS_Store
+
+# Backend (Maven)
+backend/**/target/
+
+# Backend local bot content/assets (per-bot knowledge files, not source)
+backend/bot-assets/
+
+# Frontend (Next.js / Node)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+frontend/build/
+frontend/coverage/
+frontend/*.log
+
+# Docs site (Astro / Starlight)
+docs-site/node_modules/
+docs-site/dist/
+docs-site/.astro/
+
+# Logs
+*.log
+backend/Clean Architecture A Craftsman Guide to Software Structure and Design.pdf
+
+# Claude tools
+claude_tools/.venv/
+claude_tools/__pycache__/
+
+# Claude Code local state (worktrees hold a nested .git; local settings are per-machine)
+.claude/worktrees/
+.claude/settings.local.json
+
+# Subagent-driven development scratch (ledger, briefs, review packages)
+.superpowers/
+
+# Agent skills and tool state live with the operator, not in the public tree
+.bob/
+.agents/
+.claude/skills/
+skills-lock.json
+/marketing/
+
+# voice agent secrets/venv
+voice/.env
+voice/.venv/
+voice/__pycache__/
+
+# Python bytecode cache — any location (e.g. voice/landing-demo/__pycache__/)
+__pycache__/
+
+# Home-server deploy: rendered env files must never land in the repo
+# (deploy/home/render-env.py writes to a temp dir; this guards a local render).
+deploy/home/secrets/
+deploy/home/**/*.env
+
+# Operator-only agent notes (imports the private operator repository)
+CLAUDE.local.md
+
+# Self-hosting: optional per-service settings read by docker-compose.yml
+/backend.env
+/web.env
+/voice.env
+/backups/

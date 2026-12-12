@@ -1,0 +1,48 @@
+---
+title: O que o assistente do proprietário pode fazer
+description: Entenda as ferramentas, ações imediatas e limites de permissão do assistente do proprietário.
+translation: generated
+source_hash: e1c35652e307b2b4430d191e0156175d441fb84d0e3f572decf8b41efe5ae5af
+---
+
+O assistente do proprietário responde apenas no número do WhatsApp vinculado a este bot. Ele é separado do assistente do cliente e trabalha com os dados deste bot e as contas conectadas.
+
+## Peça ajuda
+
+- Obtenha uma visão geral do negócio, métricas e as automações disponíveis do bot.
+- Leia e altere as configurações de automação compatíveis. As alterações ainda exigem o recurso relevante e configurações válidas.
+- Defina um lembrete único para você mesmo, mesmo quando os lembretes diários do cliente estiverem desativados.
+- Crie um evento no Google Agenda usando o calendário selecionado para este bot.
+- Liste conversas recentes de clientes e leia uma conversa para entender o que aconteceu.
+- Leia o conhecimento salvo do site, pesquise na web e inspecione páginas públicas.
+- Pesquise e leia e-mails quando a leitura da caixa de entrada estiver habilitada; redija um novo e-mail ou uma resposta para confirmação.
+
+Quando uma resposta depende de páginas da web, as fontes do assistente são verificadas automaticamente. Uma afirmação que a página citada não sustenta claramente é listada em **⚠️ Couldn't confirm from the source:** ao final da resposta; verifique essas afirmações antes de agir com base nelas.
+
+Seja específico sobre datas, destinatários e qual configuração alterar. Os horários usam o relógio do negócio; substituições de fuso horário de lembrete, prazo limite de pedidos ou horário de funcionamento podem afetar esse relógio. Peça ao assistente para informar o fuso horário quando o horário for importante.
+
+## Ele lembra de você
+
+O assistente salva fatos que você conta a ele — seus fornecedores, como você prefere os relatórios, quem é seu contador — e os usa depois sem que você precise pedir. Diga "remember that…" para salvar algo de propósito, ou "forget…" para removê-lo. Para ver ou editar tudo o que foi salvo, abra **Conversations**, selecione sua conversa de proprietário e use o painel **Memory**, assim como na [memória do cliente](/pt-br/conversations/customer-memory/).
+
+A memória tem os mesmos limites da memória do cliente (até 20 fatos). `/reset`, **Reset chat memory** e desvincular o número a apagam. Ela pertence à conversa do proprietário vinculada: se você vincular um telefone diferente, o assistente começa com uma memória vazia.
+
+## Responda a visitantes do site
+
+Se o widget de chat do seu site estiver conectado por meio da [API de chat web](/pt-br/developers/rest-api/), um visitante que pedir para falar com uma pessoa chega até você aqui. Cada mensagem de visitante chega como **🌐 Web #CODE · name**, em que o código diferencia os visitantes. Para responder, **swipe-reply** a essa mensagem no WhatsApp: sua resposta vai direto para a janela de chat do visitante e o assistente não a vê. Uma mensagem que você envia sem citar a mensagem de um visitante vai para o assistente normalmente.
+
+Fora da janela de 24 horas do WhatsApp, você recebe um alerta por visitante em vez disso, e as mensagens retidas chegam na próxima vez que você escrever para o bot. Cada visitante também aparece em **Conversations** com um selo **Web**, para que você também possa responder pelo painel.
+
+## Trabalhe em segundo plano
+
+Para algo maior do que uma única resposta — uma pesquisa longa de fornecedores, a leitura de uma semana de conversas, a comparação de vários sites — o assistente dirá que está trabalhando nisso em segundo plano e escreverá de volta na mesma conversa quando terminar. Pergunte "how is it going?" a qualquer momento, ou peça para cancelar.
+
+## Respeite os limites
+
+Ler informações, alterar automações compatíveis, agendar seu lembrete e criar um evento no calendário não exigem uma mensagem de SIM (YES). Envios e respostas de e-mail exigem. Há um limite de segurança de 200 interações de IA do proprietário por dia; pesquisas podem demorar mais do que uma conversa comum.
+
+O assistente não pode usar um número de telefone pesquisado para contato frio pelo WhatsApp. O WhatsApp exige opt-in prévio, e as mensagens do Instagram só podem responder a conversas iniciadas pela outra pessoa. Um nome de usuário público não é permissão nem um destino de API para DMs não solicitadas.
+
+Ele não gerencia publicações do Instagram Lab nem envia anúncios do painel pelo chat. Revise os fatos pesquisados e os destinatários de e-mail antes de aprovar um contato; um rascunho não é prova de envio.
+
+Consulte [confirmações e comandos](/pt-br/owner-assistant/confirmations-and-commands/) e [e-mail e alertas](/pt-br/owner-assistant/email-and-alerts/).

@@ -1,0 +1,74 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── NextAuth Models ──
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique @db.VarChar(191)
+  emailVerified DateTime?
+  image         String?   @db.Text
+  password      String?   @db.VarChar(191)
+  accounts      Account[]
+  sessions      Session[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String  @db.VarChar(191)
+  providerAccountId String  @db.VarChar(191)
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String? @db.Text
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @db.VarChar(191)
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String @db.VarChar(191)
+  token      String @unique @db.VarChar(191)
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Emails granted dashboard access (invite-only). Existing User rows are
+// grandfathered by the signIn callback, so this table only gates new accounts.
+model AllowedEmail {
+  email     String   @id @db.VarChar(191)
+  note      String?  @db.VarChar(191)
+  createdAt DateTime @default(now())
+}
+
+model DemoRequest {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @db.VarChar(191)
+  message   String?  @db.Text
+  createdAt DateTime @default(now())
+}

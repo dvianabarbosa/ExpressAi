@@ -1,0 +1,22 @@
+---
+title: Create your assistant
+description: Give your assistant an identity and instructions, then test safely before allowing customer replies.
+---
+
+An assistant is one bot with its own settings, knowledge, conversations, and channel connections. Before starting, [sign in](/getting-started/account/) and prepare a short description of your business and how you want customers treated.
+
+## Create the bot
+
+1. From **Summary** or **My Bots**, select **+ Create Bot**.
+2. Enter **Bot name**, usually the business name customers recognise.
+3. Fill in **Personality prompt**. Explain the assistant's role, tone, services, boundaries, and when it should ask a person for help. For example: “Answer briefly and politely. Ask which service the customer needs. Do not invent prices or promise unavailable appointments.”
+4. Optionally add an **Avatar (optional)** using **Upload image**.
+5. Select **+ Create Bot** and wait for the assistant's page to open. If creation fails, read the displayed error before trying again; your plan may limit how many bots you can create.
+
+Keep reusable business facts in the [business profile](/settings/business-profile/) and longer reference material in [knowledge documents](/settings/knowledge/). Instructions alone do not enable bookings, payments, or other integrations.
+
+## Test before going live
+
+New bots start in **Whitelist** mode and do not automatically answer ordinary customers. After [connecting WhatsApp](/getting-started/connect-whatsapp/), open **Settings**, then **General**, and add a second phone's number to **Whitelist numbers** in international format. Select **Save Changes** and message the business from that phone.
+
+Check factual answers, tone, and handoff behaviour in **Conversations**. Edit and save the instructions as needed. When ready, change **Reply mode** to **All** and save. Connection alone does not remove the testing restriction; see [General settings](/settings/general/).

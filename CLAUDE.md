@@ -1,0 +1,573 @@
+# ExpressAi
+
+## Deploying
+
+Self-hosters follow `docs/self-hosting/`. `deploy/home/deploy-home.sh` ships the compose stack in
+`deploy/home/` to a server over ssh. It requires `HOME_HOST` (`user@host`) and has no default;
+`--build` rebuilds the jar and images first, `--config` pushes only env and compose changes.
+Never commit hostnames, addresses, account ids or secrets: they belong in the operator's private
+configuration.
+
+## Design Context
+
+- `PRODUCT.md` (repo root) — strategic design context: register **product** (owner dashboard is the primary surface; www/hr landings are brand surfaces), platform web, users, positioning ("business-in-a-bot"), personality (sharp, fast, pro), anti-reference (Enterprise SaaS), WCAG AA + mobile-first.
+- `DESIGN.md` (repo root) — the visual system ("The Back Office"): zinc dual-theme, single Signal Green `#25D366` accent, flat border-drawn depth, 14px UI baseline. Frontmatter tokens are normative.
+
+Read both before any frontend design or UI work in `frontend/`.
+
+## Credential storage and log content
+
+OpenSpec change `openspec/changes/archive/2026-12-09-account-secrets-one-door/`.
+
+- **Credential storage**: Every credential stored to act on a customer's behalf (Instagram access
+  tokens, Google Calendar/Gmail access and refresh tokens, SMTP/IMAP passwords, webhook signing
+  secrets) is encrypted at rest using `SecretCipher` (AES-256-GCM, `v1:` prefix).
+  **A new stored credential goes through `SecretCipher` in its adapter**. Reads accept legacy plain
+  text transparently via `SecretCipher.readStored`. The web app never stores credentials or assistant
+  data.
+- **Log content**: Application logs of the backend and web app never contain customer-written text
+  (message content, transcripts, email bodies, assistant replies) or credentials (tokens, passwords,
+  API keys, secrets). Logs record ids, counts, durations and statuses only. External provider error
+  response bodies must be passed through `LogText.bounded` (300 chars max).
+
+## Assistant-first dashboard: pet avatars and the test chat
+
+OpenSpec change `openspec/changes/archive/2026-12-11-assistant-first-dashboard/`. The owner builds an **assistant**;
+WhatsApp is its main channel, not a prerequisite. Owner-facing copy says "assistant"; routes,
+APIs, tables and classes stay `bots`.
+
+**Pet avatar** (`bots.avatar_mascot`, `avatar_hair`/`avatar_hair_color`/`avatar_glasses`):
+the landing's `AssistantMascot` in one of seven colours, optionally with hair (long, curly, bun),
+a hair colour and glasses. The lists live in `frontend/lib/assistant-pets.ts` AND the enums
+`AssistantPetColor`, `AssistantPetHair`, `AssistantPetHairColor` and `AssistantPetGlasses` (change
+both sides together; each enum's `*Test` pins the list). The look is the `PetLook` value type
+(`hair` and `hairColor` both set or both null) and is saved and cleared as a whole. Choosing a pet
+stores its look plus a 512 px JPEG render in `avatar_url` (rendered in the browser by
+`AvatarField`), so the WhatsApp push and every image reader work unchanged. **Pet or photo, never
+both**: `Bot.changeAvatar` (photo, URL, removal, WhatsApp import) clears the whole look, accessories
+included; `Bot.choosePet` refuses a pet without a `data:image/jpeg` render. No pet and no photo
+renders as the green pet. The pet colour is identity, never UI accent (DESIGN.md).
+
+**Test chat** (`POST /api/bots/{id}/test-chat`, `TestChatService`): the owner talks to the
+assistant from its page with no channel connected. **Stateless**: the browser keeps the
+transcript in `sessionStorage` and sends the last 20 turns (2 000 chars each, new message ≤ 2 000);
+nothing is persisted, so it never touches conversations, metrics, alerts or memory. The prompt is
+the WhatsApp turn's per-business half, `CustomerTurnContext` (built by
+`IngestIncomingWhatsappMessageService.customerTurnContext`, which the WhatsApp turn itself uses),
+with empty per-customer parts plus a TEST MODE directive. **Every tool call is stubbed
+generically**, with no per-tool branch, so a tool added later is stubbed by default; never add
+a "real" branch there. 404 for a bot the caller does not own, 400 bad input, 429 +
+`retryAfterSeconds` past 30 messages per bot per 10 min (in-memory `TestChatRateLimiter`,
+single-instance only), 402 `spend_cap_reached` once the platform allowance is used and the
+owner has no working Anthropic key (the panel then links to `/dashboard/billing#ai-keys`; with
+the owner's own key the call is made on it and recorded `OWNER`), 502 `model_unavailable` when the model
+call fails (logged `[test-chat]` WARN; the panel puts the message back in the input). Opens `SpendAttribution.forBot` and checks
+`canSpend(botId, ANTHROPIC)` itself.
+
+## Assistant supervisor and the owner thread
+
+OpenSpec change `openspec/changes/archive/2026-12-09-assistant-supervisor/`. The assistant the owner
+creates supervises its channel agents. Channel agents still answer customers on their own; the
+supervisor never sits between a customer message and its reply.
+
+**Owner thread**: one `OWNER_ADMIN` conversation per bot on the `DASHBOARD` channel
+(`OwnerThreadService`, `/api/bots/{botId}/owner-thread`), no phone needed, the "Ask about your
+business" mode of the assistant page. A message is stored and answered through the burst queue;
+the panel polls. **Never call `whatsapp.sendText` on an owner thread**: every owner-facing post
+goes through `OwnerThreadMessenger`, which picks WhatsApp or the dashboard by channel. Dashboard
+threads are refused by dashboard replies and `/api/v1/messages`.
+
+**Connect cards** (`openspec/changes/assistant-connects-channels/`, `assistant-connects-google/`): an assistant message on the owner thread may carry `messages.action_card`
+(`CONNECT_WHATSAPP` / `CONNECT_INSTAGRAM` / `CONNECT_GOOGLE`). A card stores no state; the page draws
+"Connect" or "Connected" from live state. **The agent offers, it never connects**: `offer_connection`
+(`whatsapp|instagram|google`, chat mode only) puts a card on its reply, and the `channels:` and
+`tools:` lines of `bot_context` are its only evidence of a connection. **Calendar and Gmail are
+integrations (tools), never a `ConversationChannel`**: one Google consent connects both
+(`GOOGLE_CALENDAR` + `GMAIL`, only the granted scopes, no `include_granted_scopes`), and an existing
+SMTP mailbox stays the email sender. A consent fills a tool that is not connected yet but **replaces
+a connected one only when started from that tool's own Settings button** (`type=GOOGLE_CALENDAR` /
+`GMAIL`); the assistant page, card and pet drop send `GOOGLE`, so the owner picking another Google
+account there never re-points a working Gmail or Calendar. A new assistant with no channel is greeted once with a WhatsApp card
+(`conversations.owner_greeted_at` compare-and-set, no model call, not unread), and
+`AnnounceChannelService` posts a fixed line when WhatsApp, Instagram or Google connects — **a new
+path that connects a channel or tool must call it**. On the page, the card, the channel button and
+dragging the pet all use one flow (`useWhatsappConnect` / `useInstagramConnect` /
+`useGoogleConnect`).
+
+**Levers** (`SupervisorLevers`): note, pause, resume, flag, on one WhatsApp / Instagram customer
+thread of the same bot; never owner or web threads; in a wake only the
+conversations that caused it. Each one is posted to the owner thread and logged as SUPERVISOR.
+The **note** (≤500 chars) rides the uncached trailing context of the next channel turn (or the
+next call), is used once or expires in 24 h, and never widens the bot's rules.
+
+**Everything else is a proposal** (`assistant_proposals`, Approve/Decline cards, 7-day expiry,
+compare-and-set so a double click runs once; EXECUTED / CANCELLED / FAILED / EXPIRED). Approved
+knowledge entries (`bot_knowledge_entries`, Settings → General → Assistant notes) reach every
+channel as the "assistant notes" document.
+
+**Activity journal**: the `assistant_activity` SQL view, derived from what channels already store.
+`query_activity` answers counts from it, never from transcripts. **A new bulk sender must set the
+message `origin`**, or its sends count as customer replies. Reading several conversations goes
+through the read-only `delegate_read` sub-agent; one raw transcript per turn at most.
+
+**Proactive** (`SupervisorService`, off unless `SUPERVISOR_ENABLED=true`): wakes on handoff,
+unanswered customer (10 min) and paid order, coalesced over 5 min, 12 a day per bot; daily brief
+from 08:00 bot time; urgent email ≤1 per 15 min over platform mail. **No proactive model call once
+the account has used 50% of its spend cap** (`SpendGuard.usedFraction`); counts-only brief and
+urgent emails continue. A skipped or failed wake still posts a fixed line to the thread.
+
+## Inbound message handling
+
+Inbound WhatsApp text and uncaptioned photos do **not** answer inline. They record their bubble,
+then queue an AI turn in `pending_ai_turns` that fires once the customer stops typing (3s idle,
+12s cap) so a burst of messages gets one merged reply. Deterministic paths — commands, buttons,
+catalog, checkout, referral, parking — still answer on the request thread.
+
+## Customer memory
+
+Every bot remembers facts about ONE customer of THAT bot (`conversations.customer_memory` JSONB,
+`CustomerMemory`: ≤20 facts, keys ≤40 / values ≤200 code points, sanitised like
+`contact_name`). Written by
+the unconditional `remember_customer_fact` tool (`CustomerMemoryTool`, shared by the WhatsApp and
+Instagram dispatchers; blank value = forget; forgetting an unknown key is reported as
+"Nothing to forget" so the model cannot confirm a deletion that never happened) and by the
+owner's Memory panel in the thread header (`PUT /api/conversations/{id}/memory`, replace
+semantics, rejects over-cap input instead of truncating). Read back as the `CUSTOMER MEMORY`
+section of the **uncached trailing context** on WhatsApp, Instagram and voice
+(`CustomerMemory.promptSection()`, never in the cached per-bot prefix). **Mark delivered keeps
+it; every reset clears it** — the one rule is `Conversation.resetAiContext`, which all four reset
+callers share. Per bot only: nothing flows between bots or between WhatsApp and Instagram threads
+of the same person. No background extraction pass, no voice write tool, no customer-side
+"forget me". **The owner agent has the same store on its OWNER_ADMIN thread**:
+`remember_owner_fact` (ungated, `CustomerMemoryTool` with `Audience.OWNER`) writes the owner
+thread's `customer_memory`, `OwnerAgentService.buildBotContext` renders it as the `owner memory`
+block every turn, and the prompt tells the agent to save facts unprompted and use them
+unprompted. Same caps, same reset rule (`/reset`, the dashboard button and unlink clear it), and
+the dashboard Memory panel on the owner thread edits it. Facts do not carry over when a different
+phone is linked (they live on the thread, not the bot).
+
+## Account spend monitor
+
+Every paid provider call (Anthropic, Gemini, OpenAI Whisper/TTS, TypeSafe) writes one
+`usage_events` row priced **at record time** in micro-USD from `expressai.spend.prices`.
+Gateways report through
+the `UsageMeter` port (setter-injected, NOOP in hand-built tests); the meter never throws. The bot
+comes from `SpendAttribution`, a thread-local scope the owning use case opens
+(`try (var s = SpendAttribution.forBot(id))`) — **a new entry point that makes a paid call must
+open one**, or its spend shows up as "unattributed" on the admin page. Open it inside the
+executor task, never around the submit. Voice calls are priced at report time from
+`voice_calls.duration_seconds`. Operator page `/admin/spend` (Next `lib/admin.ts` + backend
+`expressai.admin.emails`), hourly threshold emails (daily $2 / monthly $15, once per period via
+`spend_alerts`) and an 08:00 Madrid digest to `expressai.spend.alerts.to`. A new model needs a
+price row or it records at zero cost with a one-time WARN. Rows with `estimated = true` are a one-off
+backfill for replies sent before metering — shown with "~", never used by alerts.
+
+**Monthly AI spend cap**:
+**Every plan** gets the same $2/month platform allowance (`expressai.spend.monthly-caps-usd`,
+`users.spend_cap_micros` overrides: NULL = plan default, negative = uncapped/sponsored) and it
+counts **platform-paid calls only**: `usage_events.paid_by` and `voice_calls.paid_by`
+say who paid, and only `PLATFORM` rows count toward the cap and the alert emails. The admin
+spend page shows `OWNER` spend apart (`ownerPaid`) and the abuse alerts never see it.
+`SpendBudgetService` is the `SpendGuard` (60 s cache, fails open). **A new paid gateway call
+takes its key from `AiCredentials.resolve`**, which also admits it against the allowance (see
+Owner AI keys below), and a new user-facing entry point should check
+`canSpend(botId, provider)` itself so the user gets a real answer instead of a failure. Customers get one
+`SpendCapNotice` per conversation per month; owners get emails at 80 %/100 % and a dashboard
+banner, both pointing to the AI keys card.
+
+**Owner AI keys** (spec `openspec/changes/byok-ai-keys`): owners bring their own
+Anthropic, OpenAI and Gemini keys (`/dashboard/billing#ai-keys`, `AccountAiKeysController`, keys
+encrypted with `SecretCipher`, API and logs show only the last 4). **A new paid gateway call must
+take its key from `AiCredentials`** (`resolve`, or `resolveContinuing` inside a running turn), never
+from its own config: the owner's key wins, the platform key is used only inside the allowance, and
+an `AiCredential` carries `paidBy` so the call is recorded right. **A key the provider refuses
+never falls back to a platform key**: the key goes `FAILING` (fixed reason code, never the
+provider's text), the owner gets one email and a banner, and that provider behaves as if no key
+and no allowance existed (`AiKeyUnavailableException`). Accounts uncapped before this change keep
+platform keys for 30 days (`users.platform_ai_grace_until`, emails at start and 7 days before
+the end). Voice calls need a paid plan plus an OpenAI key (or a sponsored account): `/session`
+returns the owner's `openaiApiKey` and `paidBy`, the agent builds its OpenAI models with it,
+records `paidBy` on `/calls`, and never logs it.
+
+## Template messages & relay-only bots
+
+`POST /api/v1/template-messages` (API key,
+`INTEGRATIONS`) sends an APPROVED template to any E.164 number from the key's bot WABA
+(`SendApiTemplateMessageService`: validate → claim `Idempotency-Key` in `api_idempotency_keys` →
+check the template against `listTemplates` (5-min cache) → `WhatsappGateway.sendTemplateClassified`,
+the one send path that turns Meta refusals into `WhatsappSendException(metaCode)`; every other
+`sendTemplate` caller is untouched). Errors use `{"code","message"}` through
+`TemplateMessagesExceptionHandler`, scoped to that controller only — the rest of the API still uses
+`{"error",…}`. A claim is released when the send provably did not happen and **kept** (5-min stale
+window) only on a transport failure, because Meta has no idempotency of its own; only successes
+are stored/replayed. `message.received` is the opt-in webhook event: `WabaWebhookController` calls
+`RelayInboundWhatsappMessageUseCase` ahead of ingest for `text` and template `button` messages
+only, dedup key `relay:<wamid>` (in-memory `ProcessedMessageStore`, single instance). The dashboard
+never pre-selects it for new endpoints. `bots.inbound_relay_only` (`PUT /api/bots/{id}/inbound-relay`,
+no UI yet) makes `ingestFor` return `IGNORED_REPLY_MODE` before any AI/command/button path; the
+event still fires because the adapter publishes it first. `fl_agent_reply_ack` is registered with
+wording around the variable (Meta rejects a body that is only `{{1}}`).
+
+## Web chat relay
+
+A website visitor can talk to the bot's owner through the OWNER_ADMIN thread. `/api/v1/web-chats` (API key,
+`INTEGRATIONS`) opens a session and posts visitor messages; `WebChatRelayService` forwards each one
+into the admin thread as `🌐 Web #CODE · name` with the owner-alert branch (free-form in the 24h
+window, one `owner_web_chat_alert` template per session outside it, else HELD and flushed in
+`maybeHandleOwnerThread` on the owner's next message). The owner answers by **swipe-reply**: the
+webhook's `context.id` (text only) rides as `IngestCommand.quotedMessageId`, and a quote of a
+forward's wamid is relayed back to the session (`RELAYED_TO_WEB_CHAT`, owner bubble recorded, no
+agent turn, a pending YES/NO action left alone). Any other quote goes to the agent unchanged. A
+visitor has no phone number — the code (and optional name) is how the owner tells them apart.
+**Every session is also a WEB-channel conversation** (jid `<session>@web`, named
+`Web #CODE · name`): visitor messages land there as USER messages, the admin phone is optional
+(no phone → `delivery: "received"`, dashboard only), and a dashboard reply on a WEB thread goes to
+the widget through `WebChatRelayUseCase.deliverToVisitor`. WEB threads never get automated sends:
+bulk senders skip non-WHATSAPP, `ConversationMessenger.canSend` is false, `/api/v1/messages` refuses.
+
+Every bot has a contact directory (`bot_contacts`). A **muted** row silences the bot for
+that number BEFORE its first message: `IngestIncomingWhatsappMessageService.resolveConversation`
+(the one place every inbound path resolves its thread) pauses the thread with
+`conversations.paused_by_contact` so every existing `isBotPaused()` branch and every pause-aware
+sender (reminders, broadcasts, batch settlement) apply unchanged. The live admin line and
+Instagram jids are exempt. **The list is the only source of truth**: dashboard Resume and
+`/bot <number>` unmute the contact; bare `/bot` and the bot card's paused badge skip
+contact-paused threads. Muting/unmuting in Settings pauses/resumes the thread immediately.
+The owner is alerted through the conversation-alerts digest (`Kind.MUTED_CONTACT`, one line per
+burst, hourly rule anchored on the newest USER bubble BEFORE the new one, so `recordVisit` is not
+reused). Rows come from Settings → General → Contacts (MANUAL, muted) or, when
+`bots.phone_contacts_sync` is on (coexistence only), from the `smb_app_state_sync` webhook
+(`SyncPhoneContactsService`: new PHONE rows arrive muted, edits refresh the name only, removes
+delete PHONE rows only; MANUAL rows are never touched by the phone). Enabling the switch requests
+Meta's one-shot full pull (`WabaCoexistenceGateway`, `POST /{phone}/smb_app_data`); Meta allows
+it once per onboarding, so a refusal is surfaced on the card, not treated as an error. No CSV /
+Google import, no owner-agent tools, no voice-call gating yet. The customer-facing guide in pt-BR is at `docs/user-guide/contatos-silenciados-pt-BR.md` (+ `.html`),
+and the English user guide covers it in §5.1 / §6.2 / §10.
+
+## Attaching a number already in a WABA (operator)
+
+Embedded Signup cannot onboard a number in ExpressAi's OWN portfolio (Meta: "… isn't a valid
+Business ID"). The bot page's operator-only "Attach a number already in a WABA" form
+(`POST /api/whatsapp/attach-existing`, `expressai.admin.emails`, `AttachExistingWhatsappNumberService`)
+binds a bot by (WABA id, phone number id): it reads `GET /{waba}/phone_numbers` with the platform
+token FIRST and refuses a pair Meta does not list (wrong id, or the WABA no longer shared — Graph
+100/33), then subscribes the app, stores Meta's display digits, sets coexistence from
+`is_on_biz_app`, goes CONNECTED and never `/register`s. Operator-only because the platform token
+reads every customer's WABA. Refuses a bot that already has a different number and a number on
+another bot. Replaces a hand-written `UPDATE bots …`.
+
+**Meta sends a WABA's webhooks only to subscribed apps**, and a missing subscription is silent: the
+bot stays CONNECTED and sending works (seen once with `subscribed_apps` returning `[]`).
+Every path that binds a WABA must call `WabaAppSubscriptionGateway.subscribeApp` (onboarding,
+attach-existing, and settings when the WABA id changes; create-with-number carries no WABA id).
+Disconnect unsubscribes only when no other bot still references the WABA.
+`CheckWabaSubscriptionsService` (1 min after boot, then every 15 min) reads `subscribed_apps` for
+each WABA with a CONNECTED bot, WARNs `[waba-subscription]` and re-subscribes when the app is
+missing; an unreadable WABA (100/33, share lost) and CONNECTED bots without a WABA id are WARNed,
+not fixed. Nothing reaches the dashboard yet.
+
+## Catalogs
+
+Products live **only in Meta**. A bot's CATALOG asset holds Meta coordinates plus `origin` (CREATED / ATTACHED) and
+`waba_connected_at`; Settings → Catalog manages the catalog and its products through
+`MetaCatalogGateway` (product CRUD). Meta refuses catalog creation and WABA connection over the API
+for SMB businesses ("(#10) SMB business type"), so the dashboard is attach-only and "Check connection"
+only READS `GET /{waba}/product_catalogs`; the owner connects the catalog in WhatsApp Manager. Every reader — chat `menú` product_list, the
+`create_order_checkout` tool (`{retailer_id, quantity}`), voice ordering, `GET /api/v1/products`, the
+batch pre-order gate — goes through `CatalogProductCache` (5-min TTL, invalidated on every write and
+stock change). Stock is Meta `inventory`: the Stripe webhook decrements it after a paid order and
+marks the product out of stock at 0. `bot_sellables` and the Stripe Product/Price mirror are gone;
+`payment_items` is keyed by `retailer_id`. Retailer ids are generated from the name and
+never change. The voice wire field is still called `sellableId` and carries the retailer id.
+The pasted Stripe Payment Link asset type (PAYMENT `bot_assets`, `share_payment_link` tool) is gone: the catalog checkout is the only chat payment path, and the settings tab is
+named **Catalog** because that is all it holds. Stripe Connect itself stays in Integrations.
+
+## Google Calendar picker
+
+Each bot's GOOGLE_CALENDAR integration may name ONE calendar of the connected account
+(`integrations.calendar_id` / `calendar_name`). Every calendar read and write —
+the booking mirror, `check_calendar`, the chat `create_event` tool and the owner agent's
+`create_calendar_event` — resolves the id through the single helper
+`CalendarGateway.calendarIdOf(Integration)`; a null choice is `primary`, which is what every
+connection made before the picker uses. Never hard-code `primary` anywhere else.
+`ChooseCalendarService` re-validates the chosen id against a fresh `listCalendars` (accessRole
+owner/writer only), stores the name Google reports as a snapshot for the card, and the picker
+lives inside Settings → Integrations → Google Calendar (shown only while connected). Google
+`refresh` keeps the choice; a reconnect keeps it only if the new account still lists it as
+writable (else back to `primary`); `disconnect()` clears it. `GoogleAccessTokens` is the one
+refresh-on-expiry helper the customer path, the owner agent and the picker share.
+
+## Voice calls: self-serve, voicemail then call button, per bot
+
+**Voice calls are self-serve.** Every bot holds
+`VOICE_CALLS` (`Bot.create` + backfill, like `INSTAGRAM`), and the owner's switch is the only
+step. Enabling runs voicemail (below) and then `WabaCallingGateway.enableCalling`: the runbook's
+proven payload (status ENABLED, SDES, PCMA/PCMU, SIP server `expressai.voice.sip.hostname` =
+the LiveKit ingress, call hours ENABLED 0001–2359 in `bot.zone()`). Disabling turns the button
+off: the row goes `DISABLING`, one `calling.status DISABLED` POST, then back to NONE. Re-apply
+never turns on a line the owner has not enabled. Nothing changes per bot on LiveKit. Calls stay
+bounded at `/session` by the plan check, the owner's OpenAI key and, for platform-paid calls, the
+platform allowance.
+
+Meta `calling.voicemail` is the never-silence safety net of an always-open call button, and
+**enabling voice calls provisions it on that bot's number**. `Bot.configureVoiceCalls`
+with `enabled=true` marks the row PENDING with a domain-rendered announcement
+(`VoicemailAnnouncement`: bot language `es`/`en`, bot name, greeting name) unless it is already
+READY for that exact script; `ProvisionVoicemailService` then runs OpenAI TTS
+(`SpeechSynthesisGateway`, Ogg/OPUS, refused at ≥ 60 s) → `POST /{phone}/media` with
+`use_case=CALL_VOICEMAIL_ANNOUNCEMENT` as an uppercase **form field and no `type` field** →
+`POST /{phone}/settings` with only `calling.voicemail` (REJECT + TIMEOUT, 20 s)
+(`WhatsappCallingGateway`, platform system-user token) on its own single-thread
+`voicemailProvisioningExecutor`, never the request thread or the shared `taskScheduler`. A
+one-minute tick re-submits PENDING rows older than 5 min; **FAILED is terminal until the owner
+clicks Re-apply** (`POST /api/bots/{id}/voice-calls/voicemail/reapply`) — the one rule is
+`Bot.syncVoicemailRequest`: PENDING iff voice is enabled, a number exists, and the row is not
+already for that (script, number) in any status; it runs on settings save, number attach, rename
+and language change, and every attach path submits after its save. Disabling voice calls
+requests the call button off (`DISABLING`, see above); a run already queued re-reads the row
+before the calling POST and never turns the button on behind a switched-off owner. The status rides on `BotResponse.voicemail*`
+and the voice panel's pill. `voice/voicemail/*.sh` are the ops fallback only (`apply-to-meta.sh`
+requires `PHONE_NUMBER_ID` / `WABA_TOKEN`; `generate-announcement.sh` requires `OPENAI_API_KEY`).
+
+## Voice calls: engine switch
+
+`voice/agent.py` answers with full-duplex **GPT-Live** (`gpt-live-1`, delegation to
+`gpt-5.6-luna`) by default, and
+with the classic Realtime API (`gpt-realtime`) only when the LiveKit Cloud agent secret
+`VOICE_ENGINE=realtime` is set, which is the rollback. The backend serves the
+prompt three ways on `/session`: `instructions` (realtime, unchanged), `voiceInstructions` (the
+voice model: persona, prices, a delegation contract, **no tool names, no ids**) and
+`backendInstructions` (the Responses model: ids, tool rules, clock). Under `live` the VAD and
+interruption tuning are inert (the model owns turn-taking), the fallback line goes through
+`say()` on an attached `openai.TTS`, and `place_order` returns once the link is sent while
+`_announce_payment` polls in the background and asks the model to confirm when paid — that last
+part applies to both engines. `livekit-agents[openai]` is pinned `~=1.8`. **Tool evidence on a
+call is the agent log**: every batch of executed tools logs `tools executed: <names>`
+on both engines, and under `live` a `_TracedGPTLiveModel` logs the delegation lifecycle
+(`gpt-live: delegation <id> created / response.created / backend called <tool> / response.completed`,
+failures and errors as warnings) from the raw server-event stream — names and ids only, never a
+transcript; `session.started` logs one line per call so that the ABSENCE of delegation lines is
+evidence rather than an open question about whether the tracer attached. The framework logs tool execution only at DEBUG and the plugin logs delegations only
+under `LK_OPENAI_DEBUG`, so without these lines a backend that ignored a tool is indistinguishable
+from a voice model that never delegated. **The voice prompt's delegation section is a "Delegation
+policy" in the shape OpenAI's GPT-Live prompting guide documents**
+(`BuildVoiceSessionContextService.delegationPolicy`): three labelled lists — `Herramientas de tu
+sistema:`, `Delega a tu sistema cuando:`, `No delegues a tu sistema cuando:` — then the two standing
+rules (never claim delegated work done; never hang up mid-task). Nothing in the session config
+forces the voice model to delegate, and two traced live calls with the earlier prose contract showed
+it delegating nothing at all. Hanging up is both a backend tool and a delegate-when trigger; the
+backend role line names it too. **The agent hangs up
+itself**: the `end_call` tool (offered on every real call, bound to the SIP
+hang-up) returns "say goodbye", and `_hangup_after_goodbye` drops the leg once
+`session.agent_state` and `user_state` have been idle for 1.5 s, or after 10 s regardless, and
+abandons the hang-up (re-arming the tool) when the caller interrupts the goodbye; the three
+prompts tell the model to end the call once the caller is done, never mid-task. **"thinking" is
+busy only on realtime** (`_busy_agent_states`): there the goodbye is the tool reply
+generated after it; under GPT-Live the voice model says goodbye before delegating and nothing after
+the tool result, and the framework parks the state at "thinking" until a reply that never comes —
+the first live hang-up rode the 10 s cap. The cap warning names both states. **`end_call` is not the
+only way a call ends**: `_hangup_when_idle` is armed on every real call and drops the leg after
+`VOICE_IDLE_HANGUP_SECONDS` (45) of complete mutual silence, because delegating `end_call` is the
+voice model's choice alone and it took it on one of three traced calls. It shares `_busy_agent_states`,
+holds the line while a payment announcer is still polling (`_work_in_flight`), and stands down once
+any path has already closed the leg.
+
+## Owner admin agent
+
+**WhatsApp admin access is frozen** (assistant-supervisor): linked numbers keep working, the
+dashboard offers no new link, and proactive supervisor output goes to the dashboard owner thread.
+The same `OwnerAgentService` runs both threads; the linking notes below describe existing links.
+
+Admin access is **per bot** (`bots.admin_phone`): each bot's settings → Integrations →
+WhatsApp admin access mints that bot's one-time code. Texting the code does not link — it
+stages an email confirmation (hashed token, 15-min TTL) sent through the bot's OWN
+Gmail/SMTP integration to its `notification_email` (both are hard prerequisites, refused with
+a reply naming the exact missing one), and only the emailed link's confirmation binds the
+number, to THAT bot alone. The code is matched per bot
+(`isActiveCode(botId, …)`, codes are not unique across bots), works once (consumed after the
+confirmation email is out — a failed send keeps it, since that reply says "text it again"),
+five wrong six-digit codes in an hour lock that sender out of matching (`LinkCodeAttempts`, in
+memory), and every link/unlink emails the account's LOGIN address over platform mail
+(`AdminLinkAlerts`), never the bot's own mailbox. A linked number texting that bot gets the admin AI agent:
+`conversations.kind = OWNER_ADMIN`, routed in `IngestIncomingWhatsappMessageService` to
+`OwnerAgentService` (own gateway `AnthropicOwnerAdminGateway`, own prompt — never the
+customer prompt). Owner threads are excluded from every collection send and from windowed metrics at
+the repository-query level (the bot card's paused count is the one exception, under the unlink
+rule below). Tools: overview/metrics/automations, `set_owner_reminder` (a one-shot reminder for the OWNER, reusing `ScheduleReminderService`'s shared rule set as a third caller alongside the chat tool and the voice agent — it waives only the customer `dailyReminderEnabled` gate, and fires **verbatim** on OWNER_ADMIN threads rather than through `bot.personality()`), plus `send_email`, `search_email`/`read_email`
+(IMAP inbox reading, enabled via Settings → Integrations → Email card, app-password method;
+enable/disable without re-entering the password; refs returned by search are opaque, capped at
+15 headers/4000 chars, 10s IMAP connect+read timeouts so a dead mailbox can't eat the 50s turn
+budget), and `reply_email` (threads via `In-Reply-To`,
+same YES gate and 20/day cap as `send_email`) — outward-facing actions are
+YES-gated: the tool stages a `pending_owner_actions` row (10-min TTL, one per thread — the PK
+on `conversation_id` is what enforces that) and only the owner's exact YES/SI/SÍ on the next
+message executes it, deterministically, in `IngestIncomingWhatsappMessageService`. **Anything
+else cancels**, including "sí, mándalo". An IMAP-enabled Email account integration also flips
+`BotEmailSender`'s transport choice: it wins over legacy Gmail OAuth, so sending and reading
+stay the same mailbox.
+
+Every email the agent actually sends or replies with lands its `Message-ID` in
+`owner_sent_emails`. A one-minute worker (`DetectEmailRepliesService`) matches inbound
+`References`/`In-Reply-To` against that table and alerts the owner on WhatsApp: free-form inside
+the 24h service window, the `owner_email_reply_alert` template outside it, or held for delivery
+on the owner's next inbound message if that template isn't approved yet.
+
+**Every settlement is written to `owner_action_log` and read back into every turn's
+`bot_context`.** EXECUTED / CANCELLED / SUPERSEDED / EXPIRED, each rendered with "DID run" or
+"did NOT run", and the prompt makes that log the agent's only evidence about what happened —
+its own messages are not, since it writes "reply SÍ" whether or not the owner ever does.
+Without it the agent alternated "email enviado" and "no se ha enviado nada" across consecutive
+turns. Cancelling also answers the owner deterministically now instead of
+deleting the row in silence; both outcomes are settled through `ExecuteOwnerActionUseCase` so
+the wording and the ledger write stay together. Owner emails skip the recipient allowlist but keep
+the 20/day cap. The agent also has Anthropic's server-side `web_search`/`web_fetch` (capped
+3/2 per request) — those run inside the model call and never reach the service dispatcher.
+
+**The multi-round contract is load-bearing, and paraphrasing it is a bug.** Each round hands
+the provider's own content blocks back verbatim through `OwnerAiGateway.Continuation` —
+thinking, `tool_use`, and the `web_search_tool_result` blocks holding the pages the model read
+— and answers every `tool_use` with a `tool_result` addressed by its id, all in one user
+message. The first implementation instead replayed rounds as prose ("Calling tool X" / "Result
+of X: …") and kept only result titles and URLs. That deleted the evidence round two needed and
+showed the model a transcript in which tool calls are things you *write*; it once
+fabricated ten prospects' emails and Instagram handles and claimed to have sent emails it never
+sent. A `pause_turn` now RESUMES via the continuation rather than restarting the search, and a
+`max_tokens` stop is reported as truncated instead of served as a whole answer. Model is
+`claude-sonnet-5` (`ANTHROPIC_ADMIN_MODEL`) — cost-driven choice; the fabrications
+were the paraphrasing gateway, not the model tier.
+
+A search turn is slow, so the agent has its own Anthropic client (240s read timeout, not the
+chat client's 60s) and `OwnerAgentService` stops opening rounds after a 50s wall-clock budget —
+the sum must stay under `RunPendingAiTurnService`'s 300s TICK_JOIN_TIMEOUT or the burst worker
+reclaims the row and answers the owner twice. A failed model call replies honestly instead of
+going silent. Outreach it drafts is signed by the OWNER'S bot business, never by ExpressAi, and
+goes by email only: WhatsApp allows contact only with prior opt-in, and Instagram's API can only
+reply inside a conversation the other person started (there is no handle → IGSID lookup), so
+neither is a channel for a searched-up prospect and the agent must not present either as
+"coming soon". Broadcasts, conversations and Instagram Lab tools are later plan phases.
+
+**Unlink**:
+the OWNER_ADMIN flag stays sticky; unlinked owner threads (jid digits ≠ the live `admin_phone`,
+or all of them when it is null) are visible in the dashboard list, labelled, and resumable, and
+the bot card's paused count comes from the metrics aggregate under the same rule. Unlink tears
+down the pending YES-gated action, every owner thread's pending reminders and the AI context in
+in an idempotent order that clears the phone LAST (no transaction: a swallowed ledger failure
+would poison a joined unit). The dashboard list, the `/bot` resume-all and the paused count all
+read the ONE `JpaConversationRepository.VISIBLE_TO_OWNER` predicate ("live" = `admin_phone` AND
+`admin_phone_verified_at` set); the burst worker's pause exemption applies only to a LIVE admin
+line; `SendAnnouncementService` refuses OWNER_ADMIN ids. Residual: a handoff on a bot with no
+linked admin phone still produces no owner notification (out of scope of that spec).
+
+**Reset the agent's memory**: the owner texts `/reset` to the bot (deterministic,
+settled before any model turn like YES) or clicks "Reset chat memory" on the admin-access card
+(`POST /api/bots/{id}/owner-link/reset-context` → `BotAdminLinkUseCase.resetContext`). Both
+stamp `Conversation.resetAiContext` on the OWNER_ADMIN thread — the same `contextCheckpointAt`
+the customer-thread reset and delivered orders use, so the burst worker's checkpoint-aware
+history already honours it — and void any pending YES-gated action through
+`ExecuteOwnerActionUseCase.cancel` so the ledger records it. The action log is NOT cleared: it
+is the agent's evidence of what ran and survives a reset. Bubbles stay in the DB.
+
+**Background tasks**:
+the agent hands itself ONE goal with `start_background_task` when a request exceeds a turn;
+`RunOwnerTaskService` runs it on the single-thread `ownerTaskExecutor` (claim-before-run on
+`owner_tasks`; 12 rounds / 480 s / 5 per bot per day; gateway `Mode.TASK` = read-only
+toolset + `note_progress`, web 8/6, addendum prompt, no history) and posts the report as one
+bubble on the OWNER_ADMIN thread — held outside the 24h window and flushed from
+`maybeHandleOwnerThread` on the owner's next message. A one-minute tick re-submits QUEUED rows
+older than 1 min and fails RUNNING rows with a heartbeat older than 15 min. **A task never
+stages a gated action**; it reports drafts, sending stays in chat. `/reset` leaves tasks alone;
+unlink cancels them. `bot_context`'s "background tasks" block is the agent's only evidence about
+them. The read tools and `bot_context` rendering live in `OwnerAgentToolkit`, shared by the chat
+turn and the worker; delivery sends the report first and only then appends the bubble, guarded
+by `claimForDelivery` (released on a failed send) so a crash mid-send can't double-post.
+
+**Times the agent shows the owner are on the business clock**: every
+owner-agent time surface — the bot_context clock, transcript/activity/action-log stamps,
+calendar-event zone, email `since` — renders in the bot's business zone, resolved
+`dailyReminderTimezone → orderCutoffTimezone → operatingHoursTimezone → bots.timezone`
+(dailyReminder first so the context clock agrees with what `set_owner_reminder` resolves).
+
+**Every bot has a business timezone** (`bots.timezone`, Settings → General, default
+`Europe/Madrid`, backfilled from whichever feature zone the bot had). The four feature-specific
+zones (daily reminder, order cutoff, operating hours, vacation) override it for their own
+feature; every zone chain in the codebase ends in `bot.zone()`, **never in UTC**. Owner
+reminders fire from `SendOneShotRemindersService` on their own one-minute tick and ignore the
+customer `dailyReminderEnabled` switch on OWNER_ADMIN threads — the scheduling side always
+waived it, and the firing side once did not, so an owner reminder on a bot with
+that automation off was stored and never delivered.
+
+**Owner conversation alerts**:
+the customer path writes one `owner_conversation_events` row per visit (first-ever inbound, or
+first inbound after 1h of silence) and per handoff, after the customer's reply has gone out.
+`DeliverOwnerConversationAlertsService` (one-minute cron) coalesces a bot's pending events into
+ONE digest — handoffs on the next tick, everything else once the oldest row is 3 min old —
+through the same free-form / `owner_activity_alert` template / hold branch as email alerts;
+`maybeHandleOwnerThread` flushes held rows when the owner writes; rows older than 24h expire.
+Settings are the `owner-activity-alerts` automation (on by default, scope ALL / NEW_ONLY /
+HANDOFF_ONLY). The agent's `list_conversations` / `read_conversation` are ungated reads; the
+transcript is wrapped as untrusted data. There is no summarizer model: the summary is the agent
+reading the thread. `conversations.contact_name` is the customer's WhatsApp profile name.
+
+## Business profile
+
+Every bot carries an owner-edited business profile (Settings → General → Business
+profile): website, description, street/city/postal code, phone for calls, Instagram handle,
+Google Maps link. `BusinessProfilePrompt` renders it as the `BUSINESS PROFILE` block for the
+customer WhatsApp/Instagram prompts and the voice prompt (spoken variant drops links); the owner
+agent gets it in `bot_context`'s first line and `get_bot_overview`. **Saving a changed website
+queues one fetch**: `RefreshWebsiteKnowledgeService` runs `AnthropicWebsiteKnowledgeGateway`
+(one Sonnet call, server-side `web_fetch` ×4) on the single-thread `websiteKnowledgeExecutor`,
+never on the shared `taskScheduler`, and lands a ≤6 000-char brief on `bots.website_knowledge`
+as READY, or the reason as FAILED. `BotKnowledgeLoader` appends a READY brief as a
+`TextKnowledge("website: <url>")`, so it is a reference document on every channel, and the site
+host joins `web_search` allowed domains. Owner-facing: a status pill + Refresh + the brief
+itself in Settings; the agent reads it with `read_website_knowledge`. **Knowledge documents
+live in the same General tab**, right under the profile, not in Assets: uploads
+persist immediately and are not part of the Save button. The old Assets-tab Knowledge URLs
+list is gone: it only ever fed `web_search` allowed domains, which the profile website
+now does, and the migration promoted a bot's first URL to its website when that was empty. A one-minute tick
+re-submits PENDING rows older than 5 min (restart between save and fetch). The public phone is
+the one deliberate exception to the "never hand out a number" rule: shared only when a customer
+explicitly asks for a number to call.
+
+## Instagram Lab
+
+The backend owns the brief and the schedule: generation (the `claude-opus-5`
+creative gateway), persistence, publish/schedule, and the one-minute due-post
+scheduler all live in the Java app. The web container owns Chromium and the
+artboards: it renders a template to JPEG on request from the backend, over
+`localhost:3001` on the shared network namespace, guarded by a shared secret
+(`IG_RENDER_SECRET` on `web`, `INSTAGRAM_LAB_RENDER_SECRET` on `app`; both are
+listed in `docs/self-hosting/configuration.md`).
+
+Template field limits live in **both**
+`backend/core-domain/src/main/java/com/expressai/domain/instagram/InstagramTemplates.java`
+and `frontend/lib/ig-templates/index.mjs`, and must be changed together. There
+is no shared artifact between a Java backend and a Next container to enforce
+this any other way. `npm run test:render` (in `frontend/`) is what proves the
+two still agree: it renders every field at its declared maximum and fails on
+overflow. Carousels exist too — the `carousel-*` slide templates live in the
+same two declaration points, proven by the same `test:render`, and publish
+branches on slide count: 1 slide is a single-image call, 2–10 slides go
+through carousel containers. `image_brief` is deliberately declared only in
+the Java registry — `index.mjs` carries just the rendered fields, since the
+brief steers Gemini image generation and never reaches the render call. Posts carry a `design_mode` — TEMPLATE renders artboards through Chromium, AI generates the whole card via Gemini; the `ai-design` pseudo-template is Java-registry-only like `image_brief`.
+
+Generation is asynchronous: a `GENERATING` row is resolved by a background
+worker and swept to `FAILED` after 10 minutes if it never resolves. Imagery
+is decorative-only Gemini, gated on `GEMINI_API_KEY`, and monthly generation
+quotas are enforced per `users.plan`.
+
+**No CI job runs the render check.** It only runs if a human runs it. A Chromium
+base-image bump can legitimately turn a template red — treat a `test:render`
+failure after such a bump as a template limits mismatch to reconcile, not
+necessarily a regression in the change that triggered the run.
+
+Two operational gotchas from building this feature:
+
+- `mvn -pl <module> test` can print `BUILD SUCCESS` against **stale installed
+  jars** while the source has moved on. Run
+  `mvn -q -DskipTests install -pl core-domain,core-application,adapter-persistence,adapter-external`
+  before trusting a per-module test run.
+- There is **no Maven wrapper** in this repo — `./mvnw` does not exist. Use
+  `mvn` directly.

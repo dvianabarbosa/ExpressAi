@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-07-14T00:00:00Z",
+  "title": "Design System: ExpressAi",
+  "extensions": {
+    "colorMeta": {
+      "signal-green": { "role": "primary", "displayName": "Signal Green", "canonical": "#25D366", "tonalRamp": ["#07361c", "#0b532b", "#11793e", "#189a4f", "#25D366", "#5ddf8b", "#93eab2", "#c9f5d8"] },
+      "signal-green-press": { "role": "primary", "displayName": "Signal Green Press", "canonical": "#1ebe5d", "tonalRamp": ["#06301a", "#0a4a28", "#0f6e3a", "#16964c", "#1ebe5d", "#57cf85", "#90dfad", "#c8efd6"] },
+      "signal-green-ink": { "role": "primary", "displayName": "Signal Green Ink", "canonical": "#052e16", "tonalRamp": ["#052e16", "#0a4a28", "#116b3a", "#189a4f", "#25D366", "#5ddf8b", "#93eab2", "#c9f5d8"] },
+      "signal-green-text": { "role": "primary", "displayName": "Signal Green Text", "canonical": "#008236", "tonalRamp": ["#032e15", "#0d542b", "#008236", "#00a63e", "#00c951", "#05df72", "#7bf1a8", "#dcfce7"] },
+      "signal-green-tint": { "role": "primary", "displayName": "Signal Green Tint", "canonical": "#f0fdf4", "tonalRamp": ["#14532d", "#166534", "#15803d", "#16a34a", "#4ade80", "#86efac", "#dcfce7", "#f0fdf4"] },
+      "paper": { "role": "neutral", "displayName": "Paper", "canonical": "#ffffff", "tonalRamp": ["#09090b", "#27272a", "#52525b", "#a1a1aa", "#d4d4d8", "#e4e4e7", "#fafafa", "#ffffff"] },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#18181b", "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8"] },
+      "ink-muted": { "role": "neutral", "displayName": "Ink Muted", "canonical": "#71717a", "tonalRamp": ["#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#f4f4f5"] },
+      "night": { "role": "neutral", "displayName": "Night", "canonical": "#09090b", "tonalRamp": ["#09090b", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8"] },
+      "danger": { "role": "semantic", "displayName": "Danger", "canonical": "#ef4444", "tonalRamp": ["#450a0a", "#7f1d1d", "#b91c1c", "#dc2626", "#ef4444", "#f87171", "#fca5a5", "#fee2e2"] },
+      "warning": { "role": "semantic", "displayName": "Warning", "canonical": "#f59e0b", "tonalRamp": ["#451a03", "#78350f", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fcd34d", "#fef3c7"] }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "Page titles, one per screen." },
+      "title": { "displayName": "Title", "purpose": "Section and card headings." },
+      "body": { "displayName": "Body", "purpose": "The 14px workhorse: forms, tables, buttons." },
+      "label": { "displayName": "Label", "purpose": "Field labels, badges, metadata at 12px." },
+      "mono": { "displayName": "Mono", "purpose": "Copyable technical values: keys, IDs, template names." }
+    },
+    "shadows": [
+      { "name": "overlay", "value": "0 10px 30px rgba(0,0,0,0.18)", "purpose": "True overlays only (modals, dropdowns, popovers) per The Drawn Depth Rule; resting surfaces are shadow-free." }
+    ],
+    "motion": [
+      { "name": "transition-colors", "value": "color, background-color, border-color 150ms ease", "purpose": "The default and near-only transition; quick and unceremonious." },
+      { "name": "sidebar-slide", "value": "transform 200ms ease-in-out", "purpose": "Mobile sidebar slide-over." }
+    ],
+    "breakpoints": [
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The screen's one main action: Signal Green fill, Signal Green Ink label, instant hover deepen.",
+      "html": "<button class=\"ds-btn-primary\">Publicar bot</button>",
+      "css": ".ds-btn-primary { background: #25D366; color: #052e16; font-family: Geist, Arial, sans-serif; font-size: 14px; font-weight: 500; padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: #1ebe5d; } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #25D366; } .ds-btn-primary:disabled { opacity: 0.5; cursor: default; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Default secondary action: hairline border, quiet hover.",
+      "html": "<button class=\"ds-btn-outline\">Cancelar</button>",
+      "css": ".ds-btn-outline { background: #ffffff; color: #18181b; font-family: Geist, Arial, sans-serif; font-size: 14px; font-weight: 500; padding: 6px 12px; border: 1px solid #e4e4e7; border-radius: 8px; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-outline:hover { background: #fafafa; } .ds-btn-outline:focus-visible { outline: none; box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #25D366; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "14px field with a Signal Green focus ring; border stays put.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Nombre del bot\" />",
+      "css": ".ds-input { width: 100%; background: #ffffff; color: #18181b; font-family: Geist, Arial, sans-serif; font-size: 14px; padding: 8px 12px; border: 1px solid #e4e4e7; border-radius: 8px; transition: box-shadow 150ms ease; } .ds-input::placeholder { color: #a1a1aa; } .ds-input:focus { outline: none; box-shadow: 0 0 0 2px #25D366; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat bordered container; depth is drawn, never cast.",
+      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Mensajes hoy</h3><p class=\"ds-card-body\">El bot ha atendido 32 conversaciones sin intervención.</p></div>",
+      "css": ".ds-card { background: #ffffff; border: 1px solid #f4f4f5; border-radius: 12px; padding: 24px; font-family: Geist, Arial, sans-serif; } .ds-card-title { color: #18181b; font-size: 18px; font-weight: 600; line-height: 1.35; margin: 0 0 8px; } .ds-card-body { color: #71717a; font-size: 14px; line-height: 1.5; margin: 0; }"
+    },
+    {
+      "name": "Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Sidebar row: 18px stroke icon + label; Ink Muted at rest, Signal Green Text on Tint when active.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-item-active\" href=\"#\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z\"/></svg>Mis bots</a><a class=\"ds-nav-item\" href=\"#\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M2 10h20\"/></svg>Facturación</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; width: 200px; font-family: Geist, Arial, sans-serif; } .ds-nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; font-size: 14px; font-weight: 500; color: #52525b; text-decoration: none; transition: background-color 150ms ease, color 150ms ease; } .ds-nav-item svg { width: 18px; height: 18px; flex-shrink: 0; color: #a1a1aa; } .ds-nav-item:hover { background: #fafafa; } .ds-nav-item:focus-visible { outline: none; box-shadow: 0 0 0 2px #25D366; } .ds-nav-item-active { background: #f0fdf4; color: #008236; } .ds-nav-item-active svg { color: currentColor; }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "card",
+      "description": "Semantic pill for bot/order state: live, pending, failed.",
+      "html": "<span class=\"ds-badge ds-badge-live\">Activo</span> <span class=\"ds-badge ds-badge-pending\">Pendiente</span> <span class=\"ds-badge ds-badge-failed\">Error</span>",
+      "css": ".ds-badge { display: inline-block; font-family: Geist, Arial, sans-serif; font-size: 12px; font-weight: 500; padding: 2px 10px; border-radius: 9999px; } .ds-badge-live { background: #dcfce7; color: #14532d; } .ds-badge-pending { background: #fef3c7; color: #78350f; } .ds-badge-failed { background: #fee2e2; color: #7f1d1d; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Back Office",
+    "overview": "ExpressAi's dashboard is the quiet room behind the shop after hours: dark by default, fast, organized. The customer-facing storefront is WhatsApp itself; this interface is where a non-technical owner steps in, checks that the bot is working, adjusts something, and gets back to their day — usually from a phone. The system is built from zinc: flat neutral surfaces drawn with 1px hairline borders, dual-theme (a light room and a dark room, switched by an app-level .dark class, never by OS preference). Against that calm, exactly one color speaks: Signal Green (#25D366), the WhatsApp green, marking the live and the actionable. The register is product: density is welcome, ceremony is not. Controls are quick and unceremonious — small targets, tight padding, instant color transitions, no choreography. The system explicitly rejects the Enterprise SaaS look and refuses AI-startup theatrics; the marketing landings may use gradients, but the dashboard never does.",
+    "keyCharacteristics": [
+      "Flat, border-drawn zinc surfaces in a light and a dark room",
+      "One accent: Signal Green, reserved for actions and live state",
+      "14px UI baseline, dense but never cramped",
+      "Mobile-first for real: every surface genuinely usable on a phone",
+      "Instant, unceremonious interactions (150–200ms color transitions only)"
+    ],
+    "rules": [
+      { "name": "The One Signal Rule", "body": "Signal Green appears on at most ~10% of any screen and only where something acts or is live: primary button, focus ring, active nav, connection state. A second accent color is forbidden; a decorative use of green is forbidden.", "section": "colors" },
+      { "name": "The Two Rooms Rule", "body": "Dark mode is a scoped class (.dark), toggled by the app — never by prefers-color-scheme. The dashboard (app.* origin) defaults to the dark room; marketing pages default to light; the user's stored toggle always wins. Every surface must be specified for both rooms; a component missing its dark: counterpart is unfinished.", "section": "colors" },
+      { "name": "The Fourteen Rule", "body": "UI text is 14px by default. 12px is for labels and metadata only. Sizes above 24px belong to marketing pages, not the back office.", "section": "typography" },
+      { "name": "The Drawn Depth Rule", "body": "If a resting element needs to look separate, give it a border or a different surface tone. A box-shadow on anything that isn't an overlay is a bug.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep Signal Green under ~10% of any screen, on actions and live state only (The One Signal Rule).",
+      "Do specify every new surface in both rooms — light and dark: — before calling it done (The Two Rooms Rule).",
+      "Do build phone-first: test every dashboard surface at 375px; owners run their business from a phone (PRODUCT.md: \"The phone is the desk\").",
+      "Do hold body text at ≥4.5:1 — Ink or Ink Muted on Paper, Night Ink or Ink Faint on Night; nothing lighter carries information.",
+      "Do put Signal Green Ink (#052e16) text on every Signal Green fill — buttons, avatars, active toggles. White on #25D366 is 2:1 and prohibited.",
+      "Do use #1ebe5d as the only hover shade of Signal Green.",
+      "Do give every screen one clear primary action — a single green button (PRODUCT.md: \"One clear next action\")."
+    ],
+    "donts": [
+      "Don't build the Enterprise SaaS look PRODUCT.md forbids: no multi-level settings trees, no dense toolbar stacks, no ten-tab admin panels. If a screen needs a manual, it's wrong.",
+      "Don't cast shadows on resting elements — borders and surface tone only (The Drawn Depth Rule).",
+      "Don't set raw #25D366 text on light surfaces (~1.9:1). Green text in the light room is always Signal Green Text (#008236 / green-700); the wordmark logo is the sole exemption.",
+      "Don't add a second accent hue to the dashboard. Semantic red and amber are states, not accents.",
+      "Don't use gradients, background-clip: text, glassmorphism, or colored side-stripe borders anywhere in the dashboard; gradient language belongs to the marketing landings alone.",
+      "Don't animate anything but colors and position on interaction; no entrance choreography — the back office loads into work, instantly."
+    ]
+  }
+}

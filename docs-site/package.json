@@ -1,0 +1,26 @@
+{
+  "name": "expressai-docs",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview --port 4321",
+    "translate": "node scripts/translate.mjs",
+    "translate:check": "node scripts/translate-check.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.42.0",
+    "astro": "7.3.2",
+    "sharp": "0.34.4"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^0.78.0",
+    "starlight-links-validator": "0.26.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

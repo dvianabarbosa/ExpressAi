@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+                             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.expressai</groupId>
+    <artifactId>expressai-backend</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>adapter-external</artifactId>
+  <name>ExpressAi :: Adapter External</name>
+  <description>HTTP-client and system adapters that satisfy the core-application port.out
+    gateway and infrastructure interfaces (WhatsApp, AI, Google, mail, hashing, time, etc.).</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.expressai</groupId>
+      <artifactId>core-application</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-mail</artifactId>
+    </dependency>
+    <dependency>
+      <!-- Gmail IMAP extension (gimap/gimaps protocols, X-GM-RAW search) — pinned to 2.0.3
+           to match spring-boot-starter-mail's org.eclipse.angus:jakarta.mail:2.0.3 core. -->
+      <groupId>org.eclipse.angus</groupId>
+      <artifactId>gimap</artifactId>
+      <version>2.0.3</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-crypto</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>s3</artifactId>
+      <version>2.29.40</version>
+      <exclusions>
+        <!-- Spring Boot already brings SLF4J on the classpath; AWS SDK bundles its own
+             provider via dependencies that conflict with logback otherwise. -->
+        <exclusion>
+          <groupId>commons-logging</groupId>
+          <artifactId>commons-logging</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <!-- PDF text extraction for bot knowledge documents. PDFBox 3.x is the current line
+           and supports Java 17+. -->
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+      <version>3.0.3</version>
+    </dependency>
+    <dependency>
+      <!-- Stripe SDK. Used in adapter-external only — OAuth code exchange for Connect, webhook
+           signature verification, and (future) Checkout Session creation on behalf of connected
+           accounts via the Stripe-Account header. -->
+      <groupId>com.stripe</groupId>
+      <artifactId>stripe-java</artifactId>
+      <version>32.1.0</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.icegreen</groupId>
+      <artifactId>greenmail-junit5</artifactId>
+      <version>2.1.2</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

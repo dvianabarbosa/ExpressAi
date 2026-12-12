@@ -1,0 +1,80 @@
+name: publish-gate
+
+# Credential scan (gitleaks) and the hashed denylist on every push and pull request,
+# plus a DCO sign-off check on pull requests. See scripts/publish-gate.sh.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$tarball" "$base/$tarball"
+          curl -sSfL -o checksums.txt "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " $tarball\$" checksums.txt | sha256sum -c -
+          sudo tar -xzf "$tarball" -C /usr/local/bin gitleaks
+
+      - name: Run the gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="$PR_BASE_SHA...$PR_HEAD_SHA"
+          elif [ -n "$PUSH_BEFORE" ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            range="$PUSH_BEFORE..HEAD"
+          elif base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null)" && [ "$base" != "$(git rev-parse HEAD)" ]; then
+            range="$base..HEAD"
+          else
+            range=""
+          fi
+          if [ -n "$range" ]; then
+            echo "Scanning what $range adds"
+            scripts/publish-gate.sh --diff "$range"
+          else
+            echo "No base to compare with: scanning every file"
+            scripts/publish-gate.sh --all-files
+          fi
+
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check Signed-off-by on every commit
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for sha in $(git rev-list --no-merges "$PR_BASE_SHA..$PR_HEAD_SHA"); do
+            if ! git show -s --format=%B "$sha" | grep -qE '^Signed-off-by: .+ <[^>]+@[^>]+>$'; then
+              echo "Missing Signed-off-by: $(git show -s --format='%h %s' "$sha")"
+              missing=1
+            fi
+          done
+          if [ $missing -ne 0 ]; then
+            echo "Sign off each commit with 'git commit -s' (see CONTRIBUTING.md)." >&2
+            exit 1
+          fi

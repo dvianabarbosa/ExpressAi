@@ -1,0 +1,17 @@
+---
+import type { Props } from '@astrojs/starlight/props';
+import Default from '@astrojs/starlight/components/Head.astro';
+
+// Keep Starlight's head, then add: initial-release noindex (removed at full
+// trilingual launch) and plain locale links for readers without JavaScript.
+---
+
+<Default {...Astro.props as Props}><slot /></Default>
+<meta name="robots" content="noindex" />
+<noscript>
+  <nav class="docs-noscript-locales" aria-label="Language">
+    <a href="/">English</a>
+    <a href="/es/">Español</a>
+    <a href="/pt-br/">Português (BR)</a>
+  </nav>
+</noscript>

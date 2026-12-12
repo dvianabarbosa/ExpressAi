@@ -1,0 +1,10 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [
+      "frontend/app/page.tsx",
+      "frontend/app/hr/page.tsx"
+    ],
+    "ignoreValues": []
+  }
+}

@@ -1,0 +1,7 @@
+**/target
+.env
+.env.*
+!.env.example
+*.pdf
+.claude
+bot-assets

@@ -1,0 +1,395 @@
+spring:
+  application:
+    name: expressai-backend
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/expressai}
+    username: ${DATABASE_USER:expressai}
+    password: ${DATABASE_PASSWORD:expressai}
+    hikari:
+      # Explicit ceiling (Hikari's default is 10). The message path holds a connection only for
+      # short per-repository transactions — never across LLM calls — so 20 covers bursts while
+      # staying well under the local Postgres default max_connections=100.
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USER:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:false}
+      # JavaMail defaults to infinite timeouts; some sends happen on the webhook thread.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+    session:
+      cookie:
+        http-only: true
+        secure: ${SESSION_COOKIE_SECURE:false}
+        same-site: lax
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+
+# Operational visibility. Nginx routes only /api/webhooks/whatsapp (and app paths) to this app,
+# so /actuator/* is reachable only from the host itself: curl 127.0.0.1:8088/actuator/health.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,threaddump
+  endpoint:
+    health:
+      show-details: always
+
+expressai:
+  app:
+    # The one public URL of this instance (dashboard, OAuth callbacks, links in emails). Every other
+    # URL default is derived from it. APP_BASE_URL is the older name and still works.
+    base-url: ${PUBLIC_APP_URL:${APP_BASE_URL:http://localhost:8080}}
+
+  # Default connect/read timeouts applied to every outbound RestClient (see
+  # HttpClientTimeoutsConfig). Anthropic/OpenAI override the read timeout to 60s in their own
+  # config; a hung upstream must never pin a webhook thread indefinitely.
+  http:
+    connect-timeout-ms: ${HTTP_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${HTTP_READ_TIMEOUT_MS:30000}
+
+  # Outbound owner webhooks (third-party integrations). The dispatch cron drains the
+  # webhook_deliveries outbox every minute; receivers get at most 10s to answer before the
+  # delivery is retried with backoff. allow-insecure-urls permits http:// endpoint URLs
+  # (localhost testing) — keep false in prod, where https is mandatory.
+  webhooks:
+    dispatch-cron: ${WEBHOOK_DISPATCH_CRON:0 * * * * *}
+    read-timeout-ms: ${WEBHOOK_READ_TIMEOUT_MS:10000}
+    allow-insecure-urls: ${WEBHOOK_ALLOW_INSECURE_URLS:false}
+
+  # Which product this deployment serves. EXPRESSAI (default) is the standard multi-vertical
+  # product. HR is the HRExpress deployment (hrapp.expressai.bot, own database): bots get the
+  # fixed HR-assistant system prompt, category HR and HR capabilities at creation, and owner
+  # edits to personality/category are dropped. See ProductFlavorPolicy.
+  product:
+    flavor: ${PRODUCT_FLAVOR:EXPRESSAI}
+
+  mail:
+    # Sender of every platform email. Unset: platform email is off (sending fails with a clear
+    # message) and the instance features endpoint reports platformMail=false.
+    from: ${MAIL_FROM:}
+
+  processed-messages:
+    capacity: ${PROCESSED_MESSAGES_CAPACITY:10000}
+
+  # Inbound burst merge. A customer typing several messages in a row gets one reply covering all
+  # of them: the turn waits `burst-idle-seconds` after the last message, capped at
+  # `burst-max-seconds` from the first so a fast typist cannot starve it. Tunable in prod without
+  # a rebuild — the right shape for a value whose ideal setting is an empirical question about how
+  # customers actually type.
+  text:
+    burst-idle-seconds: ${TEXT_BURST_IDLE_SECONDS:3}
+    burst-max-seconds: ${TEXT_BURST_MAX_SECONDS:12}
+    burst-tick-ms: ${TEXT_BURST_TICK_MS:1000}
+    # MUST satisfy (burst-batch / burstTurnExecutor pool size) x worst-case turn < reclaim, i.e.
+    # 16 / 4 x 120s = 480s < 600s. A claimed row is stamped claimed_at when the tick claims it,
+    # not when its turn starts, so a row waiting behind a full batch ages while it queues; exceed
+    # the reclaim window and the next tick re-claims it at the same revision and answers twice.
+    # Raising this needs the pool size or burst-reclaim-seconds raised with it.
+    burst-batch: ${TEXT_BURST_BATCH:16}
+    # MUST be >= 300. RunPendingAiTurnService bounds each tick's batch wait at a 300s
+    # TICK_JOIN_TIMEOUT, and its constructor throws at startup if reclaim is below that. The
+    # ordering invariant is: worst-case turn duration < TICK_JOIN_TIMEOUT <= reclaim. Reclaim
+    # cannot cancel a turn that is still running, so a reclaim below the join timeout would hand
+    # a live turn's row to the next tick and the customer would get the same reply twice.
+    burst-reclaim-seconds: ${TEXT_BURST_RECLAIM_SECONDS:600}
+
+  whatsapp:
+    waba:
+      graph-base-url: ${WABA_GRAPH_BASE_URL:https://graph.facebook.com}
+      api-version: ${WABA_API_VERSION:v21.0}
+      access-token: ${WABA_ACCESS_TOKEN:}
+      # The Meta app the access token belongs to; template header images go through the app-node
+      # Resumable Upload API (POST /{app-id}/uploads). Same app as Embedded Signup.
+      app-id: ${META_APP_ID:}
+      app-secret: ${WABA_APP_SECRET:}
+      verify-token: ${WABA_VERIFY_TOKEN:}
+      # Optional per-deployment webhook override, sent as override_callback_uri when this app
+      # subscribes to a client WABA. Lets two products share one Meta app: the main deployment
+      # leaves it blank (events go to the App Dashboard webhook URL); the HRExpress deployment
+      # sets https://hrapp.expressai.bot/api/webhooks/whatsapp so its WABAs deliver there.
+      webhook-override-url: ${WABA_WEBHOOK_OVERRIDE_URL:}
+    # Survey command: when a customer sends `command` (e.g. /encuesta) the bot replies with the
+    # published interactive Flow `flow-id` (entry `screen`) instead of the LLM; the answers come
+    # back as an nfm_reply. Blank `flow-id` disables it; blank `phone-number-id` enables it for all
+    # bots, otherwise scopes it to that one WABA number.
+    survey:
+      command: ${SURVEY_COMMAND:/encuesta}
+      flow-id: ${SURVEY_FLOW_ID:}
+      phone-number-id: ${SURVEY_PHONE_NUMBER_ID:}
+      cta: ${SURVEY_CTA:Empezar}
+      screen: ${SURVEY_SCREEN:MODELO}
+    # Embedded Signup + Coexistence: the public app-id/config-id are sent to the browser SDK; the
+    # app-secret is used server-side for the OAuth code exchange (defaults to the WABA app-secret).
+    embedded-signup:
+      graph-base-url: ${WABA_GRAPH_BASE_URL:https://graph.facebook.com}
+      graph-version: ${WABA_API_VERSION:v21.0}
+      app-id: ${META_APP_ID:}
+      app-secret: ${META_APP_SECRET:${WABA_APP_SECRET:}}
+      config-id: ${META_ES_CONFIG_ID:}
+
+  # Instagram DM channel (Instagram API with Instagram Login). app-id/app-secret are the
+  # INSTAGRAM App credentials from the Meta app's "Instagram" product — NOT META_APP_ID /
+  # WABA_APP_SECRET; the Instagram secret signs the /api/webhooks/instagram payloads and
+  # authenticates the Business Login code exchange. Tokens are per connected account (60-day
+  # long-lived), stored on the bot and refreshed by the token-refresh scheduler.
+  instagram:
+    api-base-url: ${IG_API_BASE_URL:https://api.instagram.com}
+    graph-base-url: ${IG_GRAPH_BASE_URL:https://graph.instagram.com}
+    api-version: ${IG_API_VERSION:v23.0}
+    app-id: ${IG_APP_ID:}
+    app-secret: ${IG_APP_SECRET:}
+    # May reuse the WhatsApp verify token — the endpoints are separate either way.
+    verify-token: ${IG_VERIFY_TOKEN:${WABA_VERIFY_TOKEN:}}
+    # Must be registered in the Instagram product's Business Login settings and be HTTPS,
+    # e.g. https://app.example.org/api/instagram/callback
+    redirect-uri: ${IG_REDIRECT_URI:}
+    # Daily, 04:00 server time; refreshes tokens expiring within 10 days.
+    token-refresh-cron: ${IG_TOKEN_REFRESH_CRON:0 0 4 * * *}
+
+  features:
+    # Kill-switch for the Coexistence onboarding endpoints. Approval has landed, so default on.
+    coexistence-enabled: ${COEXISTENCE_ENABLED:true}
+    # Kill-switch for the Instagram channel endpoints (connect + webhook ingest).
+    instagram-enabled: ${INSTAGRAM_ENABLED:true}
+    # Kill-switch for Instagram Lab RENDERING — the only part that launches Chromium and so the
+    # only part with a memory cost. Default OFF: the node is 2 GB and a render spikes 150-250 MB
+    # alongside a 1 GB JVM heap. Everything else in the Lab keeps
+    # working while this is off, including publishing and scheduling posts already rendered, and
+    # caption-only edits, which never redraw the image.
+    instagram-lab-enabled: ${INSTAGRAM_LAB_ENABLED:false}
+
+  meta:
+    catalog:
+      graph-base-url: ${META_CATALOG_GRAPH_BASE_URL:https://graph.facebook.com}
+      api-version: ${META_CATALOG_API_VERSION:v21.0}
+      access-token: ${META_CATALOG_ACCESS_TOKEN:}
+
+  ai:
+    anthropic:
+      base-url: ${ANTHROPIC_API_URL:https://api.anthropic.com}
+      api-key: ${ANTHROPIC_API_KEY:}
+      version: ${ANTHROPIC_API_VERSION:2023-06-01}
+      # Customer-facing chat (WhatsApp / Instagram / Web). Haiku 5.5 since 2026-10-12:
+      # Danilo's cost call — $0.10/$0.50 per MTok vs Sonnet 5's $2/$10. Owner agent stays on admin-model.
+      model: ${ANTHROPIC_MODEL:claude-haiku-5-5}
+      # Owner admin agent (spec 2026-08-29). Sonnet 5 rather than the Opus tier: Danilo's call
+      # on cost (2026-08-31), and a sound one — the fabricated prospect contacts of 2026-08-30
+      # were caused by the gateway paraphrasing tool rounds instead of replaying them, not by
+      # the model. Sonnet 5 is also newer AND cheaper than the 4.6 this agent originally ran.
+      admin-model: ${ANTHROPIC_ADMIN_MODEL:claude-sonnet-5}
+    openai:
+      base-url: ${OPENAI_API_URL:https://api.openai.com}
+      api-key: ${OPENAI_API_KEY:}
+
+  # Independent verification of the owner agent's cited web claims (ClaimAnnotator), via
+  # TypeSafe's Jev — a narrow Choice judgment per citation, not a second reasoning model. Added
+  # 2026-09-22: a citation the reasoning model attaches to a claim proves it read the page, not
+  # that the page actually supports the claim (see 2026-08-30's fabricated prospect contacts).
+  typesafe:
+    base-url: ${TYPESAFE_API_URL:https://api.typesafe.ai}
+    api-key: ${TYPESAFE_API_KEY:}
+    model: ${TYPESAFE_MODEL:jev-latest}
+
+  # Account spend monitor.
+  # Every paid provider call lands in usage_events priced from this table AT RECORD TIME (USD);
+  # a model missing here is recorded at zero cost and WARNed once. Keys are the model ids the
+  # gateways send. unit-usd is per image (Gemini image), per audio second (Whisper, TTS) or per
+  # question (TypeSafe). Voice and TTS prices are estimates — reconcile against the invoice.
+  spend:
+    zone: ${SPEND_ZONE:Europe/Madrid}
+    web-search-usd: ${SPEND_WEB_SEARCH_USD:0.01}
+    voice-usd-per-minute: ${SPEND_VOICE_USD_PER_MINUTE:0.15}
+    prices:
+      claude-sonnet-5: { input-per-mtok: 2, output-per-mtok: 10 }
+      claude-opus-5: { input-per-mtok: 5, output-per-mtok: 25 }
+      claude-opus-5-5: { input-per-mtok: 4, output-per-mtok: 20, cache-read-per-mtok: 0.2 }
+      claude-haiku-4-5: { input-per-mtok: 1, output-per-mtok: 5 }
+      # Prompts ≤100K tokens; Anthropic bills $0.50/$2.50 above that (our chat prompts never get there).
+      claude-haiku-5-5: { input-per-mtok: 0.1, output-per-mtok: 0.5, cache-read-per-mtok: 0.01 }
+      gemini-2.5-flash-image: { unit-usd: 0.039 }
+      gemini-3.6-flash: { input-per-mtok: 0.3, output-per-mtok: 2.5 }
+      whisper-1: { unit-usd: 0.0001 }
+      gpt-4o-mini-tts: { unit-usd: 0.00025 }
+      jev-latest: { unit-usd: 0 }
+    # Monthly platform AI allowance per users.plan (specs 2026-10-06-spend-cap and ai-provider-keys).
+    # The same on every plan: subscriptions pay for the hosted service, not AI. Over it, every paid
+    # AI call on PLATFORM keys for that account is refused until the 1st; calls on the owner's own
+    # keys never count. users.spend_cap_micros overrides per account (negative = uncapped, the
+    # sponsor override). A plan not listed uses the FREE value, never "uncapped".
+    monthly-caps-usd:
+      FREE: ${SPEND_CAP_FREE_USD:2}
+      BASIC: ${SPEND_CAP_FREE_USD:2}
+      PRO: ${SPEND_CAP_FREE_USD:2}
+      BUSINESS: ${SPEND_CAP_FREE_USD:2}
+    dashboard-url: ${SPEND_DASHBOARD_URL:${expressai.app.base-url}/dashboard/billing#ai-keys}
+    alerts:
+      enabled: ${SPEND_ALERTS_ENABLED:true}
+      # Operator address for threshold alerts and the daily digest. Unset: neither is emailed.
+      to: ${SPEND_ALERTS_TO:}
+      daily-usd: ${SPEND_ALERT_DAILY_USD:2}
+      monthly-usd: ${SPEND_ALERT_MONTHLY_USD:15}
+
+  # Shared secret the web app and the voice agent send as X-ExpressAi-Internal-Token to call the
+  # backend on behalf of users. Unset: no internal call is accepted, so the dashboard cannot work.
+  backend:
+    internal-token: ${EXPRESSAI_BACKEND_INTERNAL_TOKEN:}
+
+  # Platform operators allowed to read cross-account admin endpoints (/api/admin/**). Comma-separated
+  # sign-in emails. Empty (the default) admits nobody.
+  admin:
+    emails: ${ADMIN_EMAILS:}
+
+  # Voice calls. Meta calling.voicemail is provisioned per bot when voice calls are enabled
+  # (ProvisionVoicemailService): the announcement is OpenAI TTS in the live agent's realtime
+  # voice so recording and agent sound like one person; the tick re-submits PENDING rows a
+  # restart left behind.
+  voice:
+    voicemail:
+      tts-model: ${VOICEMAIL_TTS_MODEL:gpt-4o-mini-tts}
+      tts-voice: ${VOICEMAIL_TTS_VOICE:marin}
+      resubmit-cron: ${VOICEMAIL_RESUBMIT_CRON:0 * * * * *}
+      # Deliberately separate from expressai.whatsapp.waba.api-version (v21.0, unset in prod):
+      # the calling settings block and use_case=CALL_VOICEMAIL_ANNOUNCEMENT were only ever
+      # proven on v23.0 (runbook, probed 2026-08-06). Bump this one on its own evidence.
+      graph-api-version: ${VOICEMAIL_GRAPH_API_VERSION:v23.0}
+    # Where Meta sends a bot's WhatsApp calls once the owner enables voice: the SIP ingress of the
+    # operator's LiveKit project. The trunk accepts any number and the dispatch rule routes every
+    # call to the agent, so a new bot needs nothing on the LiveKit side. Unset: voice is off (the
+    # instance features endpoint reports voice=false and no Meta calling settings are changed).
+    sip:
+      hostname: ${VOICE_SIP_HOSTNAME:}
+      port: ${VOICE_SIP_PORT:5061}
+
+  # Instagram Lab creative generation. Its own model key (default claude-opus-5) — deliberately
+  # not expressai.ai.anthropic.model, which is pinned to the cheaper/faster chat model tuned for
+  # per-message WhatsApp volume, wrong for a call whose output is the published post itself.
+  instagram-lab:
+    model: ${INSTAGRAM_LAB_MODEL:claude-opus-5}
+    # Decorative background image generation (Gemini) for illustrated posts. See
+    # GeminiImageGenerationGateway — GEMINI_API_KEY empty means the gateway fails fast rather
+    # than calling out with no key.
+    image-model: ${INSTAGRAM_LAB_IMAGE_MODEL:gemini-2.5-flash-image}
+    # Text+vision tier for the poster proofread. gemini-2.5-flash was retired for new users
+    # (404s in prod since 2026-08-28) and the fail-open proofread silently skipped verification.
+    vision-model: ${INSTAGRAM_LAB_VISION_MODEL:gemini-3.6-flash}
+    gemini-api-key: ${GEMINI_API_KEY:}
+    # Owner-facing cap: each generation is a model call plus a Chromium render.
+    daily-generation-limit: ${INSTAGRAM_LAB_DAILY_LIMIT:20}
+    # Per-plan monthly generation ceilings, shared across an account's whole bot fleet.
+    # -1 means unlimited (CUSTOM's default).
+    monthly-quota:
+      FREE: ${INSTAGRAM_LAB_QUOTA_FREE:10}
+      STARTER: ${INSTAGRAM_LAB_QUOTA_STARTER:60}
+      PRO: ${INSTAGRAM_LAB_QUOTA_PRO:200}
+      CUSTOM: ${INSTAGRAM_LAB_QUOTA_CUSTOM:-1}
+    render-url: ${INSTAGRAM_LAB_RENDER_URL:http://localhost:3001/api/internal/ig/render}
+    render-secret: ${INSTAGRAM_LAB_RENDER_SECRET:}
+    render-timeout-ms: ${INSTAGRAM_LAB_RENDER_TIMEOUT_MS:15000}
+    presigned-url-ttl-minutes: ${INSTAGRAM_LAB_PRESIGN_TTL_MINUTES:15}
+    due-post-cron: ${INSTAGRAM_LAB_DUE_CRON:0 * * * * *}
+
+  # Reply detection for emails the owner admin agent sends (spec 2026-09-01-owner-mailbox-reading).
+  email-replies:
+    detect-cron: ${EMAIL_REPLIES_DETECT_CRON:0 * * * * *}
+
+  owner-alerts:
+    deliver-cron: ${OWNER_ALERTS_DELIVER_CRON:0 * * * * *}
+
+  # Owner background tasks (spec 2026-09-09-owner-background-tasks-design).
+  supervisor:
+    # Proactive wakes, the daily brief and urgent emails. Off until walked through in prod.
+    enabled: ${SUPERVISOR_ENABLED:false}
+  owner-tasks:
+    tick-cron: ${OWNER_TASKS_TICK_CRON:0 * * * * *}
+    daily-cap: ${OWNER_TASKS_DAILY_CAP:5}
+    max-rounds: ${OWNER_TASKS_MAX_ROUNDS:12}
+    budget-seconds: ${OWNER_TASKS_BUDGET_SECONDS:480}
+    stale-minutes: ${OWNER_TASKS_STALE_MINUTES:15}
+
+  s3:
+    access-key-id: ${AWS_ACCESS_KEY_ID:}
+    secret-access-key: ${AWS_SECRET_ACCESS_KEY:}
+    region: ${AWS_REGION:}
+    bucket: ${S3_BUCKET_NAME:}
+    key-prefix: ${S3_KEY_PREFIX:dailymenu/}
+
+  documents:
+    s3:
+      access-key-id: ${DOCUMENTS_S3_ACCESS_KEY_ID:${AWS_ACCESS_KEY_ID:}}
+      secret-access-key: ${DOCUMENTS_S3_SECRET_ACCESS_KEY:${AWS_SECRET_ACCESS_KEY:}}
+      region: ${DOCUMENTS_S3_REGION:${AWS_REGION:}}
+      bucket: ${DOCUMENTS_S3_BUCKET:expressaidocs}
+      key-prefix: ${DOCUMENTS_S3_KEY_PREFIX:knowledgment/}
+      # Bounds every call on this client (PDF knowledge downloads, media-archive uploads, and the
+      # inbound-photo re-reads on the webhook hot path). apiCallTimeoutMs caps a single call
+      # end-to-end across all SDK-internal retries.
+      api-call-timeout-ms: ${DOCUMENTS_S3_API_CALL_TIMEOUT_MS:15000}
+      api-call-attempt-timeout-ms: ${DOCUMENTS_S3_API_CALL_ATTEMPT_TIMEOUT_MS:8000}
+
+  # Symmetric key (base64-encoded 32 bytes) for encrypting recoverable secrets at rest, e.g. per-bot
+  # SMTP passwords stored in integrations.config. The default below is an all-zero DEV key — set
+  # EXPRESSAI_SECRET_KEY to a real random key in every non-dev environment (generate with
+  # `head -c 32 /dev/urandom | base64`). Rotating the key makes previously stored secrets undecryptable.
+  security:
+    secret-key: ${EXPRESSAI_SECRET_KEY:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+    oauth:
+      authorization-endpoint: https://accounts.google.com/o/oauth2/v2/auth
+      token-endpoint: https://oauth2.googleapis.com
+    calendar:
+      base-url: https://www.googleapis.com/calendar/v3
+    gmail:
+      base-url: https://gmail.googleapis.com/gmail/v1
+
+  stripe:
+    # CONNECT ONLY — bot operators' customer payments (food orders / Bizum) settle to the operator's
+    # connected account via this platform key + the Stripe-Account header. Keep ENTIRELY separate
+    # from `expressai.billing` below (a different Stripe account for ExpressAi's own SaaS revenue).
+    api-key: ${STRIPE_API_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    connect-client-id: ${STRIPE_CONNECT_CLIENT_ID:}
+    oauth-redirect-url: ${STRIPE_OAUTH_REDIRECT_URL:}
+
+  # SAAS SUBSCRIPTION BILLING — a SEPARATE Stripe account (ExpressAi's own revenue). Its own secret
+  # key, its own webhook signing secret (separate endpoint /api/webhooks/stripe/billing), and the
+  # recurring Price IDs created on that account. Never shares credentials with `stripe` above.
+  billing:
+    api-key: ${BILLING_STRIPE_API_KEY:}
+    webhook-secret: ${BILLING_STRIPE_WEBHOOK_SECRET:}
+    price-basic: ${BILLING_STRIPE_PRICE_BASIC:}
+    price-pro: ${BILLING_STRIPE_PRICE_PRO:}
+
+logging:
+  level:
+    org.hibernate.SQL: WARN

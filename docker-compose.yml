@@ -1,0 +1,160 @@
+# ExpressAi, self-hosted. See docs/self-hosting/quickstart.md.
+#
+#   cp .env.example .env        # fill in the required secrets
+#   docker compose up -d --build
+#
+# Starts Postgres, the backend (`app`) and the web app (`web`). The web app answers on
+# http://127.0.0.1:${WEB_PORT:-3001}. Optional parts sit behind profiles:
+#
+#   --profile router   nginx that sends /api/v1 and the Meta webhooks to the backend and everything
+#                      else to the web app. Needed once Meta, Stripe or Google must reach you:
+#                      point your TLS reverse proxy at 127.0.0.1:${ROUTER_PORT:-8090}.
+#   --profile docs     the documentation site on 127.0.0.1:${DOCS_PORT:-4321}.
+#   --profile voice    the voice-call agent (needs LiveKit; see docs/self-hosting/voice.md).
+#
+# Every published port is bound to loopback. Docker's firewall rules bypass ufw, so publishing
+# 0.0.0.0 would expose it to the internet; put a TLS reverse proxy in front instead.
+#
+# Optional settings go in `backend.env` and `web.env` (and `voice.env`) next to this file, using the
+# names in backend/.env.example and frontend/.env.example. Needs Docker Compose 2.24 or newer.
+
+name: expressai
+
+x-logging: &logging
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  db:
+    <<: *logging
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: expressai
+      POSTGRES_USER: expressai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/self-host/init-db:/docker-entrypoint-initdb.d:ro
+      - ./frontend/prisma/pg/init.sql:/web-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expressai -d expressai"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  app:
+    <<: *logging
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.build
+    env_file:
+      - path: backend.env
+        required: false
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/expressai
+      DATABASE_USER: expressai
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3001}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      EXPRESSAI_SECRET_KEY: ${EXPRESSAI_SECRET_KEY:?set EXPRESSAI_SECRET_KEY in .env}
+      EXPRESSAI_BACKEND_INTERNAL_TOKEN: ${EXPRESSAI_BACKEND_INTERNAL_TOKEN:?set EXPRESSAI_BACKEND_INTERNAL_TOKEN in .env}
+      # Without an SMTP server the mail health check reports the whole app DOWN.
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
+      INSTAGRAM_LAB_RENDER_URL: http://web:3001/api/internal/ig/render
+      INSTAGRAM_LAB_RENDER_SECRET: ${IG_RENDER_SECRET:?set IG_RENDER_SECRET in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # The runtime image has bash but no curl. Spring answers 200 with status DOWN while Flyway
+      # migrates, hence the grep.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  web:
+    <<: *logging
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3001}
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_APP_URL:-http://localhost:3001}
+        NEXT_PUBLIC_FACEBOOK_LOGIN: ${NEXT_PUBLIC_FACEBOOK_LOGIN:-}
+        NEXT_PUBLIC_ANALYTICS_IDS: ${NEXT_PUBLIC_ANALYTICS_IDS:-}
+        NEXT_PUBLIC_CONTACT_WHATSAPP: ${NEXT_PUBLIC_CONTACT_WHATSAPP:-}
+        NEXT_PUBLIC_OPERATOR_NAME: ${NEXT_PUBLIC_OPERATOR_NAME:-}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-}
+        NEXT_PUBLIC_CONTACT_PHONE: ${NEXT_PUBLIC_CONTACT_PHONE:-}
+        WITH_CHROMIUM: ${WITH_CHROMIUM:-}
+    env_file:
+      - path: web.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://expressai:${POSTGRES_PASSWORD}@db:5432/expressai_web
+      NEXTAUTH_URL: ${PUBLIC_APP_URL:-http://localhost:3001}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET in .env}
+      AUTH_TRUST_HOST: "true"
+      EXPRESSAI_BACKEND_URL: http://app:8080
+      EXPRESSAI_BACKEND_INTERNAL_TOKEN: ${EXPRESSAI_BACKEND_INTERNAL_TOKEN}
+      IG_RENDER_SECRET: ${IG_RENDER_SECRET}
+      # Docker sets HOSTNAME to the container id, which Next's standalone server would bind to.
+      HOSTNAME: 0.0.0.0
+    depends_on:
+      - app
+    # Chromium (the Instagram Lab renderer) needs more than Docker's 64m default /dev/shm.
+    shm_size: 256m
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3001}:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3001"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  router:
+    <<: *logging
+    profiles: ["router"]
+    build: ./deploy/router
+    environment:
+      WEB_HOST: web
+      APP_HOST: app
+    depends_on:
+      - web
+      - app
+    ports:
+      - "127.0.0.1:${ROUTER_PORT:-8090}:80"
+
+  docs:
+    <<: *logging
+    profiles: ["docs"]
+    build: ./docs-site
+    ports:
+      - "127.0.0.1:${DOCS_PORT:-4321}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  voice:
+    <<: *logging
+    profiles: ["voice"]
+    build: ./voice
+    env_file:
+      - path: voice.env
+        required: false
+    environment:
+      EXPRESSAI_BACKEND_URL: http://app:8080
+      EXPRESSAI_INTERNAL_TOKEN: ${EXPRESSAI_BACKEND_INTERNAL_TOKEN}
+    depends_on:
+      - app
+
+volumes:
+  pgdata:

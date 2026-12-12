@@ -1,0 +1,62 @@
+ExpressAi
+Licensed under the GNU Affero General Public License, version 3 only (see LICENSE).
+
+This file lists the material in this repository that is not original ExpressAi source code,
+and the terms it comes under. Dependencies (libraries pulled in by Maven, npm and pip) are not
+listed here; their licenses are reported in docs/licenses/.
+
+The name "ExpressAi", the wordmark and the logo are not licensed by the AGPL. See TRADEMARKS.md.
+
+
+Fonts
+-----
+Geist and Geist Mono (Vercel). SIL Open Font License 1.1.
+The web app loads them through `next/font/google` (frontend/app/layout.tsx). The font files are
+downloaded and self-hosted at build time and are not stored in this repository.
+
+
+Next.js starter graphics
+------------------------
+frontend/public/next.svg, vercel.svg, file.svg, globe.svg, window.svg
+Created by the `create-next-app` template (Vercel, Inc.), MIT License. They are not used by the
+product pages.
+
+
+Images that are ExpressAi's own work (AGPL-3.0-only)
+----------------------------------------------------
+- frontend/app/icon.png, frontend/app/apple-icon.png: the app icon.
+- frontend/public/og/*.png: social sharing images.
+- frontend/public/ig/*.jpg: sample outputs of the Instagram post templates in
+  frontend/lib/ig-templates/, rendered from those templates with invented content.
+- frontend/lib/ig-templates/*.dc.html: the Instagram post templates.
+- docs/user-guide/img/*.png: screenshots of ExpressAi taken against a demo account with invented
+  data (a fictitious "La Cocina de Ana" bot, a fictitious "Bella Bakery" chat).
+- docs/user-guide/*.pdf: print versions of the HTML user guides in the same directory.
+
+
+Generated audio
+---------------
+frontend/public/audio/voice-demo-{en,es,va}.mp3
+Synthesised speech of an invented phone conversation, produced by
+voice/landing-demo/generate-call-demo.py through the OpenAI text-to-speech API, with the timing
+cues in voice/landing-demo/cues.json. The script and the text are ExpressAi's own work (AGPL-3.0-only).
+The recordings contain no real person's voice and no real call. Regenerating them needs your own
+OpenAI API key.
+
+
+Third-party services and proprietary components
+-----------------------------------------------
+ExpressAi talks to external services (Meta WhatsApp Cloud API and WhatsApp Business Calling,
+Instagram, Google OAuth, Stripe, OpenAI, Anthropic, LiveKit, an SMTP and IMAP mail server). Use of each is
+governed by that provider's own terms and requires the operator's own account and credentials.
+None of their software or credentials is included in this repository.
+
+The voice agent (voice/) optionally uses two LiveKit components that are not open source:
+`livekit-plugins-noise-cancellation` (LiveKit terms of service; works with LiveKit Cloud only) and
+`livekit-local-inference` (LiveKit model license). See docs/licenses/README.md. The agent runs
+without the first, and neither is needed for the backend or the web app.
+
+
+Dependency licenses
+-------------------
+See docs/licenses/README.md and the reports next to it.

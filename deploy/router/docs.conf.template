@@ -1,0 +1,16 @@
+# Home-only: Docker embedded DNS and a variable defer resolution until a request.
+server {
+    listen 80;
+    server_name docs.expressai.bot;
+    include /etc/nginx/snippets/block-scanners.conf;
+
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    resolver_timeout 2s;
+    set $docs_target "${DOCS_HOST}:80";
+
+    location / {
+        include /etc/nginx/snippets/proxy.conf;
+        proxy_connect_timeout 3s;
+        proxy_pass http://$docs_target;
+    }
+}

@@ -1,0 +1,200 @@
+package com.expressai.application.service;
+
+import com.expressai.application.port.in.AssistantProposalUseCase;
+import com.expressai.application.port.in.ConfigureAutomationUseCase;
+import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
+import com.expressai.application.port.out.AssistantProposalRepository;
+import com.expressai.application.port.out.BotKnowledgeEntryRepository;
+import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.ConversationRepository;
+import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.OwnerActionLogRepository;
+import com.expressai.application.port.out.OwnerThreadMessenger;
+import com.expressai.domain.entity.AssistantProposal;
+import com.expressai.domain.entity.AssistantProposal.Status;
+import com.expressai.domain.entity.Bot;
+import com.expressai.domain.entity.BotKnowledgeEntry;
+import com.expressai.domain.entity.OwnerActionRecord;
+import com.expressai.domain.entity.PendingOwnerAction;
+import com.expressai.domain.exception.AssistantConflictException;
+import com.expressai.domain.exception.AssistantNotFoundException;
+import com.expressai.domain.exception.BotNotFoundException;
+import com.expressai.domain.id.BotId;
+import com.expressai.domain.id.UserId;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.springframework.stereotype.Service;
+
+@Service
+public class AssistantProposalService implements AssistantProposalUseCase {
+
+  private static final Logger log = Logger.getLogger(AssistantProposalService.class.getName());
+
+  private final BotRepository bots;
+  private final AssistantProposalRepository proposals;
+  private final BotKnowledgeEntryRepository entries;
+  private final ExecuteOwnerActionUseCase ownerActions;
+  private final ConfigureAutomationUseCase automations;
+  private final OwnerActionLogRepository actionLog;
+  private final ConversationRepository conversations;
+  private final OwnerThreadMessenger messenger;
+  private final IdGenerator ids;
+  private final Clock clock;
+
+  public AssistantProposalService(BotRepository bots, AssistantProposalRepository proposals,
+      BotKnowledgeEntryRepository entries, ExecuteOwnerActionUseCase ownerActions,
+      ConfigureAutomationUseCase automations, OwnerActionLogRepository actionLog,
+      ConversationRepository conversations, OwnerThreadMessenger messenger, IdGenerator ids,
+      Clock clock) {
+    this.bots = Objects.requireNonNull(bots);
+    this.proposals = Objects.requireNonNull(proposals);
+    this.entries = Objects.requireNonNull(entries);
+    this.ownerActions = Objects.requireNonNull(ownerActions);
+    this.automations = Objects.requireNonNull(automations);
+    this.actionLog = Objects.requireNonNull(actionLog);
+    this.conversations = Objects.requireNonNull(conversations);
+    this.messenger = Objects.requireNonNull(messenger);
+    this.ids = Objects.requireNonNull(ids);
+    this.clock = Objects.requireNonNull(clock);
+  }
+
+  @Override
+  public AssistantProposal approve(
+      UserId userId, BotId botId, String proposalId, String editedText) {
+    Bot bot = owned(userId, botId);
+    AssistantProposal proposal = ofBot(bot, proposalId);
+    Instant now = clock.now();
+    if (proposal.status() == Status.PENDING && !proposal.expiresAt().isAfter(now)) {
+      expire(proposal, now);
+      throw new AssistantConflictException("proposal_expired", "That proposal has expired.");
+    }
+    if (editedText != null && !editedText.isBlank()
+        && proposal.kind() == AssistantProposal.Kind.ADD_KNOWLEDGE_ENTRY) {
+      if (editedText.strip().length() > BotKnowledgeEntry.BODY_MAX_LENGTH) {
+        throw new IllegalArgumentException(
+            "body must be " + BotKnowledgeEntry.BODY_MAX_LENGTH + " characters or fewer");
+      }
+      Map<String, Object> payload = new LinkedHashMap<>(proposal.payload());
+      payload.put("body", editedText.strip());
+      if (proposal.status() == Status.PENDING) {
+        // The card and the action log must state what was approved, not what was proposed.
+        String summary = proposal.summary();
+        String before = proposal.text("body");
+        if (summary.endsWith(before)) {
+          summary = summary.substring(0, summary.length() - before.length())
+              + editedText.strip();
+        }
+        proposals.updateContent(proposalId, payload, summary);
+        proposal = ofBot(bot, proposalId);
+      }
+    }
+    // The compare-and-set is the double-click guard: only one caller gets to execute.
+    if (!proposals.decide(proposalId, Status.EXECUTING, now)) {
+      throw new AssistantConflictException("proposal_decided", "That proposal was already decided.");
+    }
+    ExecuteOwnerActionUseCase.Outcome outcome = execute(bot, proposal, now);
+    proposals.finish(proposalId, outcome.ran() ? Status.EXECUTED : Status.FAILED, clock.now());
+    report(bot, proposal, outcome.message());
+    return ofBot(bot, proposalId);
+  }
+
+  @Override
+  public AssistantProposal decline(UserId userId, BotId botId, String proposalId) {
+    Bot bot = owned(userId, botId);
+    AssistantProposal proposal = ofBot(bot, proposalId);
+    Instant now = clock.now();
+    if (!proposals.decide(proposalId, Status.CANCELLED, now)) {
+      throw new AssistantConflictException("proposal_decided", "That proposal was already decided.");
+    }
+    record(proposal, OwnerActionRecord.Status.CANCELLED, null, now);
+    return ofBot(bot, proposalId);
+  }
+
+  @Override
+  public int expire() {
+    Instant now = clock.now();
+    int expired = 0;
+    for (AssistantProposal proposal : proposals.findPendingExpiredBy(now)) {
+      if (expire(proposal, now)) {
+        expired++;
+      }
+    }
+    return expired;
+  }
+
+  private boolean expire(AssistantProposal proposal, Instant now) {
+    if (!proposals.decide(proposal.id(), Status.EXPIRED, now)) {
+      return false;
+    }
+    record(proposal, OwnerActionRecord.Status.EXPIRED, null, now);
+    return true;
+  }
+
+  private ExecuteOwnerActionUseCase.Outcome execute(
+      Bot bot, AssistantProposal proposal, Instant now) {
+    boolean en = "en".equalsIgnoreCase(bot.language());
+    try {
+      switch (proposal.kind()) {
+        case SEND_EMAIL, REPLY_EMAIL, UPDATE_CALENDAR_EVENT, CANCEL_CALENDAR_EVENT -> {
+          // The same code a WhatsApp YES runs: allowlist rules, the 20-a-day cap (email),
+          // the calendar call, and the ledger.
+          Map<String, String> args = new LinkedHashMap<>();
+          proposal.payload().forEach((k, v) -> args.put(k, v == null ? "" : String.valueOf(v)));
+          return ownerActions.run(bot, new PendingOwnerAction(proposal.ownerConversationId(),
+              proposal.kind().tool(), args, proposal.summary(), proposal.expiresAt()));
+        }
+        case CONFIGURE_AUTOMATION -> {
+          Map<String, Object> values = new LinkedHashMap<>();
+          if (proposal.payload().get("values") instanceof Map<?, ?> raw) {
+            raw.forEach((k, v) -> values.put(String.valueOf(k), v));
+          }
+          automations.configure(new ConfigureAutomationUseCase.Command(
+              bot.ownerId(), bot.id(), proposal.text("key"), values));
+        }
+        case ADD_KNOWLEDGE_ENTRY -> entries.save(new BotKnowledgeEntry(ids.newId(), bot.id(),
+            proposal.text("title"), proposal.text("body"), BotKnowledgeEntry.Source.SUPERVISOR,
+            now, now));
+      }
+    } catch (RuntimeException ex) {
+      log.log(Level.WARNING, "[proposals] " + proposal.kind() + " failed for bot " + bot.id(), ex);
+      record(proposal, OwnerActionRecord.Status.CANCELLED, ex.getMessage(), now);
+      return new ExecuteOwnerActionUseCase.Outcome(false,
+          (en ? "Could not do it: " : "No he podido hacerlo: ") + ex.getMessage());
+    }
+    record(proposal, OwnerActionRecord.Status.EXECUTED, null, now);
+    return new ExecuteOwnerActionUseCase.Outcome(true, en ? "✅ Done." : "✅ Hecho.");
+  }
+
+  /** Says how it went in the thread, so the history reads on its own. */
+  private void report(Bot bot, AssistantProposal proposal, String message) {
+    conversations.findById(proposal.ownerConversationId())
+        .ifPresent(thread -> messenger.post(bot, thread, message, clock.now(), true));
+  }
+
+  private void record(AssistantProposal proposal, OwnerActionRecord.Status status, String detail,
+      Instant at) {
+    try {
+      actionLog.append(new OwnerActionRecord(ids.newId(), proposal.ownerConversationId(),
+          proposal.kind().tool(), proposal.summary(), status, detail, at));
+    } catch (RuntimeException ex) {
+      log.log(Level.WARNING, "[proposals] could not record " + status, ex);
+    }
+  }
+
+  private Bot owned(UserId userId, BotId botId) {
+    return bots.findById(botId)
+        .filter(b -> b.ownerId().equals(userId))
+        .orElseThrow(() -> new BotNotFoundException(botId));
+  }
+
+  private AssistantProposal ofBot(Bot bot, String proposalId) {
+    return proposals.findById(proposalId)
+        .filter(p -> p.botId().equals(bot.id()))
+        .orElseThrow(() -> new AssistantNotFoundException("proposal not found"));
+  }
+}

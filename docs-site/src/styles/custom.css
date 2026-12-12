@@ -1,0 +1,157 @@
+/* ExpressAi docs theme: zinc surfaces, one Signal Green accent, Geist.
+   LIGHT is the default (the theme picker's 'dark' / 'auto' opt out of it).
+
+   Starlight's token names are SEMANTIC, not literal: --sl-color-white is the
+   strongest FOREGROUND, --sl-color-black is the page BACKGROUND, and gray-1 →
+   gray-6 run from near-foreground to near-background. Starlight ships its own
+   palette in @layer starlight.base; this unlayered sheet wins over it in both
+   themes, so every theme-dependent token is set here for both. */
+
+:root {
+  --sl-font: 'Geist', Arial, Helvetica, sans-serif;
+  --sl-font-mono: 'Geist Mono', ui-monospace, monospace;
+
+  /* Light room (DESIGN.md: paper / surface-dim / ink / hairline) */
+  --sl-color-white: #18181b;   /* ink: headings, strongest text */
+  --sl-color-gray-1: #27272a;
+  --sl-color-gray-2: #3f3f46;  /* body text */
+  --sl-color-gray-3: #71717a;  /* ink-muted */
+  --sl-color-gray-4: #a1a1aa;  /* ink-faint */
+  --sl-color-gray-5: #e4e4e7;  /* hairline-strong */
+  --sl-color-gray-6: #f4f4f5;  /* hairline */
+  --sl-color-gray-7: #fafafa;  /* surface-dim */
+  --sl-color-black: #ffffff;   /* paper: page background */
+
+  --sl-color-bg-nav: #fafafa;
+  --sl-color-bg-sidebar: #fafafa;
+  --sl-color-bg-inline-code: #f4f4f5;
+  --sl-color-hairline-light: #e4e4e7;
+  --sl-color-hairline: #e4e4e7;
+  --sl-color-hairline-shade: #f4f4f5;
+
+  /* One accent. On paper, Signal Green itself is ~2:1 against white, so links,
+     the current sidebar item and the primary button use DESIGN.md's
+     signal-green-text (#008236, 4.9:1) with white on top; the tint is the soft
+     background. Starlight's light layer would otherwise map these to the raw
+     accent, so the derived tokens are pinned here too. */
+  --sl-color-accent-low: #dcfce7;
+  --sl-color-accent: #008236;
+  --sl-color-accent-high: #052e16;
+  --sl-color-text-accent: #008236;
+  --sl-color-bg-accent: #008236;
+  --sl-color-text-invert: #ffffff;
+
+  --sl-color-green-low: #dcfce7;
+  --sl-color-green: #25d366;
+  --sl-color-green-high: #008236;
+  --sl-color-red-low: #fee2e2;
+  --sl-color-red: #ef4444;
+  --sl-color-red-high: #991b1b;
+  --sl-color-orange-low: #fef3c7;
+  --sl-color-orange: #f59e0b;
+  --sl-color-orange-high: #92400e;
+  --sl-color-blue-low: #f4f4f5;
+  --sl-color-blue: #71717a;
+  --sl-color-blue-high: #27272a;
+  --sl-color-purple-low: #f4f4f5;
+  --sl-color-purple: #71717a;
+  --sl-color-purple-high: #27272a;
+
+  --sl-color-backdrop-overlay: rgba(24, 24, 27, 0.4);
+
+  /* Flat: resting elements draw depth with borders, not shadows. */
+  --sl-shadow-sm: none;
+  --sl-shadow-md: 0 1px 2px rgba(24, 24, 27, 0.06);
+  --sl-shadow-lg: 0 8px 24px rgba(24, 24, 27, 0.12);
+}
+
+:root[data-theme='dark'] {
+  /* Night room */
+  --sl-color-white: #f4f4f5;   /* night-ink */
+  --sl-color-gray-1: #e4e4e7;
+  --sl-color-gray-2: #d4d4d8;  /* body text */
+  --sl-color-gray-3: #a1a1aa;  /* night-ink-muted */
+  --sl-color-gray-4: #71717a;
+  --sl-color-gray-5: #3f3f46;
+  --sl-color-gray-6: #27272a;  /* night-hairline */
+  --sl-color-gray-7: #18181b;  /* night-surface */
+  --sl-color-black: #09090b;   /* night: page background */
+
+  --sl-color-bg-nav: #18181b;
+  --sl-color-bg-sidebar: #18181b;
+  --sl-color-bg-inline-code: #27272a;
+  --sl-color-hairline-light: #27272a;
+  --sl-color-hairline: #27272a;
+  --sl-color-hairline-shade: #09090b;
+
+  /* Night: Signal Green reads at ~9:1 on the night ground, ink on green for
+     the current item / primary button (DESIGN.md button-primary). */
+  --sl-color-accent-low: #052e16;
+  --sl-color-accent: #25d366;
+  --sl-color-accent-high: #25d366;
+  --sl-color-text-accent: #25d366;
+  --sl-color-bg-accent: #25d366;
+  --sl-color-text-invert: #052e16;
+
+  --sl-color-green-low: #052e16;
+  --sl-color-green: #25d366;
+  --sl-color-green-high: #25d366;
+  --sl-color-red-low: #450a0a;
+  --sl-color-red: #ef4444;
+  --sl-color-red-high: #fca5a5;
+  --sl-color-orange-low: #451a03;
+  --sl-color-orange: #f59e0b;
+  --sl-color-orange-high: #fcd34d;
+  --sl-color-blue-low: #27272a;
+  --sl-color-blue: #a1a1aa;
+  --sl-color-blue-high: #e4e4e7;
+  --sl-color-purple-low: #27272a;
+  --sl-color-purple: #a1a1aa;
+  --sl-color-purple-high: #e4e4e7;
+
+  --sl-color-backdrop-overlay: rgba(9, 9, 11, 0.66);
+
+  --sl-shadow-sm: none;
+  --sl-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --sl-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+/* Body baseline: 14px product scale, readable line length on prose. */
+.sl-markdown-content {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.sl-markdown-content p,
+.sl-markdown-content li {
+  max-width: 75ch;
+}
+
+/* Flat, border-drawn cards; no shadows on resting elements. */
+.card {
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+/* JS-disabled locale fallback: hidden when the interactive switcher works. */
+.docs-noscript-locales {
+  display: none;
+}
+
+noscript .docs-noscript-locales {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0;
+  font-size: 0.875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

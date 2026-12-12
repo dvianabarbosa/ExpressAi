@@ -1,0 +1,30 @@
+title = "ExpressAi publish gate"
+
+# Start from gitleaks' built-in rules. Only the fake fixtures below are allowed: every one is a
+# value invented for a test or a documentation example, never a working credential.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Known fake test keys, tokens and documentation examples"
+regexes = [
+  '''sk-ant-api03-SECRET[A-Za-z0-9_-]*''',
+  '''sk-ant-super-secret-key-[0-9]+''',
+  '''sk-ant-(old|new|owner|platform)-[A-Za-z0-9_-]+''',
+  '''sk-test-[0-9]+''',
+  '''sk-owner-secret-[0-9]+''',
+  '''tok-verify-[0-9]+''',
+  '''IGQVJydzE0WVZADWjZAUQ09h''',
+  '''6f1c2b9e-0d4a-4c1e-9f57-2a8e3d1b7c40''',
+]
+
+[[allowlists]]
+description = "Base64 data URLs of images embedded in design files and render tests"
+condition = "AND"
+paths = [
+  '''.*\.dc\.html$''',
+  '''render\.test\.mjs$''',
+]
+regexes = [
+  '''data:image/[a-z+]+;base64,[A-Za-z0-9+/=]+''',
+]

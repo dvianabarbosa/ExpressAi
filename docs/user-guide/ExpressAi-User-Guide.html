@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ExpressAi — Official User Guide</title>
+<style>
+  :root {
+    --brand: #1faa55;
+    --brand-dark: #128C4A;
+    --ink: #1a1a1a;
+    --muted: #5f6b62;
+    --line: #e3e8e4;
+    --bg-soft: #f4faf6;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    font-size: 11.5pt;
+    line-height: 1.55;
+  }
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+
+  /* ── Cover ── */
+  .cover {
+    page-break-after: always;
+    display: flex; flex-direction: column; justify-content: space-between;
+    min-height: 240mm; padding-top: 30mm;
+  }
+  .cover .brand { color: var(--brand); font-size: 30pt; font-weight: 800; letter-spacing: -0.5px; }
+  .cover h1 { font-size: 34pt; line-height: 1.15; margin: 10mm 0 4mm; font-weight: 800; letter-spacing: -0.8px; }
+  .cover .subtitle { font-size: 14pt; color: var(--muted); max-width: 130mm; }
+  .cover .meta { border-top: 3px solid var(--brand); padding-top: 6mm; color: var(--muted); font-size: 10pt; }
+  .cover .meta strong { color: var(--ink); }
+
+  /* ── Headings ── */
+  h2 {
+    font-size: 19pt; font-weight: 800; letter-spacing: -0.4px;
+    color: var(--ink); margin: 0 0 6mm;
+    padding-bottom: 3mm; border-bottom: 3px solid var(--brand);
+    page-break-after: avoid;
+  }
+  h2 .no { color: var(--brand); margin-right: 4mm; }
+  h3 { font-size: 13.5pt; font-weight: 700; margin: 8mm 0 2.5mm; page-break-after: avoid; }
+  h4 { font-size: 11.5pt; font-weight: 700; margin: 5mm 0 1.5mm; page-break-after: avoid; }
+  p { margin: 0 0 3.2mm; }
+  section.chapter { page-break-before: always; }
+
+  ul, ol { margin: 0 0 3.5mm; padding-left: 6mm; }
+  li { margin-bottom: 1.6mm; }
+  li > ul, li > ol { margin-top: 1.6mm; }
+
+  code, .cmd {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 9.5pt; background: var(--bg-soft);
+    border: 1px solid var(--line); border-radius: 3px; padding: 0.5mm 1.5mm;
+  }
+
+  table { width: 100%; border-collapse: collapse; margin: 3mm 0 5mm; font-size: 10pt; page-break-inside: avoid; }
+  th { text-align: left; background: var(--bg-soft); color: var(--brand-dark); }
+  th, td { border: 1px solid var(--line); padding: 2mm 2.5mm; vertical-align: top; }
+
+  .note, .warn {
+    border-left: 4px solid var(--brand); background: var(--bg-soft);
+    padding: 3mm 4mm; margin: 4mm 0; border-radius: 0 4px 4px 0;
+    font-size: 10.5pt; page-break-inside: avoid;
+  }
+  .warn { border-left-color: #e0a020; background: #fdf7ea; }
+  .note .tag, .warn .tag { font-weight: 800; text-transform: uppercase; font-size: 8.5pt; letter-spacing: 0.8px; display: block; margin-bottom: 1mm; }
+  .note .tag { color: var(--brand-dark); }
+  .warn .tag { color: #a8770a; }
+
+  figure { margin: 5mm 0; page-break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; text-align: center; }
+  .shot-pending {
+    border: 2px dashed #c8d4cc; border-radius: 6px; background: #fafcfa;
+    padding: 14mm 8mm; text-align: center; color: var(--muted); font-size: 10pt;
+  }
+  .shot-pending .t { font-weight: 700; color: var(--brand-dark); display: block; margin-bottom: 1mm; }
+
+  /* ── TOC ── */
+  .toc { page-break-after: always; }
+  .toc ol { list-style: none; padding: 0; }
+  .toc li { border-bottom: 1px dotted var(--line); padding: 2mm 0; font-size: 12pt; display: flex; }
+  .toc .no { color: var(--brand); font-weight: 800; width: 12mm; }
+  .toc .sub { padding-left: 12mm; font-size: 10.5pt; color: var(--muted); border-bottom: none; padding-top: 0.5mm; padding-bottom: 0.5mm; }
+
+  .kbd-path { font-weight: 700; color: var(--brand-dark); }
+  .footer-note { color: var(--muted); font-size: 9pt; margin-top: 8mm; border-top: 1px solid var(--line); padding-top: 3mm; }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════ COVER ════════════════════ -->
+<div class="cover">
+  <div>
+    <div class="brand">ExpressAi</div>
+    <h1>Official User Guide</h1>
+    <p class="subtitle">Deploy an AI assistant that serves your customers on WhatsApp and Instagram — answering questions, taking orders, booking appointments and running automations, 24/7.</p>
+  </div>
+  <div class="meta">
+    <strong>ExpressAi User Documentation</strong><br>
+    Documentation version 1.0 &nbsp;·&nbsp; July 2026<br>
+    Application version 0.1.0<br>
+    Applies to the web dashboard at <strong>app.expressai.bot</strong><br>
+    © 2026 ExpressAi. All rights reserved.
+  </div>
+</div>
+
+<!-- ════════════════════ TOC ════════════════════ -->
+<div class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><span class="no">1</span> Introduction — what is ExpressAi?</li>
+    <li><span class="no">2</span> Getting started: your account</li>
+    <li><span class="no">3</span> Creating your assistant and connecting WhatsApp &amp; Instagram</li>
+    <li><span class="no">4</span> The dashboard at a glance</li>
+    <li><span class="no">5</span> Configuring your assistant (Settings)</li>
+    <li class="sub">General · Knowledge &amp; assets · Integrations · Message templates</li>
+    <li><span class="no">6</span> Conversations: the inbox and operator takeover</li>
+    <li><span class="no">7</span> Announcements (broadcast campaigns)</li>
+    <li><span class="no">8</span> Automations</li>
+    <li class="sub">The catalog · Operating hours · Daily reminder · Order cutoff · Batch pre-order · Referral campaign · Customer surveys</li>
+    <li><span class="no">9</span> Plans &amp; billing</li>
+    <li><span class="no">10</span> Troubleshooting &amp; FAQ</li>
+    <li><span class="no">A</span> Glossary</li>
+  </ol>
+</div>
+
+<!-- ════════════════════ 1. INTRODUCTION ════════════════════ -->
+<section>
+  <h2><span class="no">1</span>Introduction — what is ExpressAi?</h2>
+  <p><strong>ExpressAi</strong> lets any business run an AI-powered assistant on its own WhatsApp number — and, optionally, on its Instagram account. Customers chat with your business exactly as they always do; behind the scenes, the assistant answers questions using the knowledge you give it, shows your product menu, takes orders and payments, books survey responses, and hands the conversation over to you whenever you want to step in personally.</p>
+  <p>ExpressAi is built on the <strong>official WhatsApp Business Cloud API</strong> and the <strong>official Instagram Messaging API</strong> (both by Meta). That means no unofficial hacks, no risk to your accounts, and access to official features such as message templates, in-chat forms (WhatsApp Flows) and product catalogs.</p>
+
+  <h3>What the assistant can do</h3>
+  <ul>
+    <li><strong>Answer customers automatically, 24/7</strong> — powered by an AI model that follows the personality and business knowledge you write in plain language.</li>
+    <li><strong>Answer Instagram direct messages too</strong> — connect your Instagram professional account and the same assistant, with the same knowledge, replies to your Instagram DMs (see chapter 3.3).</li>
+    <li><strong>Show your menu or product catalog</strong> and take orders in the chat, including checkout links with Stripe (cards, Bizum).</li>
+    <li><strong>Send scheduled campaigns</strong> — daily menu reminders and one-off announcements built on approved WhatsApp templates.</li>
+    <li><strong>Run automations</strong> — operating hours, order cut-off times, batch pre-orders, referral programmes and customer surveys, each individually configurable per assistant.</li>
+    <li><strong>Notify you by email</strong> (via your own Gmail) when an order is confirmed or a survey is answered, and create calendar events for appointments.</li>
+    <li><strong>Step aside when you take over</strong> — reply manually from the dashboard at any time; the assistant pauses for that customer until you resume it.</li>
+  </ul>
+
+  <figure>
+    <img src="img/landing-hero.png" alt="ExpressAi landing page">
+    <figcaption>Figure 1 — ExpressAi: AI agents that serve your customers on WhatsApp.</figcaption>
+  </figure>
+
+  <h3>Who this guide is for</h3>
+  <p>This guide is written for business owners and staff using the ExpressAi web dashboard. No technical knowledge is required. Whenever a section depends on a paid plan or on a feature provisioned by the ExpressAi team, the text says so explicitly.</p>
+</section>
+
+<!-- ════════════════════ 2. GETTING STARTED ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">2</span>Getting started: your account</h2>
+
+  <h3>2.1 Creating an account</h3>
+  <ol>
+    <li>Open <strong>app.expressai.bot</strong> and choose <span class="kbd-path">Regístrate / Sign up</span>.</li>
+    <li>Sign up with <strong>Google</strong> (one click) or with your <strong>email and a password</strong>.</li>
+    <li>If you signed up with email, you will receive a <strong>verification email</strong>. Click the link inside to activate the account. You can request a new link from the sign-in page if it expires.</li>
+  </ol>
+
+  <figure>
+    <img src="img/signup.png" alt="Sign up page">
+    <figcaption>Figure 2 — Account creation. Use Google or email + password.</figcaption>
+  </figure>
+
+  <h3>2.2 Signing in</h3>
+  <p>Sign in at <strong>app.expressai.bot</strong> with the same method you used to register. Use <span class="kbd-path">¿Olvidaste tu contraseña?</span> on the sign-in page to reset a forgotten password by email.</p>
+
+  <figure>
+    <img src="img/signin.png" alt="Sign in page">
+    <figcaption>Figure 3 — Signing in to the dashboard.</figcaption>
+  </figure>
+
+  <h3>2.3 Language</h3>
+  <p>The dashboard and the website are available in <strong>Spanish</strong> and <strong>English</strong> — switch with the EN/ES control in the navigation bar. Your assistant's own language with customers is configured separately, per assistant (see chapter 5).</p>
+</section>
+
+<!-- ════════════════════ 3. CREATE BOT + WHATSAPP ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">3</span>Creating your assistant and connecting WhatsApp &amp; Instagram</h2>
+
+  <h3>3.1 Create the assistant</h3>
+  <ol>
+    <li>From the dashboard, click <span class="kbd-path">New assistant</span>.</li>
+    <li>Give it a <strong>name</strong> (usually your business name — customers see it in campaign messages).</li>
+    <li>Write its <strong>personality &amp; knowledge</strong>: a plain-language description of who the assistant is, what your business offers, prices, schedules, tone of voice, and anything it should (or should not) say. This text is the assistant's brain — the more complete it is, the better the answers. You can edit it at any time and changes take effect on the very next message.</li>
+  </ol>
+  <div class="note"><span class="tag">Good to know</span>
+    New assistants start in <strong>whitelist mode</strong>: they only reply to you and to numbers you explicitly allow. Your customers are never contacted before you decide the assistant is ready and switch it to reply to everyone (chapter 5.1).
+  </div>
+
+  <h3>3.2 Connect a WhatsApp number</h3>
+  <p>Your assistant needs a WhatsApp Business number. Two paths are supported:</p>
+  <table>
+    <tr><th>Option</th><th>What it means</th><th>Choose it when…</th></tr>
+    <tr>
+      <td><strong>New / dedicated number</strong><br>(Embedded Signup)</td>
+      <td>You connect a number directly to the WhatsApp Cloud API through Meta's guided flow, inside the dashboard.</td>
+      <td>You have a number reserved for the business, or are starting fresh.</td>
+    </tr>
+    <tr>
+      <td><strong>Keep my current app</strong><br>(Coexistence)</td>
+      <td>Your existing WhatsApp Business app keeps working on your phone <em>and</em> the assistant answers through the same number.</td>
+      <td>You already chat with customers from the WhatsApp Business app and don't want to give it up.</td>
+    </tr>
+  </table>
+  <p>Start the connection from the assistant's page and follow Meta's on-screen steps (you will log in with the Facebook account that owns — or will own — your WhatsApp Business Account). When the connection completes, the assistant's status changes to <strong>Connected</strong> and it can send and receive messages.</p>
+  <p>You can <strong>disconnect</strong> the number at any time from Settings; your assistant's configuration and conversation history are kept, and you can reconnect the same or a different number later.</p>
+
+  <figure>
+    <img src="img/whatsapp-connect.png" alt="Figure 4 — The assistant's home page: start the WhatsApp connection from here.">
+    <figcaption>Figure 4 — The assistant's home page: start the WhatsApp connection from here.</figcaption>
+  </figure>
+
+  <h3>3.3 Connect Instagram (optional)</h3>
+  <p>The same assistant can also answer the <strong>direct messages of your Instagram account</strong>, using exactly the same personality, knowledge and inbox. The Instagram channel is provisioned per assistant by the ExpressAi team — when it is enabled for yours, an <strong>Instagram connection</strong> card appears on the assistant's home page next to the WhatsApp card.</p>
+  <ol>
+    <li>Make sure your Instagram account is a <strong>professional account</strong> (Business or Creator). Personal accounts cannot connect — you can switch for free in the Instagram app under <span class="kbd-path">Settings → Account type and tools → Switch to professional account</span>.</li>
+    <li>On the assistant's page, click <span class="kbd-path">Connect Instagram</span>. You are taken to instagram.com to log in and authorize — make sure you authorize with the <em>business</em> account, not a personal one.</li>
+    <li>Back in the dashboard, the card shows <strong>Instagram connected</strong> with your @username. From that moment, customers who send you a DM get answered by the assistant.</li>
+  </ol>
+  <p>Things to know about the Instagram channel:</p>
+  <ul>
+    <li><strong>It replies — it never starts.</strong> Instagram only allows businesses to message people who wrote first, within 24 hours of their last message. Announcements, reminders and other campaigns are therefore <strong>WhatsApp-only</strong>; Instagram conversations are excluded automatically.</li>
+    <li><strong>Same brain, same inbox.</strong> Instagram chats appear in the same Conversations view, marked with an <strong>IG</strong> badge and the customer's @username. Takeover, pause and manual replies work exactly as on WhatsApp (chapter 6).</li>
+    <li><strong>No extra Meta fees.</strong> Unlike WhatsApp templates, Instagram replies carry no per-message charge.</li>
+    <li><strong>Reply mode must be "everyone".</strong> The whitelist mode is based on phone numbers, which don't exist on Instagram — while the assistant is in whitelist mode it stores Instagram messages but does not answer them.</li>
+    <li><strong>Disconnect anytime</strong> from the same card; conversation history is kept. The connection renews automatically, but if it ever expires (for example after 60 days without renewal) the card shows a warning asking you to reconnect.</li>
+  </ul>
+
+  <h3>3.4 WhatsApp messaging costs (charged by Meta)</h3>
+  <p>Your ExpressAi plan covers the platform and the AI. <strong>WhatsApp messaging itself is billed separately by Meta</strong>, directly to your WhatsApp Business Account — you attach a payment method in Meta's WhatsApp Manager when you connect the number.</p>
+  <ul>
+    <li><strong>Replying costs nothing.</strong> When a customer messages you, a 24-hour service window opens; every message the assistant (or you) sends inside that window is free on Meta's side. The everyday flow — customers write, the assistant answers — has no per-message cost.</li>
+    <li><strong>Starting a conversation is what Meta charges for.</strong> Business-initiated template messages — announcements, daily menu reminders, referral invitations — are charged by Meta per delivered message. The rate depends on the template category (marketing, utility or authentication) and on the recipient's country.</li>
+  </ul>
+  <p>Rates change over time and vary by country — check Meta's official pricing page (<strong>business.whatsapp.com → Pricing</strong>) and the cost dashboard in WhatsApp Manager for your exact numbers. Plan campaigns with this in mind: a daily reminder to 200 subscribers is 200 billable template messages, while answering 500 inbound questions costs nothing.</p>
+</section>
+
+<!-- ════════════════════ 4. DASHBOARD ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">4</span>The dashboard at a glance</h2>
+  <p>After signing in you land on <strong>your assistants</strong>. Each card shows the assistant's name, connection status and quick links. Selecting an assistant opens its home page with:</p>
+  <ul>
+    <li><strong>Conversations</strong> — the live inbox with every customer chat (chapter 6).</li>
+    <li><strong>Announcements</strong> — broadcast campaigns and their delivery reports (chapter 7).</li>
+    <li><strong>Settings</strong> — everything configurable about the assistant (chapter 5), including the Automations catalog (chapter 8).</li>
+    <li><strong>Share link</strong> — a <code>wa.me</code> link you can put on your website or social profiles so customers start chatting with one tap.</li>
+  </ul>
+  <p>Account-wide pages sit in the top navigation: <strong>Catalogs</strong> (product catalogs shared across assistants) and <strong>Billing</strong> (your plan and invoices).</p>
+  <figure>
+    <img src="img/dashboard.png" alt="Figure 5 — The dashboard: your assistants at a glance.">
+    <figcaption>Figure 5 — The dashboard: your assistants at a glance.</figcaption>
+  </figure>
+</section>
+
+<!-- ════════════════════ 5. SETTINGS ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">5</span>Configuring your assistant (Settings)</h2>
+  <p>Open <span class="kbd-path">Assistant → Settings</span>. Settings are organised in tabs: <strong>General</strong>, <strong>Assets</strong>, <strong>Integrations</strong>, <strong>Automations</strong>, <strong>Templates</strong> and <strong>Danger zone</strong>.</p>
+
+  <h3>5.1 General</h3>
+  <ul>
+    <li><strong>Name, avatar and personality</strong> — the assistant's identity and knowledge (see 3.1).</li>
+    <li><strong>Language</strong> — the language the assistant uses with customers (e.g. Spanish).</li>
+    <li><strong>Reply mode</strong> — who the assistant answers automatically:
+      <ul>
+        <li><em>Everyone</em> — replies to any customer (production mode).</li>
+        <li><em>Whitelist</em> — replies only to the numbers you list (ideal while testing).</li>
+        <li><em>Owner only</em> — replies only to you.</li>
+      </ul>
+    </li>
+    <li><strong>Contacts</strong> — a per-assistant contact list. A <em>muted</em> contact never gets an automatic reply, from its very first message: the assistant records what they write, you answer by hand, and they get no reminders or broadcasts. Add numbers by hand, or, on a number that also runs the WhatsApp Business app (coexistence), tick <em>Keep in sync with my phone contacts</em>: every contact you create or edit on the phone arrives muted, and you untick the ones that are customers. The sync is one-way (phone → ExpressAi), never touches contacts you typed by hand, and usually cannot pull the agenda that existed before you turned it on — edit a contact on the phone to push it across. Changes save immediately.</li>
+    <li><strong>Daily message limit</strong> — an optional cap on automatic replies per day, as a cost guard.</li>
+    <li><strong>Notification email</strong> — where order confirmations and survey responses are sent (requires the Gmail integration, see 5.3).</li>
+    <li><strong>Category</strong> — the assistant's vertical (e.g. Food, HR, General). It determines which specialised automations are offered in the catalog.</li>
+  </ul>
+
+  <h3>5.2 Knowledge &amp; assets</h3>
+  <ul>
+    <li><strong>Documents</strong> — under <strong>General → Knowledge documents</strong>: upload PDFs or text files (price lists, policies); the assistant uses them to answer questions. Your website goes in the Business profile just above and is read the same way.</li>
+    <li><strong>Product catalog</strong> — connect a Meta commerce catalog or upload a product feed. Customers can browse products and build an order without leaving the chat; the assistant shows the interactive menu when they ask (e.g. "menú").</li>
+    <li><strong>Payments</strong> — payment instructions and methods offered at checkout (with Stripe connected you can restrict to specific rails, e.g. Bizum only).</li>
+  </ul>
+
+  <h3>5.3 Integrations</h3>
+  <table>
+    <tr><th>Integration</th><th>What it enables</th></tr>
+    <tr><td><strong>Gmail</strong></td><td>The assistant emails you order confirmations and survey responses from your own account, to the notification address set in General.</td></tr>
+    <tr><td><strong>Google Calendar</strong></td><td>The assistant can create calendar events when customers book appointments in the chat.</td></tr>
+    <tr><td><strong>Stripe</strong></td><td>In-chat payments: checkout links for orders and pre-orders, with cards or Bizum. Connect your Stripe account with one click.</td></tr>
+  </table>
+  <p>Each integration is connected with an authorisation flow (Google/Stripe login) and can be disconnected at any time.</p>
+
+  <h3>5.4 Message templates</h3>
+  <p>WhatsApp only allows a business to <em>start</em> a conversation (or message a customer more than 24 hours after their last message) with a pre-approved <strong>message template</strong>. The Templates tab lets you:</p>
+  <ul>
+    <li><strong>Create templates</strong> — header, body (with variables like <code>{{1}}</code>), footer and quick-reply buttons.</li>
+    <li><strong>Track review status</strong> — Meta reviews every template; the list shows Pending / Approved / Rejected.</li>
+    <li><strong>Edit or delete</strong> existing templates.</li>
+  </ul>
+  <p>Approved templates power the daily reminder, announcements and referral rewards.</p>
+
+  <h3>5.5 Danger zone</h3>
+  <p>Disconnect the WhatsApp number, or delete the assistant entirely. Deleting is permanent — conversation history and configuration are removed.</p>
+
+  <figure>
+    <img src="img/settings-general.png" alt="Figure 6 — Settings → General: identity, personality &amp; knowledge, reply mode.">
+    <figcaption>Figure 6 — Settings → General: identity, personality &amp; knowledge, reply mode.</figcaption>
+  </figure>
+</section>
+
+<!-- ════════════════════ 6. CONVERSATIONS ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">6</span>Conversations: the inbox and operator takeover</h2>
+  <p><span class="kbd-path">Assistant → Conversations</span> lists every customer chat, newest first, with the full message history: customer messages, the assistant's replies, and system traces (orders, survey answers, campaign sends). WhatsApp and Instagram conversations share the same inbox — Instagram chats carry an <strong>IG</strong> badge and show the customer's <strong>@username</strong> instead of a phone number.</p>
+
+  <h3>6.1 Taking over a conversation</h3>
+  <p>Type a reply in any conversation to <strong>take over</strong>: your message is sent from the business number (or Instagram account), and the assistant <strong>pauses for that customer</strong> — it stores incoming messages but sends no automatic replies (including automation triggers) until you press <span class="kbd-path">Resume bot</span>.</p>
+  <div class="note"><span class="tag">Instagram threads</span>
+    On Instagram conversations, manual replies must be sent within 24 hours of the customer's last message (Meta's messaging window), attachments are not supported yet, and delivery ticks are not shown — Instagram does not report per-message delivery.
+  </div>
+  <div class="warn"><span class="tag">Important</span>
+    A paused conversation is the most common reason an assistant "doesn't answer". If a customer stops getting replies, open their conversation and check whether it is paused — resuming re-activates all automatic behaviour instantly.
+  </div>
+
+  <h3>6.2 Other conversation actions</h3>
+  <ul>
+    <li><strong>Mark order delivered</strong> — closes the loop on an order and triggers referral rewards where applicable.</li>
+    <li><strong>Referral kit</strong> — sends the customer their personal referral code and sharing material (when the referral campaign is active).</li>
+    <li><strong>Marketing opt-out</strong> — exclude a customer from campaigns manually. Customers can also opt out themselves at any time by replying <code>STOP</code>/<code>BAJA</code> (and opt back in with <code>START</code>/<code>ALTA</code>); the assistant honours these keywords even while paused.</li>
+    <li><strong>Hide conversation</strong> — removes a chat from the list without deleting its history.</li>
+    <li><strong>Muted contact</strong> — a conversation labelled <em>Muted contact</em> is paused because the number is muted in Settings → General → Contacts. <span class="kbd-path">Unmute and resume</span> unmutes the contact and re-activates the assistant; a plain <code>/bot</code> from your own chat resumes every other paused conversation but leaves muted contacts alone.</li>
+  </ul>
+  <figure>
+    <img src="img/conversations.png" alt="Figure 7 — The conversations inbox. Reply in any chat to take over; the assistant pauses for that customer.">
+    <figcaption>Figure 7 — The conversations inbox. Reply in any chat to take over; the assistant pauses for that customer.</figcaption>
+  </figure>
+</section>
+
+<!-- ════════════════════ 7. ANNOUNCEMENTS ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">7</span>Announcements (broadcast campaigns)</h2>
+  <p>Announcements send an <strong>approved template</strong> to many customers at once — a new menu, a promotion, a holiday notice.</p>
+  <ol>
+    <li>Open <span class="kbd-path">Assistant → Announcements</span> and create a new announcement.</li>
+    <li>Pick an approved template; fill in its variables (the form shows one field per variable, with examples).</li>
+    <li>Choose the audience. Customers who opted out of marketing are excluded automatically.</li>
+    <li>Send, then follow the <strong>delivery report</strong>: sent, delivered, read, replies and opt-outs per recipient.</li>
+  </ol>
+  <div class="note"><span class="tag">Good to know</span>
+    Include an unsubscribe quick-reply button (e.g. "Dejar de recibir") in marketing templates; ExpressAi wires it automatically so one tap opts the customer out.
+  </div>
+</section>
+
+<!-- ════════════════════ 8. AUTOMATIONS ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">8</span>Automations</h2>
+  <p>Automations are ready-made behaviours you switch on per assistant. Open <span class="kbd-path">Assistant → Settings → Automations</span>:</p>
+  <ul>
+    <li>The <strong>catalog</strong> shows every automation available to <em>this</em> assistant, grouped by category (Engagement, Marketing, Operations, Payments, CRM, Surveys), each with an On/Off badge.</li>
+    <li>Click <span class="kbd-path">Configure →</span> on a card to open that automation's configuration full-page; use <span class="kbd-path">← Back to automations</span> to return to the catalog.</li>
+    <li>Don't see what you need? Use <strong>"Suggest a new automation"</strong> — describe it and the ExpressAi team reviews the request.</li>
+  </ul>
+  <div class="note"><span class="tag">Availability</span>
+    Some automations are provisioned per assistant by the ExpressAi team (for example, food-ordering automations only make sense for restaurants). If a card described here doesn't appear in your catalog, contact support to have it enabled for your use case.
+  </div>
+  <figure>
+    <img src="img/automations.png" alt="Figure 8 — The automations catalog of a food assistant, grouped by category.">
+    <figcaption>Figure 8 — The automations catalog of a food assistant, grouped by category.</figcaption>
+  </figure>
+
+  <h3>8.1 Operating hours</h3>
+  <p>Define your weekly schedule and time zone. Outside opening hours the assistant tells customers when you reopen instead of taking actions that require the business to be open.</p>
+
+  <h3>8.2 Daily reminder <em>(Food)</em></h3>
+  <p>Sends subscribed customers a daily template message with today's menu — either from a weekly menu you maintain in the dashboard (with per-day overrides and prices) or from a feed URL. Customers subscribe and unsubscribe in the chat.</p>
+
+  <h3>8.3 Order cutoff <em>(Food)</em></h3>
+  <p>Sets a same-day deadline (e.g. 12:00) after which new orders count for the next day. The assistant explains this to customers automatically.</p>
+
+  <h3>8.4 Batch pre-order <em>(Food)</em></h3>
+  <p>For cook-to-order businesses: customers pledge portions for the day by tapping quick-reply buttons or typing a quantity; the kitchen "opens" when pledges reach your minimum. Optionally pay-first via Stripe (e.g. Bizum), with automatic refunds if the day doesn't reach the minimum. A daily status panel shows pledges, payments and manual orders.</p>
+
+  <h3>8.5 Referral campaign</h3>
+  <p>Rewards customers for bringing friends: the invited friend gets a discount on their first order and the referrer earns their own reward when that order completes. Configure percentages, monthly caps, daily limits and an optional milestone reward. Anti-abuse limits are built in.</p>
+
+  <h3>8.6 Customer surveys</h3>
+  <p>Surveys are interactive, in-chat WhatsApp forms. You author the questions in the dashboard; ExpressAi builds and publishes the official WhatsApp form automatically — you never leave the dashboard.</p>
+
+  <h4>Creating a survey</h4>
+  <ol>
+    <li>Open <span class="kbd-path">Settings → Automations → Customer survey → Configure</span>. The panel lists your surveys; click <span class="kbd-path">+ New survey</span>.</li>
+    <li>Fill in:
+      <ul>
+        <li><strong>Name</strong> — internal label shown in the list and in the customer's "/" menu description.</li>
+        <li><strong>Trigger command</strong> — the exact message that sends the survey (e.g. <code>/encuesta</code>). One word; each survey needs its own.</li>
+        <li><strong>Button label / header / message text</strong> — the chat message that carries the form's open button.</li>
+        <li><strong>Questions</strong> — up to 8. Types: <em>Free text</em>, <em>Single choice</em>, <em>Multiple choice</em> (choices: one option per line, 2–20 options, max 30 characters each). Mark questions as required, reorder with ↑↓.</li>
+      </ul>
+    </li>
+    <li>Click <span class="kbd-path">Save &amp; publish</span>. ExpressAi generates the WhatsApp form, publishes it on your number, and registers the command in the customer's <strong>"/" autocomplete menu</strong>.</li>
+  </ol>
+
+  <h4>How customers use it</h4>
+  <ul>
+    <li>The customer types the trigger command — or taps <code>/</code> in the chat and picks it from the menu.</li>
+    <li>The assistant replies with your message and an open button; the form opens inside WhatsApp.</li>
+    <li>On submit, the answers are saved into the conversation, the customer gets a thank-you, and the answers are <strong>emailed to your notification address</strong> (Gmail integration required).</li>
+  </ul>
+
+  <h4>Editing and deleting</h4>
+  <ul>
+    <li><strong>Edit</strong> — changing texts is instant; changing questions republishes the form automatically (the old version is retired).</li>
+    <li><strong>Delete</strong> — removes the survey and retires its form; the command disappears from the "/" menu.</li>
+    <li><strong>Disable</strong> — switch a survey off without losing it; re-enabling is instant.</li>
+  </ul>
+  <figure>
+    <img src="img/survey-builder.png" alt="Figure 9 — Customer surveys: the list and the question builder.">
+    <figcaption>Figure 9 — Customer surveys: the list and the question builder.</figcaption>
+  </figure>
+</section>
+
+<!-- ════════════════════ 9. BILLING ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">9</span>Plans &amp; billing</h2>
+  <p>Open <span class="kbd-path">Billing</span> in the top navigation to see your current plan and usage.</p>
+  <table>
+    <tr><th>Plan</th><th>Price</th><th>Intended for</th></tr>
+    <tr><td><strong>Free</strong></td><td>€0</td><td>Trying ExpressAi with a limited message volume.</td></tr>
+    <tr><td><strong>Starter</strong></td><td>€29 / month</td><td>Small businesses with one assistant in production.</td></tr>
+    <tr><td><strong>Pro</strong></td><td>€79 / month</td><td>Higher volumes and advanced automations.</td></tr>
+    <tr><td><strong>Custom</strong></td><td>Contact us</td><td>Multiple assistants, bespoke automations, priority support.</td></tr>
+  </table>
+  <div class="warn"><span class="tag">Not included</span>
+    Plan prices cover the ExpressAi platform and AI usage only — they <strong>do not include the WhatsApp Business messaging fees charged by Meta</strong> for business-initiated template messages (announcements, reminders, referral invitations). Meta bills those separately to your WhatsApp Business Account. See chapter 3.4. Instagram replies carry no per-message Meta fee.
+  </div>
+  <p>Upgrades are self-service: pick a plan and complete the secure Stripe checkout. Manage your payment method, invoices and cancellation from the <strong>customer portal</strong> (button on the Billing page). Downgrades and cancellations take effect at the end of the paid period.</p>
+</section>
+
+<!-- ════════════════════ 10. TROUBLESHOOTING ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">10</span>Troubleshooting &amp; FAQ</h2>
+  <table>
+    <tr><th>Symptom</th><th>Most likely cause &amp; fix</th></tr>
+    <tr>
+      <td>The assistant doesn't reply to a customer.</td>
+      <td>① The conversation is <strong>paused</strong> after an operator takeover — open it and press Resume. ② The assistant is in <strong>whitelist / owner-only</strong> reply mode — check Settings → General. ③ The <strong>daily message limit</strong> was reached. ④ The number is a <strong>muted contact</strong> (Settings → General → Contacts) — the conversation shows a <em>Muted contact</em> label; press Unmute and resume.</td>
+    </tr>
+    <tr>
+      <td>My survey doesn't appear when the customer types <code>/</code>.</td>
+      <td>The menu updates when the survey is saved; WhatsApp caches it briefly — the customer should close and reopen the chat. Typing the full command always works. Also confirm the survey is <strong>enabled</strong> and <strong>published</strong> in the list.</td>
+    </tr>
+    <tr>
+      <td>I can't send an announcement.</td>
+      <td>The template must be <strong>approved</strong> by Meta first — check its status in Settings → Templates.</td>
+    </tr>
+    <tr>
+      <td>Order/survey emails don't arrive.</td>
+      <td>Connect the <strong>Gmail integration</strong> and set a <strong>notification email</strong> in Settings → General. If it was working before, the Google authorisation may have expired — reconnect it.</td>
+    </tr>
+    <tr>
+      <td>A customer no longer receives campaigns.</td>
+      <td>They opted out (replied STOP/BAJA or tapped the unsubscribe button). They can rejoin by replying START/ALTA.</td>
+    </tr>
+    <tr>
+      <td>An automation described in this guide isn't in my catalog.</td>
+      <td>It isn't provisioned for your assistant's use case yet — contact support, or file it through "Suggest a new automation".</td>
+    </tr>
+  </table>
+  <p class="footer-note">Need more help? Write to the ExpressAi team from the address on <strong>www.expressai.bot</strong>, or use the demo/contact form. Legal: privacy policy, terms of service and data-deletion instructions are published on the website footer.</p>
+</section>
+
+<!-- ════════════════════ APPENDIX ════════════════════ -->
+<section class="chapter">
+  <h2><span class="no">A</span>Glossary</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th></tr>
+    <tr><td><strong>Assistant (bot)</strong></td><td>One AI agent connected to one WhatsApp number (and optionally one Instagram account), with its own knowledge, settings and automations.</td></tr>
+    <tr><td><strong>WhatsApp Business Account (WABA)</strong></td><td>Your business's account in Meta's WhatsApp platform; it owns your number, templates and forms.</td></tr>
+    <tr><td><strong>Message template</strong></td><td>A pre-approved message format required to contact customers outside the 24-hour service window.</td></tr>
+    <tr><td><strong>WhatsApp Flow (form)</strong></td><td>An official interactive form that opens inside the chat — used by ExpressAi surveys.</td></tr>
+    <tr><td><strong>Trigger command</strong></td><td>A short message (e.g. <code>/encuesta</code>) that makes the assistant send a survey.</td></tr>
+    <tr><td><strong>Operator takeover</strong></td><td>Replying manually from the dashboard; pauses the assistant for that customer until resumed.</td></tr>
+    <tr><td><strong>Coexistence</strong></td><td>Connection mode where your WhatsApp Business app and the assistant share the same number.</td></tr>
+    <tr><td><strong>Instagram professional account</strong></td><td>A Business or Creator account on Instagram — required to connect the Instagram channel. Personal accounts must be switched (free) in the Instagram app first.</td></tr>
+    <tr><td><strong>Capability</strong></td><td>A per-assistant permission, granted by the ExpressAi team, that unlocks a family of automations.</td></tr>
+  </table>
+</section>
+
+</body>
+</html>

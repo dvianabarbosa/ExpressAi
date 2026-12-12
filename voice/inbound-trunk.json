@@ -1,0 +1,7 @@
+{
+  "trunk": {
+    "name": "example-open",
+    "allowed_addresses": ["0.0.0.0/0"],
+    "media_encryption": "SIP_MEDIA_ENCRYPT_ALLOW"
+  }
+}

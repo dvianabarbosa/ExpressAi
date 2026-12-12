@@ -1,0 +1,108 @@
+# ExpressAi production stack on a single home server.
+#
+# EXPOSURE RULE: Docker's iptables rules sit ahead of ufw on this host, so every
+# published port is reachable from the public internet. Only `router` publishes,
+# and only on loopback — Caddy proxies app/www/apex.expressai.bot to 127.0.0.1:8090.
+# db, app, web and docs publish NOTHING and talk over the compose network by service name.
+#
+# PRIORITY RULE: this stack must win contention against the other tenants on the box.
+# cpu_shares 2048 = twice the default weight; oom_score_adj negative = the kernel's
+# OOM killer picks the other tenants first. Their files are not touched.
+#
+# Secrets live in ./secrets/*.env (mode 600), rendered from the laptop's
+# ~/.expressai-lightsail by deploy/home/render-env.py. Never edit them here by hand
+# and expect the change to survive the next deploy.
+#
+#   TAG=home docker compose up -d          (deploy-home.sh does this)
+#   TAG=2026-09-08-1 docker compose up -d  (roll back to a previous ship)
+
+x-priority: &priority
+  cpu_shares: 2048
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  db:
+    <<: *priority
+    image: postgres:16-alpine
+    env_file: secrets/db.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d:ro
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expressai_app -d expressai"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 384m
+    oom_score_adj: -900
+
+  app:
+    <<: *priority
+    image: expressai-app:${TAG:-home}
+    env_file: secrets/backend.env
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # eclipse-temurin has bash but no curl/wget. Spring answers 200 with status DOWN
+      # while Flyway migrates, hence the grep.
+      # bash, not CMD-SHELL: the image's /bin/sh is dash, which has no /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+    mem_limit: 1600m
+    oom_score_adj: -900
+
+  web:
+    <<: *priority
+    image: expressai-web:${TAG:-home}
+    env_file: secrets/web.env
+    depends_on:
+      - app
+    # Chromium (Instagram Lab renderer) needs more than Docker's 64m default /dev/shm.
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3001"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 768m
+    oom_score_adj: -500
+
+  docs:
+    <<: *priority
+    image: expressai-docs:${TAG:-home}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 64m
+    oom_score_adj: -500
+
+  router:
+    <<: *priority
+    image: expressai-router:${TAG:-home}
+    environment:
+      WEB_HOST: web
+      APP_HOST: app
+      DOCS_HOST: docs
+    depends_on:
+      - web
+      - app
+    ports:
+      # LOOPBACK ONLY — Caddy is the public face.
+      - "127.0.0.1:8090:80"
+    mem_limit: 64m
+
+volumes:
+  pgdata:

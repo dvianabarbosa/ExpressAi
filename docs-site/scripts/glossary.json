@@ -1,0 +1,35 @@
+{
+  "prompt_version": "2026-09-09-docs-v1",
+  "es": {
+    "Settings": "Configuración",
+    "General": "General",
+    "Contacts": "Contactos",
+    "Catalog": "Catálogo",
+    "Integrations": "Integraciones",
+    "Templates": "Plantillas",
+    "Danger zone": "Zona de peligro",
+    "Conversations": "Conversaciones",
+    "Announcements": "Anuncios",
+    "Automations": "Automatizaciones",
+    "Voice calls": "Llamadas de voz",
+    "Owner assistant": "Asistente del propietario",
+    "Troubleshooting": "Solución de problemas",
+    "Glossary": "Glosario"
+  },
+  "pt-br": {
+    "Settings": "Settings",
+    "General": "General",
+    "Contacts": "Contacts",
+    "Catalog": "Catalog",
+    "Integrations": "Integrations",
+    "Templates": "Templates",
+    "Danger zone": "Danger zone",
+    "Conversations": "Conversations",
+    "Announcements": "Announcements",
+    "Automations": "Automations",
+    "Voice calls": "Voice calls",
+    "Owner assistant": "Owner assistant",
+    "Troubleshooting": "Troubleshooting",
+    "Glossary": "Glossary"
+  }
+}

@@ -1,0 +1,12 @@
+├─ MIT: 71
+├─ Apache-2.0: 19
+├─ ISC: 11
+├─ BSD-3-Clause: 4
+├─ BSD-2-Clause: 2
+├─ LGPL-3.0-or-later: 1
+├─ CC-BY-4.0: 1
+├─ (MIT OR GPL-3.0-or-later): 1
+├─ MIT-0: 1
+├─ (MIT AND Zlib): 1
+└─ 0BSD: 1
+
