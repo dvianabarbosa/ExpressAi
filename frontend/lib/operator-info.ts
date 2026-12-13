@@ -10,6 +10,14 @@ export const CONTACT_PHONE = (process.env.NEXT_PUBLIC_CONTACT_PHONE ?? "").trim(
 /** Digits only (wa.me form), e.g. "34600000000". Empty hides every WhatsApp entry point. */
 export const CONTACT_WHATSAPP = (process.env.NEXT_PUBLIC_CONTACT_WHATSAPP ?? "").replace(/\D/g, "");
 
+/** The public upstream repository of ExpressAi. */
+export const UPSTREAM_SOURCE_URL = "https://github.com/dvianabarbosa/ExpressAi";
+/**
+ * Where the source code this instance runs is published (AGPL-3.0 §13). An operator running a
+ * modified copy points it at their fork; unset means the upstream repository.
+ */
+export const SOURCE_URL = (process.env.NEXT_PUBLIC_SOURCE_URL ?? "").trim() || UPSTREAM_SOURCE_URL;
+
 const OPERATOR_FALLBACK: Record<Lang, string> = {
   en: "the operator of this instance",
   es: "el operador de esta instancia",

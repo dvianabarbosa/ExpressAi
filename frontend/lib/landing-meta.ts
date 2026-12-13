@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { BCP47, localePrefix, type Lang } from "@/lib/locale-routes";
-import { CONTACT_EMAIL } from "@/lib/operator-info";
+import { CONTACT_EMAIL, SOURCE_URL } from "@/lib/operator-info";
 
 /** Public origin of the marketing site. Same derivation as app/sitemap.ts and app/robots.ts. */
 export const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.expressai.bot";
@@ -13,22 +13,22 @@ export const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.expressai.b
  */
 const COPY: Record<Lang, { title: string; description: string; shareAlt: string }> = {
   es: {
-    title: "ExpressAi — Tu asistente 24/7 para tu negocio",
+    title: "ExpressAi — Asistente IA de código abierto para empresas en WhatsApp",
     description:
-      "Un asistente IA que atiende a tus clientes por WhatsApp, Instagram y teléfono a cualquier hora: responde, toma pedidos, cobra y agenda citas. Y a ti te cuenta lo que importa cuando le preguntas desde tu panel. Hecho en Benicàssim.",
-    shareAlt: "ExpressAi: tu asistente 24/7 para tu negocio",
+      "Un asistente IA de código abierto hecho para empresas, con WhatsApp en el centro: atiende a tus clientes a cualquier hora, toma pedidos, cobra, agenda citas y contesta llamadas. También Instagram, Gmail y Google Calendar. Instálalo en tu servidor o úsalo alojado. Hecho en Benicàssim.",
+    shareAlt: "ExpressAi: el asistente 24/7 de tu negocio en WhatsApp, de código abierto",
   },
   en: {
-    title: "ExpressAi — Your 24/7 assistant for your business",
+    title: "ExpressAi — Open-source AI assistant for businesses on WhatsApp",
     description:
-      "An AI assistant that serves your customers on WhatsApp, Instagram and the phone at any hour: it answers, takes orders, takes payment and books appointments. And it tells you what matters when you ask it in your dashboard. Built in Benicàssim.",
-    shareAlt: "ExpressAi: your 24/7 assistant for your business",
+      "An open-source AI assistant built for businesses, with WhatsApp first-class: it serves your customers at any hour, takes orders, takes payment, books appointments and answers calls. Also Instagram, Gmail and Google Calendar. Self-host it or use it hosted. Built in Benicàssim.",
+    shareAlt: "ExpressAi: your business's 24/7 assistant on WhatsApp, open source",
   },
   va: {
-    title: "ExpressAi — El teu assistent 24/7 per al teu negoci",
+    title: "ExpressAi — Assistent d'IA de codi obert per a empreses en WhatsApp",
     description:
-      "Un assistent d'IA que atén els teus clients per WhatsApp, Instagram i telèfon a qualsevol hora: respon, pren comandes, cobra i agenda cites. I a tu et conta el que importa quan li preguntes des del teu panell. Fet a Benicàssim.",
-    shareAlt: "ExpressAi: el teu assistent 24/7 per al teu negoci",
+      "Un assistent d'IA de codi obert fet per a empreses, amb WhatsApp al centre: atén els teus clients a qualsevol hora, pren comandes, cobra, agenda cites i contesta telefonades. També Instagram, Gmail i Google Calendar. Instal·la'l al teu servidor o usa'l allotjat. Fet a Benicàssim.",
+    shareAlt: "ExpressAi: l'assistent 24/7 del teu negoci en WhatsApp, de codi obert",
   },
 };
 
@@ -87,7 +87,8 @@ export function landingMetadata(lang: Lang): Metadata {
 
 /**
  * schema.org JSON-LD for the landing: the organisation and the product. It states only
- * what the page states — the page shows no prices, so no offers; no trial, no ratings.
+ * what the page states — the page shows no prices, so no offers; no trial, no ratings. The
+ * license is the source's (AGPL-3.0); nothing here says the hosted service is free.
  */
 export function landingJsonLd(lang: Lang): Record<string, unknown> {
   const m = COPY[lang];
@@ -123,6 +124,8 @@ export function landingJsonLd(lang: Lang): Record<string, unknown> {
         description: m.description,
         applicationCategory: "BusinessApplication",
         operatingSystem: "Web, WhatsApp",
+        license: "https://www.gnu.org/licenses/agpl-3.0.html",
+        sameAs: SOURCE_URL,
         inLanguage: BCP47[lang],
         image: shareImageUrl(lang),
         publisher: { "@id": `${SITE}/#organization` },

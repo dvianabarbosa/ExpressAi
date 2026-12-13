@@ -66,6 +66,10 @@ The public pages and legal texts say "the operator of this instance" until you s
 disappears (no analytics script, no WhatsApp button). These are compile-time values: they are
 visible to every visitor and need a rebuild.
 
+`NEXT_PUBLIC_SOURCE_URL` is where the landing's "source code" links point. Left empty it is the
+upstream repository. If you run a modified copy, AGPL-3.0 §13 asks you to offer your users that
+modified source: set it to your fork.
+
 You are responsible for the legal pages you publish under your own name. The shipped privacy
 policy, terms of service and data-deletion pages are not legal advice: have them reviewed for your
 jurisdiction and your own data handling. Meta, Google and Stripe each ask for their URLs.
