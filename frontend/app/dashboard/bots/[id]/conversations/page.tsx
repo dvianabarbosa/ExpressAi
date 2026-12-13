@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, use, useRef, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
+import ChatText from "@/components/ChatText";
 import { useLanguage } from "@/lib/language-context";
 import { translations } from "@/lib/translations";
 import AnnouncementComposer from "./AnnouncementComposer";
@@ -18,8 +19,46 @@ type Conversation = ConversationRow;
 
 // Media bubbles store "[Imagen]" / "[Document] report.pdf"-style markers as their content. Once
 // the real preview/download renders, repeating the marker underneath is noise.
-function isMediaPlaceholder(content: string): boolean {
-  return /^\[(Image|Imagen|Document|Documento)\]/.test(content);
+function isMediaPlaceholder(msg: Message): boolean {
+  if (msg.mediaType === "IMAGE") return /^\[(Image|Imagen)\]$/.test(msg.content);
+  return msg.mediaType === "DOCUMENT" && !!msg.mediaAvailable && /^\[(Document|Documento)\]/.test(msg.content);
+}
+
+function ConversationImage({ src, filename }: { src: string | null; filename?: string | null }) {
+  const { lang } = useLanguage();
+  const t = translations[lang];
+  const [failed, setFailed] = useState(false);
+
+  // An archive key doesn't guarantee the file is still readable. Only retry stored images.
+  if (!src || failed) {
+    return (
+      <div className="mb-1 flex flex-wrap items-center gap-x-2 text-sm">
+        <span role="status">{t.imageUnavailable}</span>
+        {src && (
+          <button
+            type="button"
+            className="py-1 font-medium underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-[#25D366]"
+            onClick={() => setFailed(false)}
+          >
+            {t.retry}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <a href={src} target="_blank" rel="noreferrer">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={filename || t.imageAlt}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="rounded-lg max-h-64 max-w-full mb-1"
+      />
+    </a>
+  );
 }
 
 function isInstagram(conv: Conversation): boolean {
@@ -1063,7 +1102,7 @@ export default function ConversationsPage({ params }: { params: Promise<{ id: st
                   )}
                   {conv.messages[0] && (
                     <p className={`text-xs mt-1 truncate ${unread ? "text-zinc-800 dark:text-zinc-200 font-medium" : "text-zinc-500 dark:text-zinc-400"}`}>
-                      {conv.messages[0].content}
+                      <ChatText content={conv.messages[0].content} />
                     </p>
                   )}
                 </div>
@@ -1416,20 +1455,11 @@ export default function ConversationsPage({ params }: { params: Promise<{ id: st
                           {t.ownerFromPhoneLabel}
                         </p>
                       )}
-                      {msg.mediaType === "IMAGE" && msg.mediaAvailable && (
-                        <a
-                          href={`/api/conversations/${selectedId}/media/${msg.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`/api/conversations/${selectedId}/media/${msg.id}`}
-                            alt={msg.mediaFilename || t.imageAlt}
-                            loading="lazy"
-                            className="rounded-lg max-h-64 max-w-full mb-1"
-                          />
-                        </a>
+                      {msg.mediaType === "IMAGE" && (
+                        <ConversationImage
+                          src={msg.mediaAvailable ? `/api/conversations/${selectedId}/media/${msg.id}` : null}
+                          filename={msg.mediaFilename}
+                        />
                       )}
                       {msg.mediaType === "DOCUMENT" && msg.mediaAvailable && (
                         <a
@@ -1442,8 +1472,8 @@ export default function ConversationsPage({ params }: { params: Promise<{ id: st
                           {msg.mediaFilename || t.documentLabel}
                         </a>
                       )}
-                      {!(msg.mediaType && msg.mediaAvailable && isMediaPlaceholder(msg.content)) && (
-                        <p>{msg.content}</p>
+                      {!isMediaPlaceholder(msg) && (
+                        <p className="whitespace-pre-wrap wrap-anywhere"><ChatText content={msg.content} /></p>
                       )}
                       {msg.manualReply && (
                         <p className="text-xs font-medium text-green-700 dark:text-[#25D366] mt-1 text-right">{t.manualReplyLabel}</p>
