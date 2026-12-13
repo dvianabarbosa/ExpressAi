@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -69,5 +70,19 @@ class StartSubscriptionCheckoutServiceTest {
     assertThatThrownBy(() -> service().start(USER, Plan.FREE))
         .isInstanceOf(IllegalArgumentException.class);
     verifyNoInteractions(billing, users, subscriptions);
+  }
+
+  @Test
+  void throwsAndNeverSavesSubscriptionWhenNoPricesConfigured() {
+    StartSubscriptionCheckoutService unconfiguredService =
+        new StartSubscriptionCheckoutService(
+            users, subscriptions, billing, clock, new ProductFlavorPolicy("EXPRESSAI"),
+            "", "", "https://app.example.com/");
+
+    assertThatThrownBy(() -> unconfiguredService.start(USER, Plan.BASIC))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    verify(subscriptions, never()).save(any(Subscription.class));
+    verifyNoInteractions(billing, users);
   }
 }

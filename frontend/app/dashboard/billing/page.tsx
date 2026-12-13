@@ -14,6 +14,7 @@ interface Billing {
   maxBots: number;
   features: string[];
   spend?: SpendBudget | null;
+  checkoutPlans?: string[];
 }
 
 const COPY = {
@@ -134,7 +135,18 @@ export default function BillingPage() {
     fetch("/api/account/billing")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data && typeof data.plan === "string") setBilling(data);
+        if (data && typeof data.plan === "string") {
+          setBilling(data);
+          const params = new URLSearchParams(window.location.search);
+          const targetPlan = (params.get("plan") ?? params.get("upgrade"))?.toUpperCase();
+          if (
+            (targetPlan === "BASIC" || targetPlan === "PRO") &&
+            Array.isArray(data.checkoutPlans) &&
+            data.checkoutPlans.includes(targetPlan)
+          ) {
+            post("/api/account/billing/checkout", { plan: targetPlan });
+          }
+        }
       })
       .catch(() => {});
   }
@@ -163,18 +175,13 @@ export default function BillingPage() {
     const params = new URLSearchParams(window.location.search);
     const up = params.get("upgrade");
     if (up === "success" || up === "cancel") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setBanner(up);
       if (up === "success") {
         // The webhook updates the plan a moment after redirect — refetch shortly after.
         setTimeout(load, 3500);
       }
     }
-    // Arrived from a landing "choose plan" CTA (after signup) — go straight to Stripe Checkout.
-    const plan = params.get("plan");
-    if (plan === "BASIC" || plan === "PRO") {
-      post("/api/account/billing/checkout", { plan });
-    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fmt = (n: number) => n.toLocaleString(pick(NUMBER_LOCALE, lang));
@@ -188,6 +195,13 @@ export default function BillingPage() {
   const rank = billing ? RANK[billing.plan] ?? 0 : 0;
   const spend = billing?.spend?.capMicros != null ? billing.spend : null;
   const locale = pick(NUMBER_LOCALE, lang);
+  const checkoutPlans = billing?.checkoutPlans ?? [];
+  const showBasic = rank < 1 && checkoutPlans.includes("BASIC");
+  const showPro = rank < 2 && checkoutPlans.includes("PRO");
+  // The Stripe portal only exists when billing is configured; checkoutPlans is empty without it,
+  // so an operator default of BASIC/PRO on a billing-less instance gets no dead button.
+  const showPortal = (rank === 1 || rank === 2) && checkoutPlans.length > 0;
+  const anyUpgradeOffered = showBasic || showPro;
 
   const secondaryBtn =
     "border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-medium px-4 py-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] disabled:opacity-50";
@@ -282,38 +296,40 @@ export default function BillingPage() {
               </span>
             </div>
 
-            <div className="mt-6 flex flex-wrap gap-3">
-              {rank < 1 && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => post("/api/account/billing/checkout", { plan: "BASIC" })}
-                  className={secondaryBtn}
-                >
-                  {busy ? c.busy : c.chooseBasic}
-                </button>
-              )}
-              {rank < 2 && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => post("/api/account/billing/checkout", { plan: "PRO" })}
-                  className={primaryBtn}
-                >
-                  {busy ? c.busy : c.choosePro}
-                </button>
-              )}
-              {(rank === 1 || rank === 2) && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => post("/api/account/billing/portal")}
-                  className={secondaryBtn}
-                >
-                  {busy ? c.busy : c.manageBilling}
-                </button>
-              )}
-            </div>
+            {(anyUpgradeOffered || showPortal) && (
+              <div className="mt-6 flex flex-wrap gap-3">
+                {showBasic && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => post("/api/account/billing/checkout", { plan: "BASIC" })}
+                    className={secondaryBtn}
+                  >
+                    {busy ? c.busy : c.chooseBasic}
+                  </button>
+                )}
+                {showPro && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => post("/api/account/billing/checkout", { plan: "PRO" })}
+                    className={primaryBtn}
+                  >
+                    {busy ? c.busy : c.choosePro}
+                  </button>
+                )}
+                {showPortal && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => post("/api/account/billing/portal")}
+                    className={secondaryBtn}
+                  >
+                    {busy ? c.busy : c.manageBilling}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
@@ -333,7 +349,9 @@ export default function BillingPage() {
             <p className="text-sm text-zinc-500 dark:text-zinc-400">{c.whatsappNote}</p>
           </div>
 
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">{c.upgradeNote}</p>
+          {anyUpgradeOffered && (
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">{c.upgradeNote}</p>
+          )}
         </div>
       )}
     </div>

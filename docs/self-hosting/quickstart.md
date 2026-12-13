@@ -114,6 +114,7 @@ The settings most instances want first:
   as up.
 - **AI.** `ANTHROPIC_API_KEY` (and `OPENAI_API_KEY` for audio transcription and voicemail) in
   `backend.env`.
+- **Account plans.** Without billing configured, accounts are unlimited by default (`BUSINESS` plan). To set a cap, set [`EXPRESSAI_DEFAULT_PLAN`](configuration.md#account-plans-and-limits) in `backend.env`.
 - **Who you are.** `NEXT_PUBLIC_OPERATOR_NAME`, `NEXT_PUBLIC_CONTACT_EMAIL`,
   `NEXT_PUBLIC_CONTACT_PHONE` and `NEXT_PUBLIC_CONTACT_WHATSAPP` in `.env`. They appear on the
   public pages and in the legal texts, and are baked in at build time (rebuild after changing).

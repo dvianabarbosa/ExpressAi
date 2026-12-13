@@ -15,17 +15,20 @@ import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Integration;
 import com.expressai.domain.enums.BotStatus;
 import com.expressai.domain.enums.IntegrationType;
+import com.expressai.domain.enums.Plan;
 import com.expressai.domain.exception.PlanLimitExceededException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,7 +54,12 @@ class CreateBotServiceTest {
   void setUp() {
     service =
         new CreateBotService(
-            bots, integrations, ids, clock, subscriptions, new ProductFlavorPolicy("EXPRESSAI"),
+            bots,
+            integrations,
+            ids,
+            clock,
+            PlanResolver.of(subscriptions, Plan.FREE),
+            new ProductFlavorPolicy("EXPRESSAI"),
             announceChannel);
   }
 
@@ -178,5 +186,29 @@ class CreateBotServiceTest {
     verify(bots, never()).save(any(Bot.class));
     verifyNoInteractions(integrations);
     org.mockito.Mockito.verifyNoInteractions(announceChannel);
+  }
+
+  @Test
+  void createsSecondBotWhenDefaultPlanIsBusiness() {
+    when(clock.now()).thenReturn(NOW);
+    when(ids.newId()).thenReturn("bot-2", "int-1", "int-2");
+    when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(integrations.save(any(Integration.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(subscriptions.findByUserId(UserId.of("user-1"))).thenReturn(Optional.empty());
+
+    CreateBotService businessService =
+        new CreateBotService(
+            bots,
+            integrations,
+            ids,
+            clock,
+            PlanResolver.of(subscriptions, Plan.BUSINESS),
+            new ProductFlavorPolicy("EXPRESSAI"),
+            announceChannel);
+
+    Bot bot = businessService.create(cmd(null));
+
+    assertThat(bot.id().value()).isEqualTo("bot-2");
+    verify(bots).save(any(Bot.class));
   }
 }

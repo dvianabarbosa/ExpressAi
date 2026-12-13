@@ -11,6 +11,7 @@ import com.expressai.application.spend.SpendCapNotice;
 import com.expressai.application.spend.SpendGuard;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.ButtonActionType;
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.policy.CreateEventGuardrail;
 import com.expressai.application.policy.GuardrailResult;
 import com.expressai.application.policy.SendEmailGuardrail;
@@ -82,7 +83,6 @@ import com.expressai.application.port.out.ParkingZoneLookup.ZoneMatch;
 import com.expressai.application.port.out.PendingAiTurnRepository;
 import com.expressai.application.port.out.PendingOwnerActionRepository;
 import com.expressai.application.port.out.ProcessedMessageStore;
-import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.application.port.out.ReferralDiscountRepository;
 import com.expressai.application.port.out.ReferralRepository;
 import com.expressai.application.port.out.TranscriptionGateway;
@@ -104,7 +104,6 @@ import com.expressai.domain.entity.OneShotReminder;
 import com.expressai.domain.entity.OwnerSentEmail;
 import com.expressai.domain.entity.PendingOwnerAction;
 import com.expressai.domain.entity.StripeConnectedAccount;
-import com.expressai.domain.entity.Subscription;
 import com.expressai.domain.entity.User;
 import com.expressai.domain.enums.BotAssetType;
 import com.expressai.domain.enums.IntegrationType;
@@ -202,7 +201,7 @@ public final class IngestIncomingWhatsappMessageService
   private final ZoneId zone;
   private SpendGuard spendGuard = SpendGuard.OPEN;
   private final SurveyCommandSettings surveyCommand;
-  private final SubscriptionRepository subscriptions;
+  private final PlanResolver plans;
   private final AccountUsageRepository accountUsage;
   private final ParkingZoneLookup parkingZones;
   private final ParkingSessionRepository parkingSessions;
@@ -258,7 +257,7 @@ public final class IngestIncomingWhatsappMessageService
       Clock clock,
       ZoneId zone,
       SurveyCommandSettings surveyCommand,
-      SubscriptionRepository subscriptions,
+      PlanResolver plans,
       AccountUsageRepository accountUsage,
       PendingAiTurnRepository pendingTurns,
       ParkingZoneLookup parkingZones,
@@ -310,7 +309,7 @@ public final class IngestIncomingWhatsappMessageService
     this.clock = Objects.requireNonNull(clock);
     this.zone = Objects.requireNonNull(zone);
     this.surveyCommand = Objects.requireNonNull(surveyCommand);
-    this.subscriptions = Objects.requireNonNull(subscriptions);
+    this.plans = Objects.requireNonNull(plans);
     this.accountUsage = Objects.requireNonNull(accountUsage);
     this.parkingZones = Objects.requireNonNull(parkingZones);
     this.parkingSessions = Objects.requireNonNull(parkingSessions);
@@ -679,7 +678,7 @@ public final class IngestIncomingWhatsappMessageService
     // over its limit — store the inbound, notify once at the crossing, and skip the AI reply (the
     // cost driver), mirroring the daily-limit shape. Scope matches the daily limit: only the LLM
     // reply path is metered; the catalog/checkout/referral short-circuits above are not.
-    Plan plan = subscriptions.findByUserId(bot.ownerId()).map(Subscription::plan).orElse(Plan.FREE);
+    Plan plan = plans.effectivePlan(bot.ownerId());
     if (!plan.unlimitedMessages()) {
       String period = java.time.YearMonth.from(now.atZone(zone)).toString();
       int monthlyUsed = accountUsage.currentUsage(bot.ownerId(), period);

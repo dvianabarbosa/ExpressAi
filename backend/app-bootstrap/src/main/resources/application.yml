@@ -390,6 +390,11 @@ expressai:
     price-basic: ${BILLING_STRIPE_PRICE_BASIC:}
     price-pro: ${BILLING_STRIPE_PRICE_PRO:}
 
+  # Account plan defaults. Unset: BUSINESS when billing is off (self-hosted default, unlimited),
+  # FREE when billing is configured (hosted SaaS default). See docs/self-hosting/configuration.md.
+  plans:
+    default-plan: ${EXPRESSAI_DEFAULT_PLAN:}
+
 logging:
   level:
     org.hibernate.SQL: WARN

@@ -188,7 +188,7 @@ class IngestIncomingWhatsappMessageServiceTest {
         bots, botAssets, botDocumentStorage, conversations, integrations, processed, whatsapp,
         transcription, ai, calendar, mail, smtpMail, catalogProducts, googleOAuthClient, sendEmailGuardrail,
         createEventGuardrail, catalogMenuResolver, catalogOrderFlow, stripeAccounts,
-        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, subscriptions, accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns, pendingOwnerActions, ownerActions, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
+        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.FREE), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns, pendingOwnerActions, ownerActions, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
   }
 
   /** Spec 2026-10-06-spend-cap §4: over the monthly AI spend cap the model is never called; the
@@ -1553,6 +1553,28 @@ class IngestIncomingWhatsappMessageServiceTest {
     assertThat(result).isEqualTo(IngestResult.MONTHLY_LIMIT_NOTIFIED);
     verify(accountUsage).increment(eq(OWNER), any());
     verify(ai, never()).processMessage(any());
+  }
+
+  @Test
+  void accountWithNoSubscriptionAndDefaultBusinessGetsAiReplyPastMessage100() {
+    IngestIncomingWhatsappMessageService businessService = new IngestIncomingWhatsappMessageService(
+        bots, botAssets, botDocumentStorage, conversations, integrations, processed, whatsapp,
+        transcription, ai, calendar, mail, smtpMail, catalogProducts, googleOAuthClient, sendEmailGuardrail,
+        createEventGuardrail, catalogMenuResolver, catalogOrderFlow, stripeAccounts,
+        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.BUSINESS), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns, pendingOwnerActions, ownerActions, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
+
+    Bot bot = bot();
+    when(processed.recordIfAbsent("wa-msg-1")).thenReturn(true);
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
+    when(clock.now()).thenReturn(NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.empty());
+    when(ids.newId()).thenReturn("conv-1", "msg-u-1", "msg-a-1");
+    when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+    IngestResult result = businessService.ingest(text("hi"));
+
+    assertThat(result).isEqualTo(IngestResult.DEFERRED_TO_BURST);
+    verify(whatsapp, never()).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), anyString());
   }
 
   @Test

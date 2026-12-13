@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.GetAccountBillingUseCase;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Spend;
 import com.expressai.application.port.out.AccountAiKeyRepository;
@@ -7,10 +8,8 @@ import com.expressai.application.port.out.AccountAiKeyRepository.KeyInfo;
 import com.expressai.application.port.out.AccountUsageRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
-import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.application.spend.SpendBudget;
 import com.expressai.application.spend.SpendBudgetService;
-import com.expressai.domain.entity.Subscription;
 import com.expressai.domain.enums.AiKeyStatus;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.Plan;
@@ -27,7 +26,7 @@ import org.springframework.stereotype.Service;
 @Service
 public final class GetAccountBillingService implements GetAccountBillingUseCase {
 
-  private final SubscriptionRepository subscriptions;
+  private final PlanResolver plans;
   private final AccountUsageRepository accountUsage;
   private final BotRepository bots;
   private final Clock clock;
@@ -36,12 +35,12 @@ public final class GetAccountBillingService implements GetAccountBillingUseCase 
   private AccountAiKeyRepository aiKeys;
 
   public GetAccountBillingService(
-      SubscriptionRepository subscriptions,
+      PlanResolver plans,
       AccountUsageRepository accountUsage,
       BotRepository bots,
       Clock clock,
       ZoneId zone) {
-    this.subscriptions = Objects.requireNonNull(subscriptions, "subscriptions");
+    this.plans = Objects.requireNonNull(plans, "plans");
     this.accountUsage = Objects.requireNonNull(accountUsage, "accountUsage");
     this.bots = Objects.requireNonNull(bots, "bots");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -62,14 +61,14 @@ public final class GetAccountBillingService implements GetAccountBillingUseCase 
 
   @Override
   public Billing forUser(UserId userId) {
-    Plan plan = subscriptions.findByUserId(userId).map(Subscription::plan).orElse(Plan.FREE);
+    Plan plan = plans.effectivePlan(userId);
     String period = YearMonth.from(clock.now().atZone(zone)).toString();
     int used = accountUsage.currentUsage(userId, period);
     int botCount = bots.findByOwner(userId).size();
     List<PlanFeature> features = Arrays.stream(PlanFeature.values()).filter(plan::allows).toList();
     return new Billing(
         plan.name(), period, used, plan.monthlyMessageLimit(), botCount, plan.maxBots(), features,
-        spend(userId));
+        spend(userId), plans.checkoutPlans());
   }
 
   private static List<AiProvider> providers(List<KeyInfo> keys, AiKeyStatus status) {

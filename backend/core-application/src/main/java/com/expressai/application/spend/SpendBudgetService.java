@@ -1,5 +1,6 @@
 package com.expressai.application.spend;
 
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.out.AccountAiKeyRepository.Key;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.OwnerSpendNotifier;
@@ -9,6 +10,8 @@ import com.expressai.application.port.out.SpendBudgetRepository.AccountMonth;
 import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.AiKeyStatus;
 import com.expressai.domain.enums.AiProvider;
+import com.expressai.domain.enums.Plan;
+import com.expressai.domain.id.UserId;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Duration;
@@ -62,6 +65,7 @@ public final class SpendBudgetService implements SpendGuard {
   private final double voiceUsdPerMinute;
   private final String dashboardUrl;
   private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+  private PlanResolver planResolver;
 
   public SpendBudgetService(SpendBudgetRepository repository, SpendAlertRepository alerts,
       OwnerSpendNotifier notifier, Clock clock, ZoneId zone, Map<String, Long> planCapsMicros,
@@ -75,6 +79,10 @@ public final class SpendBudgetService implements SpendGuard {
     this.ownerKeys = Objects.requireNonNull(ownerKeys, "ownerKeys");
     this.voiceUsdPerMinute = voiceUsdPerMinute;
     this.dashboardUrl = Objects.requireNonNull(dashboardUrl, "dashboardUrl");
+  }
+
+  public void setPlanResolver(PlanResolver planResolver) {
+    this.planResolver = planResolver;
   }
 
   @Override
@@ -108,7 +116,24 @@ public final class SpendBudgetService implements SpendGuard {
 
   @Override
   public boolean voicePlanAllowed(String botId) {
-    return voiceAccount(botId).map(a -> sponsored(a) || !isLegacyCapped(a)).orElse(true);
+    return voiceAccount(botId)
+        .map(a -> sponsored(a) || !isLegacyCapped(a) || isEffectiveNonFree(a))
+        .orElse(true);
+  }
+
+  /** Does the account's effective plan (spec account-plans) allow voice? A failed read allows the
+   *  call, like {@link #voiceAccount}: the plan check must never be what takes calls down. */
+  private boolean isEffectiveNonFree(AccountMonth account) {
+    if (planResolver == null || account.userId() == null || account.userId().isBlank()) {
+      return false;
+    }
+    try {
+      return planResolver.effectivePlan(UserId.of(account.userId())) != Plan.FREE;
+    } catch (RuntimeException ex) {
+      log.log(Level.WARNING, "[spend-cap] plan read failed for account " + account.userId()
+          + ", allowing the call: " + ex.getMessage());
+      return true;
+    }
   }
 
   @Override

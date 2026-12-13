@@ -1,5 +1,6 @@
 package com.expressai.spend;
 
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.GetSpendReportUseCase;
 import com.expressai.application.port.out.AccountAiKeyRepository;
 import com.expressai.application.port.out.Clock;
@@ -63,13 +64,16 @@ public class SpendConfig {
    *  gateway asks (spec 2026-10-06-spend-cap). */
   @Bean
   SpendBudgetService spendBudgets(SpendBudgetRepository repository, SpendAlertRepository alerts,
-      OwnerSpendNotifier notifier, Clock clock, SpendProperties props, OwnerAiKeys ownerKeys) {
+      OwnerSpendNotifier notifier, Clock clock, SpendProperties props, OwnerAiKeys ownerKeys,
+      PlanResolver planResolver) {
     Map<String, Long> caps = new LinkedHashMap<>();
     props.getMonthlyCapsUsd().forEach((plan, usd) ->
         caps.put(plan.toUpperCase(Locale.ROOT), Math.round(usd * 1_000_000)));
-    return new SpendBudgetService(repository, alerts, notifier, clock,
+    SpendBudgetService service = new SpendBudgetService(repository, alerts, notifier, clock,
         ZoneId.of(props.getZone()), caps, ownerKeys, props.getVoiceUsdPerMinute(),
         props.getDashboardUrl());
+    service.setPlanResolver(planResolver);
+    return service;
   }
 
   /** Which key each paid gateway call uses: the owner's when they have one, else the platform's

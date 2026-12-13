@@ -1,6 +1,7 @@
 package com.expressai.application.service;
 
 import com.expressai.application.i18n.BotMessages;
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.IngestIncomingInstagramMessageUseCase;
 import com.expressai.application.port.out.AccountUsageRepository;
 import com.expressai.application.port.out.AiGateway;
@@ -17,7 +18,6 @@ import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.InstagramGateway;
 import com.expressai.application.port.out.ProcessedMessageStore;
 import com.expressai.application.port.out.WebhookEventPublisher;
-import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.application.service.support.BotKnowledgeLoader;
 import com.expressai.application.service.support.BusinessProfilePrompt;
 import com.expressai.application.service.support.CustomerMemoryTool;
@@ -29,7 +29,6 @@ import com.expressai.application.spend.SpendGuard;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Message;
-import com.expressai.domain.entity.Subscription;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.Plan;
 import com.expressai.domain.enums.ReplyMode;
@@ -69,7 +68,7 @@ public class IngestIncomingInstagramMessageService
   private final AiGateway ai;
   private final BotKnowledgeLoader knowledgeLoader;
   private final FoodOrderingToolkit foodOrdering;
-  private final SubscriptionRepository subscriptions;
+  private final PlanResolver plans;
   private final AccountUsageRepository accountUsage;
   private final IdGenerator ids;
   private final Clock clock;
@@ -85,7 +84,7 @@ public class IngestIncomingInstagramMessageService
       AiGateway ai,
       BotKnowledgeLoader knowledgeLoader,
       FoodOrderingToolkit foodOrdering,
-      SubscriptionRepository subscriptions,
+      PlanResolver plans,
       AccountUsageRepository accountUsage,
       IdGenerator ids,
       Clock clock,
@@ -98,7 +97,7 @@ public class IngestIncomingInstagramMessageService
     this.ai = Objects.requireNonNull(ai);
     this.knowledgeLoader = Objects.requireNonNull(knowledgeLoader);
     this.foodOrdering = Objects.requireNonNull(foodOrdering);
-    this.subscriptions = Objects.requireNonNull(subscriptions);
+    this.plans = Objects.requireNonNull(plans);
     this.accountUsage = Objects.requireNonNull(accountUsage);
     this.ids = Objects.requireNonNull(ids);
     this.clock = Objects.requireNonNull(clock);
@@ -191,7 +190,7 @@ public class IngestIncomingInstagramMessageService
 
     // Account-wide monthly plan quota — mirrors the WhatsApp path so Instagram traffic meters
     // against the same pool.
-    Plan plan = subscriptions.findByUserId(bot.ownerId()).map(Subscription::plan).orElse(Plan.FREE);
+    Plan plan = plans.effectivePlan(bot.ownerId());
     if (!plan.unlimitedMessages()) {
       String period = java.time.YearMonth.from(now.atZone(zone)).toString();
       int monthlyUsed = accountUsage.currentUsage(bot.ownerId(), period);

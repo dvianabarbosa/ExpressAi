@@ -3,12 +3,17 @@ package com.expressai.application.spend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.out.OwnerSpendNotifier;
 import com.expressai.application.port.out.SpendAlertRepository;
 import com.expressai.application.port.out.SpendBudgetRepository;
 import com.expressai.application.port.out.SpendBudgetRepository.AccountMonth;
+import com.expressai.application.port.out.SubscriptionRepository;
+import com.expressai.domain.entity.Subscription;
 import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.AiProvider;
+import com.expressai.domain.enums.Plan;
+import com.expressai.domain.id.UserId;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -119,6 +124,56 @@ class SpendBudgetServiceTest {
     assertThat(service.platformVoiceAllowed("pro-grace")).isTrue();
     assertThat(service.platformVoiceAllowed("pro-grace-over")).isFalse();
     assertThat(service.platformVoiceAllowed("pro-sponsored")).isTrue();
+  }
+
+  @Test
+  void voicePlanAllowedRespectsEffectivePlan() {
+    byBot.put("bot-free-user", account("u-free", "FREE", null, 0, 0));
+    SpendBudgetService service = service();
+
+    // No resolver set -> today's rule (refused)
+    assertThat(service.voicePlanAllowed("bot-free-user")).isFalse();
+
+    // Effective plan BUSINESS (no subscription, unlimited default) -> allowed
+    service.setPlanResolver(PlanResolver.of(subscriptions(null), Plan.BUSINESS));
+    assertThat(service.voicePlanAllowed("bot-free-user")).isTrue();
+
+    // Same account with effective plan FREE -> refused
+    service.setPlanResolver(PlanResolver.of(subscriptions(null), Plan.FREE));
+    assertThat(service.voicePlanAllowed("bot-free-user")).isFalse();
+  }
+
+  @Test
+  void voicePlanCheckFailsOpenWhenThePlanCannotBeRead() {
+    byBot.put("bot-free-user", account("u-free", "FREE", null, 0, 0));
+    SpendBudgetService service = service();
+    service.setPlanResolver(
+        PlanResolver.of(subscriptions(new IllegalStateException("db down")), Plan.FREE));
+
+    assertThat(service.voicePlanAllowed("bot-free-user")).isTrue();
+  }
+
+  /** A subscription store with no rows; with {@code failure} set, every read throws it. */
+  private static SubscriptionRepository subscriptions(RuntimeException failure) {
+    return new SubscriptionRepository() {
+      @Override
+      public Optional<Subscription> findByUserId(UserId userId) {
+        if (failure != null) {
+          throw failure;
+        }
+        return Optional.empty();
+      }
+
+      @Override
+      public Optional<Subscription> findByStripeCustomerId(String stripeCustomerId) {
+        return Optional.empty();
+      }
+
+      @Override
+      public Subscription save(Subscription s) {
+        return s;
+      }
+    };
   }
 
   @Test
