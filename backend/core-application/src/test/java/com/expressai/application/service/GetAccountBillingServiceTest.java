@@ -1,8 +1,10 @@
 package com.expressai.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Billing;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Spend;
 import com.expressai.application.port.out.AccountAiKeyRepository;
@@ -53,12 +55,13 @@ class GetAccountBillingServiceTest {
   @Test
   void reportsFreeTierUsageWhenNoSubscriptionRow() {
     when(clock.now()).thenReturn(NOW);
+    when(subscriptions.findByUserId(USER)).thenReturn(Optional.empty());
     when(accountUsage.currentUsage(USER, "2026-04")).thenReturn(42);
     when(bots.findByOwner(USER))
         .thenReturn(List.of(Bot.create(BotId.of("b1"), USER, "Helper", "Friendly", NOW)));
 
     Billing billing =
-        new GetAccountBillingService(subscriptions, accountUsage, bots, clock, ZONE).forUser(USER);
+        new GetAccountBillingService(PlanResolver.of(subscriptions, Plan.FREE), accountUsage, bots, clock, ZONE).forUser(USER);
 
     assertThat(billing.plan()).isEqualTo("FREE");
     assertThat(billing.period()).isEqualTo("2026-04");
@@ -81,7 +84,7 @@ class GetAccountBillingServiceTest {
     when(bots.findByOwner(USER)).thenReturn(List.of());
 
     Billing billing =
-        new GetAccountBillingService(subscriptions, accountUsage, bots, clock, ZONE).forUser(USER);
+        new GetAccountBillingService(PlanResolver.of(subscriptions, Plan.FREE), accountUsage, bots, clock, ZONE).forUser(USER);
 
     assertThat(billing.plan()).isEqualTo("PRO");
     assertThat(billing.monthlyUsed()).isEqualTo(1200);
@@ -116,8 +119,13 @@ class GetAccountBillingServiceTest {
         new KeyInfo(AiProvider.ANTHROPIC, AiKeyStatus.ACTIVE, "1234", null, NOW),
         new KeyInfo(AiProvider.OPENAI, AiKeyStatus.FAILING, "9876",
             AiKeyFailureReason.NO_CREDIT, NOW)));
+    when(subscriptions.findByUserId(USER))
+        .thenReturn(
+            Optional.of(
+                Subscription.rehydrate(
+                    USER, Plan.PRO, SubscriptionStatus.ACTIVE, null, null, null, false, NOW, NOW)));
     GetAccountBillingService service =
-        new GetAccountBillingService(subscriptions, accountUsage, bots, clock, ZONE);
+        new GetAccountBillingService(PlanResolver.of(subscriptions, Plan.FREE), accountUsage, bots, clock, ZONE);
     service.setSpendBudgets(budgets);
     service.setAiKeys(aiKeys);
 
@@ -129,5 +137,36 @@ class GetAccountBillingServiceTest {
     assertThat(spend.failingKeys()).containsExactly(AiProvider.OPENAI);
     assertThat(spend.graceUntil()).isEqualTo(graceUntil);
     assertThat(spend.capMicros()).isNull(); // uncapped during the notice
+  }
+
+  @Test
+  void reportsBusinessTierAndEmptyCheckoutPlansWhenDefaultBusinessAndNoBilling() {
+    when(clock.now()).thenReturn(NOW);
+    when(subscriptions.findByUserId(USER)).thenReturn(Optional.empty());
+    when(accountUsage.currentUsage(USER, "2026-04")).thenReturn(42);
+    when(bots.findByOwner(USER)).thenReturn(List.of());
+
+    PlanResolver plans = PlanResolver.of(subscriptions, Plan.BUSINESS, List.of());
+    Billing billing = new GetAccountBillingService(plans, accountUsage, bots, clock, ZONE).forUser(USER);
+
+    assertThat(billing.plan()).isEqualTo("BUSINESS");
+    assertThat(billing.monthlyLimit()).isEqualTo(-1);
+    assertThat(billing.maxBots()).isEqualTo(-1);
+    assertThat(billing.features()).containsExactlyInAnyOrder(PlanFeature.values());
+    assertThat(billing.checkoutPlans()).isEmpty();
+  }
+
+  @Test
+  void reportsFreeTierAndConfiguredCheckoutPlansWhenBillingConfigured() {
+    when(clock.now()).thenReturn(NOW);
+    when(subscriptions.findByUserId(USER)).thenReturn(Optional.empty());
+    when(accountUsage.currentUsage(USER, "2026-04")).thenReturn(0);
+    when(bots.findByOwner(USER)).thenReturn(List.of());
+
+    PlanResolver plans = PlanResolver.of(subscriptions, Plan.FREE, List.of("BASIC", "PRO"));
+    Billing billing = new GetAccountBillingService(plans, accountUsage, bots, clock, ZONE).forUser(USER);
+
+    assertThat(billing.plan()).isEqualTo("FREE");
+    assertThat(billing.checkoutPlans()).containsExactly("BASIC", "PRO");
   }
 }

@@ -8,7 +8,7 @@ never share keys between the two blocks of settings:
 | **Connect**: your owners take payments from *their* customers (orders, deposits) | settles to each owner's own connected Stripe account | `STRIPE_*` |
 | **Billing**: owners pay *you* for a plan | your own account | `BILLING_STRIPE_*` |
 
-Both are optional. Without them the dashboard hides the payment and plan features.
+Both are optional. Without Connect the dashboard hides the customer payment features. Without billing, the billing page shows no upgrade buttons and accounts get the instance default plan (`BUSINESS` by default — unlimited assistants and AI replies; see [`configuration.md`](configuration.md#account-plans-and-limits)).
 
 All addresses below use your own `PUBLIC_APP_URL`, for example `https://expressai.example.org`, and
 need the `router` profile ([`quickstart.md`](quickstart.md)) because the webhooks land on the

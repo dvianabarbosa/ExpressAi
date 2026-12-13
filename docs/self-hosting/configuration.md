@@ -53,6 +53,7 @@ else's account.
 | Google Calendar and Gmail for owners | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in **both** `web.env` and `backend.env` (the same client as sign-in) |
 | Customer payments (Stripe Connect) | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_CLIENT_ID`, `STRIPE_OAUTH_REDIRECT_URL` ([`stripe.md`](stripe.md)) |
 | Paid plans for your own customers | `BILLING_STRIPE_API_KEY` ([`stripe.md`](stripe.md)); webhooks and prices as listed there |
+| Default plan for accounts without a paid subscription | `EXPRESSAI_DEFAULT_PLAN` (`FREE`, `BASIC`, `PRO`, `BUSINESS`, case-insensitive). When unset: `BUSINESS` (unlimited) when billing is off, `FREE` when billing is configured. Set to `FREE` explicitly on an instance that sells plans |
 | Voice calls | `VOICE_SIP_HOSTNAME` plus the `voice` profile ([`voice.md`](voice.md)) |
 
 `GET /api/instance/features` on the web app returns which of these the instance has turned on. The
@@ -80,3 +81,7 @@ jurisdiction and your own data handling. Meta, Google and Stripe each ask for th
 their own provider key are not capped. `SPEND_ALERT_DAILY_USD` and `SPEND_ALERT_MONTHLY_USD` are
 the thresholds that email `SPEND_ALERTS_TO`. The prices behind the estimates (`SPEND_WEB_SEARCH_USD`,
 `SPEND_VOICE_USD_PER_MINUTE`) are rough defaults: measure your own provider costs and set them.
+
+## Account plans and limits
+
+`EXPRESSAI_DEFAULT_PLAN` in `backend.env` (`FREE`, `BASIC`, `PRO` or `BUSINESS`, case-insensitive) sets the plan of every account that has no paid subscription. When unset, it defaults to `BUSINESS` (unlimited assistants and AI replies) on a self-hosted instance without billing, and to `FREE` (one assistant and 100 replies/month) on an instance where `BILLING_STRIPE_API_KEY` is configured. Set it to `FREE` explicitly on an instance that sells plans. The backend logs the plan it uses, and why, once at startup.

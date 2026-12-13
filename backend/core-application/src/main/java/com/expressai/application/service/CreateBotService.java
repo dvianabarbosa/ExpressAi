@@ -1,17 +1,16 @@
 package com.expressai.application.service;
 
 import com.expressai.domain.enums.ConversationChannel;
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.AnnounceChannelUseCase;
 import com.expressai.application.port.in.CreateBotUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
-import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Integration;
-import com.expressai.domain.entity.Subscription;
 import com.expressai.domain.enums.IntegrationType;
 import com.expressai.domain.enums.Plan;
 import com.expressai.domain.exception.PlanLimitExceededException;
@@ -29,7 +28,7 @@ public final class CreateBotService implements CreateBotUseCase {
   private final IntegrationRepository integrations;
   private final IdGenerator ids;
   private final Clock clock;
-  private final SubscriptionRepository subscriptions;
+  private final PlanResolver plans;
   private final ProductFlavorPolicy productFlavor;
   private final AnnounceChannelUseCase announceChannel;
 
@@ -38,14 +37,14 @@ public final class CreateBotService implements CreateBotUseCase {
       IntegrationRepository integrations,
       IdGenerator ids,
       Clock clock,
-      SubscriptionRepository subscriptions,
+      PlanResolver plans,
       ProductFlavorPolicy productFlavor,
       AnnounceChannelUseCase announceChannel) {
     this.bots = Objects.requireNonNull(bots, "bots");
     this.integrations = Objects.requireNonNull(integrations, "integrations");
     this.ids = Objects.requireNonNull(ids, "ids");
     this.clock = Objects.requireNonNull(clock, "clock");
-    this.subscriptions = Objects.requireNonNull(subscriptions, "subscriptions");
+    this.plans = Objects.requireNonNull(plans, "plans");
     this.productFlavor = Objects.requireNonNull(productFlavor, "productFlavor");
     this.announceChannel = Objects.requireNonNull(announceChannel, "announceChannel");
   }
@@ -107,11 +106,12 @@ public final class CreateBotService implements CreateBotUseCase {
     return saved;
   }
 
-  /** Caps the number of bots an account may own at its plan's {@code maxBots}. The owner's plan is
-   *  the implicit FREE tier when no subscription row exists. Runs after name/personality validation
-   *  so malformed requests still fail fast without touching the repository. */
+  /** Caps the number of bots an account may own at its effective plan's {@code maxBots}
+   *  ({@link PlanResolver}: the paid subscription's plan, else the instance default). Runs after
+   *  name/personality validation so malformed requests still fail fast without touching the
+   *  repository. */
   private void enforceBotLimit(UserId owner) {
-    Plan plan = subscriptions.findByUserId(owner).map(Subscription::plan).orElse(Plan.FREE);
+    Plan plan = plans.effectivePlan(owner);
     if (plan.unlimitedBots()) {
       return;
     }

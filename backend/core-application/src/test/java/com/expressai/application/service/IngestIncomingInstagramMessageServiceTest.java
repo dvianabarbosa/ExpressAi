@@ -78,7 +78,8 @@ class IngestIncomingInstagramMessageServiceTest {
     BotKnowledgeLoader knowledgeLoader = new BotKnowledgeLoader(botAssets, botDocumentStorage);
     service = new IngestIncomingInstagramMessageService(
         bots, conversations, processedMessages, instagram, ai, knowledgeLoader, foodOrdering,
-        subscriptions, accountUsage, ids, clock, ZONE, (b, t, d) -> {});
+        com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.FREE),
+        accountUsage, ids, clock, ZONE, (b, t, d) -> {});
     lenient().when(foodOrdering.isStripeReady(any())).thenReturn(false);
     lenient().when(clock.now()).thenReturn(NOW);
     AtomicInteger seq = new AtomicInteger();
@@ -142,6 +143,28 @@ class IngestIncomingInstagramMessageServiceTest {
     // The sent mid is recorded so the webhook echo of our own reply is dropped.
     verify(processedMessages).recordIfAbsent("mid.reply");
     verify(conversations).attachWabaMessageId(any(), eq("mid.reply"));
+  }
+
+  @Test
+  void accountWithNoSubscriptionAndDefaultBusinessGetsAiReplyPastMessage100() {
+    BotKnowledgeLoader knowledgeLoader = new BotKnowledgeLoader(botAssets, botDocumentStorage);
+    IngestIncomingInstagramMessageService businessService = new IngestIncomingInstagramMessageService(
+        bots, conversations, processedMessages, instagram, ai, knowledgeLoader, foodOrdering,
+        com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.BUSINESS),
+        accountUsage, ids, clock, ZONE, (b, t, d) -> {});
+
+    Bot bot = connectedBot();
+    when(bots.findByInstagramUserId(BOT_IG_ID)).thenReturn(Optional.of(bot));
+    when(conversations.findByBotIdAndJid(eq(BOT_ID), any())).thenReturn(Optional.empty());
+    when(instagram.fetchUsername("IG_TOKEN", CUSTOMER_IGSID)).thenReturn(Optional.of("cliente1"));
+    when(ai.processMessage(any())).thenReturn(new AiResult("¡Hola! Hoy hay feijoada.", List.of()));
+    when(instagram.sendText("IG_TOKEN", CUSTOMER_IGSID, "¡Hola! Hoy hay feijoada."))
+        .thenReturn("mid.reply");
+
+    IngestResult result = businessService.ingest(text("mid.101", "¿qué hay hoy?"));
+
+    assertThat(result).isEqualTo(IngestResult.REPLIED);
+    verify(ai).processMessage(any());
   }
 
   @Test

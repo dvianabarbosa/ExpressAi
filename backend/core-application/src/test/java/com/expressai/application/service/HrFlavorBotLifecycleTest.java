@@ -12,8 +12,10 @@ import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
+import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.domain.enums.Plan;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Integration;
@@ -51,7 +53,15 @@ class HrFlavorBotLifecycleTest {
 
   @BeforeEach
   void setUp() {
-    createService = new CreateBotService(bots, integrations, ids, clock, subscriptions, HR, (bot, channel) -> {});
+    createService =
+        new CreateBotService(
+            bots,
+            integrations,
+            ids,
+            clock,
+            PlanResolver.of(subscriptions, Plan.FREE),
+            HR,
+            (bot, channel) -> {});
     updateService = new UpdateBotSettingsService(bots, clock, HR, websiteKnowledge, wabaSubscription);
   }
 

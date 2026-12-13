@@ -64,5 +64,13 @@ class PublicUrlConfigTest {
     assertThat(env.getProperty("expressai.mail.from")).isEmpty();
     assertThat(env.getProperty("expressai.spend.alerts.to")).isEmpty();
     assertThat(env.getProperty("expressai.admin.emails")).isEmpty();
+    assertThat(env.getProperty("expressai.plans.default-plan")).isEmpty();
+  }
+
+  @Test
+  void defaultPlanSettingMapsFromEnvironment() throws IOException {
+    StandardEnvironment env = environment(Map.of("EXPRESSAI_DEFAULT_PLAN", "BASIC"));
+
+    assertThat(env.getProperty("expressai.plans.default-plan")).isEqualTo("BASIC");
   }
 }

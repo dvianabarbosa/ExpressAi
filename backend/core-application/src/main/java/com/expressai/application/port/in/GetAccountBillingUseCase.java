@@ -23,11 +23,17 @@ public interface GetAccountBillingUseCase {
       int botCount,
       int maxBots,
       List<PlanFeature> features,
-      Spend spend) {
+      Spend spend,
+      List<String> checkoutPlans) {
 
     public Billing(String plan, String period, int monthlyUsed, int monthlyLimit, int botCount,
         int maxBots, List<PlanFeature> features) {
-      this(plan, period, monthlyUsed, monthlyLimit, botCount, maxBots, features, null);
+      this(plan, period, monthlyUsed, monthlyLimit, botCount, maxBots, features, null, List.of());
+    }
+
+    public Billing(String plan, String period, int monthlyUsed, int monthlyLimit, int botCount,
+        int maxBots, List<PlanFeature> features, Spend spend) {
+      this(plan, period, monthlyUsed, monthlyLimit, botCount, maxBots, features, spend, List.of());
     }
   }
 
