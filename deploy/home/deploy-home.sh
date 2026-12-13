@@ -34,7 +34,7 @@ if [ "$MODE" = "--build" ]; then
     # from the build caller's environment (unset or empty: the image carries none of them).
     web_args=()
     for v in NEXT_PUBLIC_ANALYTICS_IDS NEXT_PUBLIC_CONTACT_WHATSAPP NEXT_PUBLIC_OPERATOR_NAME \
-             NEXT_PUBLIC_CONTACT_EMAIL NEXT_PUBLIC_CONTACT_PHONE; do
+             NEXT_PUBLIC_CONTACT_EMAIL NEXT_PUBLIC_CONTACT_PHONE NEXT_PUBLIC_SOURCE_URL; do
         [ -z "${!v:-}" ] || web_args+=(--build-arg "$v=${!v}")
     done
     docker build -q --platform linux/amd64 --build-arg NEXT_PUBLIC_FACEBOOK_LOGIN=true \
