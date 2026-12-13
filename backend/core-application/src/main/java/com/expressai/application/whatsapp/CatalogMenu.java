@@ -21,14 +21,22 @@ public record CatalogMenu(
   private static final int MAX_SECTIONS = 10;
   private static final int MAX_ITEMS_PER_SECTION = 30;
 
-  private static final Pattern MENU_TRIGGER = Pattern.compile("\\b(menu|catalogo|catalog)\\b");
-
-  /** When the customer's message also asks for a reminder ("recuérdame el menú", "remind me
-   *  about tomorrow's menu"), do NOT short-circuit to the catalog list — let the message reach
-   *  the LLM so it can call set_oneshot_reminder / set_reminder_preferences. Prefix matching
-   *  catches typos like "recordatio". */
-  private static final Pattern REMINDER_HINT = Pattern.compile(
-      "\\b(record\\w*|recuerd\\w*|avis\\w*|remind\\w*|notify\\w*)\\b");
+  // Sending the list ends the turn. Match only a complete request to see it, leaving
+  // availability, orders, reminders and mixed requests for the conversational reply.
+  private static final String GREETING = "(?:hola|buenas|ola|oi|hi|hello)";
+  private static final String PLEASE = "(?:por favor|porfa|please)";
+  private static final String REQUEST =
+      "(?:ver|quiero ver|enviame|mandame|pasame|muestrame"
+          + "|me (?:pasas|envias|mandas|muestras)"
+          + "|(?:me )?puedes (?:enviar|mandar|pasar|mostrar)(?:me)?"
+          + "|quero ver|(?:pode )?me (?:enviar|mandar|mostrar|manda|envia)"
+          + "|(?:(?:can|could) you )?(?:show|send)(?: me)?)";
+  private static final Pattern MENU_TRIGGER = Pattern.compile(
+      "(?:" + GREETING + " )?"
+          + "(?:" + PLEASE + " )?"
+          + "(?:" + REQUEST + " )?"
+          + "(?:(?:el|o|the|your) )?(?:menu|catalogo|catalog)"
+          + "(?: " + PLEASE + ")?");
 
   public CatalogMenu {
     confirmationText = normalizeText(confirmationText);
@@ -79,10 +87,7 @@ public record CatalogMenu(
   }
 
   public boolean matchesTrigger(String text) {
-    if (!isEnabled()) return false;
-    String normalized = normalize(text);
-    if (REMINDER_HINT.matcher(normalized).find()) return false;
-    return MENU_TRIGGER.matcher(normalized).find();
+    return isEnabled() && MENU_TRIGGER.matcher(normalize(text)).matches();
   }
 
   /** Sections follow the owner's categories (Meta {@code product_type}) in first-appearance order,
@@ -127,6 +132,7 @@ public record CatalogMenu(
     return Normalizer.normalize(value, Normalizer.Form.NFD)
         .replaceAll("\\p{M}+", "")
         .toLowerCase(Locale.ROOT)
+        .replaceAll("[^\\p{L}\\p{N}]+", " ")
         .trim();
   }
 

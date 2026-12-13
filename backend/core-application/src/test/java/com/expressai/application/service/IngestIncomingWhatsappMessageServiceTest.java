@@ -1445,6 +1445,28 @@ class IngestIncomingWhatsappMessageServiceTest {
   }
 
   @Test
+  void menuAvailabilityQuestionGetsAnAiReplyEvenWithAnActiveCatalog() {
+    String question = "Buenas tardes\n¿Todavía hay menú disponible para hoy?";
+    when(processed.recordIfAbsent("wa-msg-1")).thenReturn(true);
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot()));
+    when(clock.now()).thenReturn(NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.empty());
+    when(ids.newId()).thenReturn("conv-1", "msg-u-1", "msg-a-1");
+    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of());
+    when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    when(ai.processMessage(any())).thenReturn(new AiResult("Hoy ya cerramos.", List.of()));
+    when(whatsapp.sendText(PHONE_NUMBER_ID, SENDER, "Hoy ya cerramos.")).thenReturn("wa-out-1");
+
+    assertThat(ingestAndRunQueuedTurn(text(question))).isEqualTo(IngestResult.REPLIED);
+
+    ArgumentCaptor<AiGateway.AiRequest> request = ArgumentCaptor.forClass(AiGateway.AiRequest.class);
+    verify(ai).processMessage(request.capture());
+    assertThat(request.getValue().userMessage()).isEqualTo(question);
+    verify(whatsapp).sendText(PHONE_NUMBER_ID, SENDER, "Hoy ya cerramos.");
+    verify(whatsapp, never()).sendProductList(any(), any(), any());
+  }
+
+  @Test
   void menuKeywordSendsCatalogProductListWithoutCallingAi() {
     Bot bot = bot();
     when(processed.recordIfAbsent("wa-msg-1")).thenReturn(true);
