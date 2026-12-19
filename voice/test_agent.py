@@ -8,6 +8,7 @@ Run:  .venv/bin/pytest test_agent.py -v
 """
 
 import asyncio
+import logging
 import os
 import sys
 import time
@@ -1782,6 +1783,102 @@ def test_the_realtime_engine_attaches_no_tts(monkeypatch):
 
     assert session.llm.model == agent.REALTIME_MODEL
     assert session.tts is None
+
+
+def _elevenlabs_configured(monkeypatch, voice_id="voice-es-1"):
+    monkeypatch.setattr(agent, "VOICE_ENGINE", "elevenlabs")
+    monkeypatch.setattr(agent, "ELEVENLABS_VOICE_ID", voice_id)
+    monkeypatch.setenv("ELEVEN_API_KEY", "test-key")
+
+
+def test_the_elevenlabs_engine_makes_the_realtime_model_answer_in_text_and_elevenlabs_speak(
+    monkeypatch,
+):
+    # OpenAI's voices drift to a Latin American accent whatever the prompt says; the ElevenLabs
+    # engine keeps the realtime model for hearing, turns and tools, and hands the words to a
+    # native-speaker voice.
+    from livekit.plugins import elevenlabs
+    from livekit.plugins import openai as openai_plugin
+
+    _elevenlabs_configured(monkeypatch)
+
+    async def build():
+        return agent._build_session()
+
+    session = asyncio.run(build())
+
+    assert session.llm.model == agent.REALTIME_MODEL
+    assert session.llm._opts.modalities == ["text"]
+    # ElevenLabs first; the OpenAI voice takes over if ElevenLabs refuses (quota used, outage),
+    # so the caller never hears silence.
+    from livekit.agents import tts as lk_tts
+
+    assert isinstance(session.tts, lk_tts.FallbackAdapter)
+    primary, backup = session.tts._tts_instances
+    assert isinstance(primary, elevenlabs.TTS)
+    assert primary._opts.voice_id == "voice-es-1"
+    assert primary._opts.model == agent.ELEVENLABS_MODEL
+    assert isinstance(backup, openai_plugin.TTS)
+
+
+def test_the_elevenlabs_engine_reads_like_the_realtime_engine(monkeypatch):
+    # Not live: the realtime prompt, the realtime busy states.
+    _elevenlabs_configured(monkeypatch)
+
+    assert agent._is_live() is False
+    assert agent._busy_agent_states() == ("thinking", "speaking")
+
+
+def test_the_elevenlabs_engine_without_a_voice_id_falls_back_to_the_realtime_voice(
+    monkeypatch, caplog
+):
+    # Without a voice id the plugin would read Spanish in its English default voice.
+    _elevenlabs_configured(monkeypatch, voice_id="")
+
+    async def build():
+        return agent._build_session()
+
+    with caplog.at_level(logging.WARNING, logger="voice-agent"):
+        session = asyncio.run(build())
+
+    assert session.tts is None
+    assert "VOICE_ELEVENLABS_VOICE_ID" in caplog.text
+
+
+def test_the_elevenlabs_engine_without_a_key_falls_back_to_the_realtime_voice(monkeypatch, caplog):
+    # A missing key would fail on the greeting, the first word of the call.
+    _elevenlabs_configured(monkeypatch)
+    monkeypatch.delenv("ELEVEN_API_KEY")
+
+    async def build():
+        return agent._build_session()
+
+    with caplog.at_level(logging.WARNING, logger="voice-agent"):
+        session = asyncio.run(build())
+
+    assert session.tts is None
+    assert "ELEVEN_API_KEY" in caplog.text
+
+
+def test_the_fallback_line_is_read_by_the_elevenlabs_voice_without_a_realtime_connection(
+    monkeypatch,
+):
+    FakeAgentSession.reset()
+    monkeypatch.setattr(agent, "AgentSession", FakeAgentSession)
+    _elevenlabs_configured(monkeypatch)
+    participant = FakeParticipant({
+        "sip.phoneNumber": "+34600000092",
+        "sip.trunkPhoneNumber": "+34600000091",
+    })
+    ctx = FakeJobContext(participant)
+
+    asyncio.run(agent._say_and_hangup(ctx, participant, agent.FALLBACK_LINE))
+
+    session = FakeAgentSession.instances[-1]
+    assert session.tts is not None
+    assert session.llm is None
+    assert session.said == [agent.FALLBACK_LINE]
+    assert session.replies == []
 
 
 def test_live_engine_builds_a_duplex_model_with_the_pinned_ids_and_a_tts(monkeypatch):
