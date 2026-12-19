@@ -49,9 +49,16 @@ EXPRESSAI_INTERNAL_TOKEN=...                      # must match the backend's
 
 Optional:
 
-- `VOICE_ENGINE` — `live` (default, full-duplex GPT-Live) or `realtime` (classic Realtime API on
-  `gpt-realtime`). Rollback is `VOICE_ENGINE=realtime`; an unset secret means GPT-Live, so
+- `VOICE_ENGINE` — `live` (default, full-duplex GPT-Live), `realtime` (classic Realtime API on
+  `gpt-realtime`) or `elevenlabs` (the realtime model answering in text, spoken by an ElevenLabs
+  voice). Rollback is `VOICE_ENGINE=realtime`; an unset secret means GPT-Live, so
   `lk agent update-secrets --overwrite` without it cannot silently switch engines.
+- `elevenlabs` needs `ELEVEN_API_KEY` and `VOICE_ELEVENLABS_VOICE_ID` (a voice id from the
+  ElevenLabs library); `VOICE_ELEVENLABS_MODEL` defaults to `eleven_flash_v2_5`, the low-latency
+  model. Without the key or the voice id the call runs on the plain realtime voice, with a
+  warning in the log. If ElevenLabs refuses during a call (monthly characters used, outage), the
+  OpenAI TTS voice (`VOICE_TTS_*`) reads the rest of the call. Use it when the OpenAI voices do
+  not sound local enough: they are the same voices in every language.
 - `VOICE_REALTIME_VOICE` (default `marin`), `VOICE_REALTIME_MODEL` (default `gpt-realtime`).
 - `VOICE_LIVE_MODEL` (default `gpt-live-1`), `VOICE_LIVE_BACKEND_MODEL` (default
   `gpt-5.6-luna`, the Responses model every tool call is delegated to),

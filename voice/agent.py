@@ -6,8 +6,9 @@ window and the AI-disclosure preamble all come from ``GET /api/internal/voice/se
 (see ``context.py``). The one exception is ``FALLBACK_LINE`` below, spoken only when the
 backend cannot be reached at all — a caller must never be left in silence.
 
-Engine: ``VOICE_ENGINE=live`` (default, GPT-Live, spec 2026-09-14) or ``realtime`` (the rollback).
-See ``_build_session``.
+Engine: ``VOICE_ENGINE=live`` (default, GPT-Live, spec 2026-09-14), ``realtime`` (the rollback),
+or ``elevenlabs`` (the realtime model answering in text, spoken by an ElevenLabs voice: native
+Spain voices that OpenAI's voices cannot imitate). See ``_build_session``.
 
 Run:  .venv/bin/python agent.py dev
 """
@@ -24,8 +25,8 @@ from typing import Literal, Optional
 
 from dotenv import load_dotenv
 from livekit import agents, api, rtc
-from livekit.agents import Agent, AgentSession, RunContext, function_tool
-from livekit.plugins import openai
+from livekit.agents import NOT_GIVEN, Agent, AgentSession, RunContext, function_tool, tts
+from livekit.plugins import elevenlabs, openai
 from livekit.plugins.openai.realtime import GPTLiveModel
 from openai.types.realtime.realtime_audio_input_turn_detection import (
     SemanticVad,
@@ -75,6 +76,16 @@ LIVE_BACKEND_REASONING = os.environ.get("VOICE_LIVE_BACKEND_REASONING", "low")
 # never-silence fallback, which is the worst place to find out.
 TTS_MODEL = os.environ.get("VOICE_TTS_MODEL", "gpt-4o-mini-tts")
 TTS_VOICE = os.environ.get("VOICE_TTS_VOICE", "coral")
+
+# VOICE_ENGINE=elevenlabs: the realtime model (REALTIME_MODEL) still hears the caller, takes the
+# turns and calls the tools, but replies in text, and ElevenLabs speaks it with a voice chosen from
+# its library. OpenAI's voices are the same few voices in every language and drift to a Latin
+# American accent whatever the prompt asks; an ElevenLabs voice is a native speaker. The key is
+# the plugin's own ELEVEN_API_KEY. Flash is ElevenLabs' low-latency model: on a phone line the
+# pause before each reply matters more than the last bit of studio quality. No language is pinned,
+# so a caller who switches to English or Portuguese is still read in that language.
+ELEVENLABS_VOICE_ID = os.environ.get("VOICE_ELEVENLABS_VOICE_ID", "").strip()
+ELEVENLABS_MODEL = os.environ.get("VOICE_ELEVENLABS_MODEL", "eleven_flash_v2_5")
 
 # Turn-detection tuning. The stock settings assume a headset in a quiet room; this answers a
 # phone, where a passing car or a kitchen behind the caller reads as speech and cuts the agent
@@ -221,6 +232,29 @@ def _is_live() -> bool:
     return VOICE_ENGINE == "live"
 
 
+def _uses_elevenlabs() -> bool:
+    """ElevenLabs speaks only when it is asked for AND can work. A missing voice id would make the
+    plugin read Spanish in its English default voice, and a missing key fails at the first word —
+    the greeting — so either one puts the call on the plain realtime voice instead, with a WARN.
+    A caller must never be left in silence because a secret was not set."""
+    if VOICE_ENGINE != "elevenlabs":
+        return False
+    missing = [
+        name
+        for name, value in (
+            ("VOICE_ELEVENLABS_VOICE_ID", ELEVENLABS_VOICE_ID),
+            ("ELEVEN_API_KEY", os.environ.get("ELEVEN_API_KEY", "").strip()),
+        )
+        if not value
+    ]
+    if missing:
+        log.warning(
+            "VOICE_ENGINE=elevenlabs but %s not set: using the realtime voice", ", ".join(missing)
+        )
+        return False
+    return True
+
+
 def _build_session(backend_instructions: str = "") -> AgentSession:
     """One place where the model is configured, so both session sites — the real call and the
     fallback-line session — behave identically.
@@ -235,11 +269,12 @@ def _build_session(backend_instructions: str = "") -> AgentSession:
 
     Every OpenAI model of the call runs on the instance's own ``OPENAI_API_KEY``, which the plugins
     read from the environment; no key travels in ``/session``."""
-    session = (
-        _build_live_session(backend_instructions)
-        if _is_live()
-        else _build_realtime_session()
-    )
+    if _is_live():
+        session = _build_live_session(backend_instructions)
+    elif _uses_elevenlabs():
+        session = _build_realtime_session(text_tts=_build_elevenlabs_tts())
+    else:
+        session = _build_realtime_session()
     session.on("function_tools_executed", _log_tools_executed)
     return session
 
@@ -341,6 +376,17 @@ def _build_tts():
     return openai.TTS(model=TTS_MODEL, voice=TTS_VOICE)
 
 
+def _build_elevenlabs_tts():
+    """The ElevenLabs voice, backed by the OpenAI TTS. ElevenLabs refuses every word once the
+    account's monthly characters are used, and an outage does the same; without a second voice
+    the caller would hear the model think in silence. The adapter moves to the OpenAI voice for
+    the rest of the call (one retry first, so a blip does not change voices)."""
+    return tts.FallbackAdapter(
+        [elevenlabs.TTS(voice_id=ELEVENLABS_VOICE_ID, model=ELEVENLABS_MODEL), _build_tts()],
+        max_retry_per_tts=1,
+    )
+
+
 def _build_fallback_session() -> AgentSession:
     """The session that speaks ``FALLBACK_LINE``.
 
@@ -350,17 +396,24 @@ def _build_fallback_session() -> AgentSession:
     nothing but the TTS."""
     if _is_live():
         return AgentSession(tts=_build_tts())
+    if _uses_elevenlabs():
+        # Same voice as the call, and no realtime connection opened just to read one line.
+        return AgentSession(tts=_build_elevenlabs_tts())
     return _build_realtime_session()
 
 
-def _build_realtime_session() -> AgentSession:
+def _build_realtime_session(text_tts=None) -> AgentSession:
+    """The realtime engine. With ``text_tts`` (VOICE_ENGINE=elevenlabs) the model replies in text
+    and that TTS speaks it; without, the model speaks in its own voice."""
     return AgentSession(
         llm=openai.realtime.RealtimeModel(
             model=REALTIME_MODEL,
             voice=REALTIME_VOICE,
+            modalities=["text"] if text_tts is not None else NOT_GIVEN,
             turn_detection=_turn_detection(),
             input_audio_noise_reduction=INPUT_NOISE_REDUCTION,
         ),
+        tts=text_tts,
         turn_handling=agents.TurnHandlingOptions(
             interruption=agents.InterruptionOptions(
                 # A caller who genuinely starts talking must still be able to cut in — this
@@ -1034,6 +1087,8 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     await ctx.connect()
     started_at = datetime.now(timezone.utc)
     log.info("voice engine=%s model=%s", VOICE_ENGINE, LIVE_MODEL if _is_live() else REALTIME_MODEL)
+    if VOICE_ENGINE == "elevenlabs":
+        log.info("elevenlabs voice=%s model=%s", ELEVENLABS_VOICE_ID or "-", ELEVENLABS_MODEL)
 
     # F1: mutable, closed-over state the shutdown callback reads at call time — populated as the
     # call progresses, read whenever the job actually ends. This is what lets the callback post a

@@ -75,7 +75,7 @@ variables plus `EXPRESSAI_BACKEND_URL` (a URL the agent can reach) and `EXPRESSA
 (equal to the backend's `EXPRESSAI_BACKEND_INTERNAL_TOKEN`).
 
 Optional tuning (`VOICE_ENGINE`, `VOICE_REALTIME_VOICE`, `VOICE_HANGUP_*`, `VOICE_TTS_*`,
-`VOICE_LIVE_*`) is described in [`voice/README.md`](../../voice/README.md). Two of the agent's
+`VOICE_LIVE_*`, `VOICE_ELEVENLABS_*` for a native-speaker ElevenLabs voice) is described in [`voice/README.md`](../../voice/README.md). Two of the agent's
 Python dependencies are not open source; see [`../licenses/README.md`](../licenses/README.md).
 
 ## 3. The backend

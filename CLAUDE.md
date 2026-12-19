@@ -333,7 +333,11 @@ requires `PHONE_NUMBER_ID` / `WABA_TOKEN`; `generate-announcement.sh` requires `
 `voice/agent.py` answers with full-duplex **GPT-Live** (`gpt-live-1`, delegation to
 `gpt-5.6-luna`) by default, and
 with the classic Realtime API (`gpt-realtime`) only when the LiveKit Cloud agent secret
-`VOICE_ENGINE=realtime` is set, which is the rollback. The backend serves the
+`VOICE_ENGINE=realtime` is set, which is the rollback. `VOICE_ENGINE=elevenlabs` is the realtime
+engine with `modalities=["text"]` and an ElevenLabs voice (`VOICE_ELEVENLABS_VOICE_ID`,
+`ELEVEN_API_KEY`) behind a `FallbackAdapter` to the OpenAI TTS, because OpenAI's voices cannot
+sound like a native of a given country; it reads the realtime `instructions` and uses the realtime
+busy states, and without the key or voice id it runs as plain realtime. The backend serves the
 prompt three ways on `/session`: `instructions` (realtime, unchanged), `voiceInstructions` (the
 voice model: persona, prices, a delegation contract, **no tool names, no ids**) and
 `backendInstructions` (the Responses model: ids, tool rules, clock). Under `live` the VAD and
