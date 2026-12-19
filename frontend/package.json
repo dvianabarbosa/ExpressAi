@@ -8,8 +8,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "npm run test:render",
-    "test:render": "node --test lib/ig-templates/*.test.mjs"
+    "test": "npm run test:render && npm run test:unit",
+    "test:render": "node --test lib/ig-templates/*.test.mjs",
+    "test:unit": "node --test lib/spend-banner.test.mjs lib/voice-block.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",

@@ -191,7 +191,7 @@ class IngestIncomingInstagramMessageServiceTest {
     when(bots.findByInstagramUserId(BOT_IG_ID)).thenReturn(Optional.of(bot));
     when(conversations.findByBotIdAndJid(eq(BOT_ID), any())).thenReturn(Optional.empty());
     when(instagram.fetchUsername("IG_TOKEN", CUSTOMER_IGSID)).thenReturn(Optional.empty());
-    when(ai.processMessage(any())).thenThrow(new com.expressai.application.spend.AiKeyUnavailableException(
+    when(ai.processMessage(any())).thenThrow(new com.expressai.application.spend.SpendCapReachedException("b1",
         com.expressai.domain.enums.AiProvider.ANTHROPIC));
     when(instagram.sendText(eq("IG_TOKEN"), eq(CUSTOMER_IGSID), anyString())).thenReturn("mid.n");
 

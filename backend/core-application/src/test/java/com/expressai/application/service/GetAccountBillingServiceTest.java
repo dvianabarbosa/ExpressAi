@@ -7,15 +7,8 @@ import static org.mockito.Mockito.when;
 import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Billing;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Spend;
-import com.expressai.application.port.out.AccountAiKeyRepository;
-import com.expressai.application.port.out.AccountAiKeyRepository.KeyInfo;
-import com.expressai.application.port.out.SecretCipher;
 import com.expressai.application.port.out.SpendBudgetRepository;
-import com.expressai.application.spend.OwnerAiKeys;
 import com.expressai.application.spend.SpendBudgetService;
-import com.expressai.domain.enums.AiKeyFailureReason;
-import com.expressai.domain.enums.AiKeyStatus;
-import com.expressai.domain.enums.AiProvider;
 import java.util.Map;
 import com.expressai.application.port.out.AccountUsageRepository;
 import com.expressai.application.port.out.BotRepository;
@@ -49,8 +42,6 @@ class GetAccountBillingServiceTest {
   @Mock private AccountUsageRepository accountUsage;
   @Mock private BotRepository bots;
   @Mock private Clock clock;
-  @Mock private AccountAiKeyRepository aiKeys;
-  @Mock private SecretCipher cipher;
 
   @Test
   void reportsFreeTierUsageWhenNoSubscriptionRow() {
@@ -95,12 +86,11 @@ class GetAccountBillingServiceTest {
   }
 
   @Test
-  void spendReportsPlatformSpendTheWorkingAndFailingOwnKeysAndTheNotice() {
+  void spendReportsTheSpendAgainstThePlanAllowance() {
     when(clock.now()).thenReturn(NOW);
     when(bots.findByOwner(USER)).thenReturn(List.of());
-    Instant graceUntil = NOW.plusSeconds(86_400);
     SpendBudgetRepository.AccountMonth month = new SpendBudgetRepository.AccountMonth(
-        USER.value(), "o@x.test", "PRO", null, "es", 1_500_000, 0, graceUntil);
+        USER.value(), "o@x.test", "PRO", null, "es", 1_500_000, 0);
     SpendBudgetRepository budgetRows = new SpendBudgetRepository() {
       @Override public Optional<AccountMonth> forBot(String botId, Instant monthStart) {
         return Optional.empty();
@@ -113,12 +103,8 @@ class GetAccountBillingServiceTest {
       }
     };
     SpendBudgetService budgets = new SpendBudgetService(budgetRows, (u, k, p, at) -> true,
-        (to, subject, body) -> { }, () -> NOW, ZONE, Map.of("FREE", 2_000_000L),
-        new OwnerAiKeys(aiKeys, cipher, () -> NOW), 0.15, "https://app.test");
-    when(aiKeys.list(USER.value())).thenReturn(List.of(
-        new KeyInfo(AiProvider.ANTHROPIC, AiKeyStatus.ACTIVE, "1234", null, NOW),
-        new KeyInfo(AiProvider.OPENAI, AiKeyStatus.FAILING, "9876",
-            AiKeyFailureReason.NO_CREDIT, NOW)));
+        (to, subject, body) -> { }, () -> NOW, ZONE, Map.of("PRO", 15_000_000L), true, 0.15,
+        "https://app.test");
     when(subscriptions.findByUserId(USER))
         .thenReturn(
             Optional.of(
@@ -127,16 +113,14 @@ class GetAccountBillingServiceTest {
     GetAccountBillingService service =
         new GetAccountBillingService(PlanResolver.of(subscriptions, Plan.FREE), accountUsage, bots, clock, ZONE);
     service.setSpendBudgets(budgets);
-    service.setAiKeys(aiKeys);
 
     Spend spend = service.forUser(USER).spend();
 
     assertThat(spend.platformSpentMicros()).isEqualTo(1_500_000);
     assertThat(spend.spentMicros()).isEqualTo(spend.platformSpentMicros());
-    assertThat(spend.ownKeys()).containsExactly(AiProvider.ANTHROPIC);
-    assertThat(spend.failingKeys()).containsExactly(AiProvider.OPENAI);
-    assertThat(spend.graceUntil()).isEqualTo(graceUntil);
-    assertThat(spend.capMicros()).isNull(); // uncapped during the notice
+    assertThat(spend.capMicros()).isEqualTo(15_000_000L);
+    assertThat(spend.percentUsed()).isEqualTo(10);
+    assertThat(spend.reached()).isFalse();
   }
 
   @Test

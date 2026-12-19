@@ -15,7 +15,7 @@ Envie um texto curto de uma conta de cliente separada e verifique se ele aparece
 | Contato silenciado | Verifique **Settings**, **General**, **Contacts**. Remova o silenciamento intencionalmente, ou use **Unmute and resume** na conversa. Resume-all ignora contatos silenciados. |
 | Modo de resposta | Se **Whitelist** estiver selecionado, adicione o número de teste com seu código de país ou escolha o modo de resposta mais amplo apropriado. |
 | Limite diário ou mensal | Verifique o limite diário do bot e o uso em **Billing** da conta. Estes são contadores separados. |
-| Orçamento de IA esgotado, ou sua chave de IA parou de funcionar | Um aviso no painel e a barra **AI budget this month** em **Billing** mostram isso. Cada cliente recebe um aviso curto, depois silêncio até o dia 1º. Responda manualmente ou adicione ou substitua sua chave da Anthropic em **Your AI keys**; veja [AI budget](/pt-br/billing/plans-and-usage/). |
+| Orçamento de IA esgotado | Um aviso no painel e a barra **AI budget this month** em **Billing** mostram isso. Cada cliente recebe um aviso curto, depois silêncio até o dia 1º. Responda manualmente ou migre para um plano com orçamento maior; veja [AI budget](/pt-br/billing/plans-and-usage/). |
 | Férias ou horário de funcionamento | Verifique datas, horários e fuso horário. Um fechamento muda o que o assistente pode oferecer e pode bloquear pedidos; nem sempre é uma falha silenciosa. |
 | Número do proprietário vinculado | Este número alcança o owner assistant, não o fluxo do cliente. Teste a partir de outra conta. |
 

@@ -8,7 +8,6 @@ import com.expressai.application.spend.AiCredentials;
 import com.expressai.application.spend.SpendFeature;
 import com.expressai.application.spend.UsageRecord;
 import com.expressai.domain.enums.AiProvider;
-import com.expressai.external.ai.ProviderKeyErrors;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,19 +65,18 @@ public class OpenAiSpeechSynthesisGateway implements SpeechSynthesisGateway {
     AiCredential credential = credentials.resolve(AiProvider.OPENAI);
     byte[] audio;
     try {
-      audio = ProviderKeyErrors.call(AiProvider.OPENAI, credentials, credential,
-          () -> client.post()
-              .uri(PATH)
-              .header("Authorization", "Bearer " + credential.apiKey())
-              .contentType(MediaType.APPLICATION_JSON)
-              .body(Map.of(
-                  "model", model,
-                  "voice", voice,
-                  "input", text,
-                  "instructions", instructionsFor(language),
-                  "response_format", "opus"))
-              .retrieve()
-              .body(byte[].class));
+      audio = client.post()
+          .uri(PATH)
+          .header("Authorization", "Bearer " + credential.apiKey())
+          .contentType(MediaType.APPLICATION_JSON)
+          .body(Map.of(
+              "model", model,
+              "voice", voice,
+              "input", text,
+              "instructions", instructionsFor(language),
+              "response_format", "opus"))
+          .retrieve()
+          .body(byte[].class);
     } catch (RestClientResponseException ex) {
       throw new VoicemailProvisioningException(
           "Speech synthesis failed (HTTP " + ex.getStatusCode().value() + ")", ex);

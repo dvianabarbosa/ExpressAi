@@ -95,16 +95,15 @@ public class AnthropicInstagramCreativeGateway implements InstagramCreativeGatew
     this.credentials = credentials == null ? AiCredentials.platformOnly("") : credentials;
   }
 
-  /** One gated Lab completion on the account's key (or the platform's), metered with who paid. */
+  /** One gated Lab completion on the instance's key, metered. */
   private AnthropicResponse sendAndMeter(Map<String, Object> body) {
     AiCredential credential = credentials.resolve(AiProvider.ANTHROPIC);
-    AnthropicResponse response = ProviderKeyErrors.call(AiProvider.ANTHROPIC, credentials,
-        credential, () -> client.post()
-            .uri(MESSAGES_PATH)
-            .header("x-api-key", credential.apiKey())
-            .body(body)
-            .retrieve()
-            .body(AnthropicResponse.class));
+    AnthropicResponse response = client.post()
+        .uri(MESSAGES_PATH)
+        .header("x-api-key", credential.apiKey())
+        .body(body)
+        .retrieve()
+        .body(AnthropicResponse.class);
     if (response != null) {
       var usage = AnthropicUsage.of(response.usage(), SpendFeature.INSTAGRAM_LAB, model);
       if (usage != null) {

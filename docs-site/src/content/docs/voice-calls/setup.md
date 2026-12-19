@@ -22,7 +22,7 @@ Turn off **Answer calls with the AI assistant** and save. The status shows **Tur
 
 ## Know the limits
 
-Voice calls need a paid plan and your own OpenAI key (add it under **Your AI keys** on the Billing page); the call runs on your key and is billed by OpenAI to your account. Without both, the switch cannot be turned on and says what is missing, and callers hear that you cannot pick up. See [plans and usage](/billing/plans-and-usage/).
+Voice calls need a paid plan, and the instance must have an OpenAI key configured: the call runs on the instance's key and counts against your monthly AI allowance. Without both, the switch cannot be turned on and says what is missing, and callers hear that you cannot pick up. See [plans and usage](/billing/plans-and-usage/).
 
 Calls are inbound only: the assistant does not call customers or prospects. Live transfer to a human is not implemented. Although the panel contains **Transfer to a human**, a mobile number and availability fields, do not rely on them to connect a live call. A human handoff is a request for follow-up, not a telephone transfer.
 

@@ -33,7 +33,7 @@ class PublicUrlConfigTest {
 
     assertThat(env.getProperty("expressai.app.base-url")).isEqualTo("https://bots.example.org");
     assertThat(env.getProperty("expressai.spend.dashboard-url"))
-        .isEqualTo("https://bots.example.org/dashboard/billing#ai-keys");
+        .isEqualTo("https://bots.example.org/dashboard/billing");
   }
 
   @Test
@@ -42,7 +42,7 @@ class PublicUrlConfigTest {
 
     assertThat(env.getProperty("expressai.app.base-url")).isEqualTo("https://legacy.example.org");
     assertThat(env.getProperty("expressai.spend.dashboard-url"))
-        .isEqualTo("https://legacy.example.org/dashboard/billing#ai-keys");
+        .isEqualTo("https://legacy.example.org/dashboard/billing");
   }
 
   @Test
@@ -60,7 +60,7 @@ class PublicUrlConfigTest {
 
     assertThat(env.getProperty("expressai.app.base-url")).isEqualTo("http://localhost:8080");
     assertThat(env.getProperty("expressai.spend.dashboard-url"))
-        .isEqualTo("http://localhost:8080/dashboard/billing#ai-keys");
+        .isEqualTo("http://localhost:8080/dashboard/billing");
     assertThat(env.getProperty("expressai.mail.from")).isEmpty();
     assertThat(env.getProperty("expressai.spend.alerts.to")).isEmpty();
     assertThat(env.getProperty("expressai.admin.emails")).isEmpty();

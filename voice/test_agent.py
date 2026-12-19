@@ -1948,39 +1948,25 @@ def test_the_live_tracer_survives_a_malformed_event(caplog):
     assert any("delegation ? created" in r.message for r in caplog.records)
 
 
-# --- the call's OpenAI models run on the key /session handed back (spec ai-provider-keys) -------
+# --- the call's OpenAI models run on the instance's own key (spec ai-allowance) -----------------
 
 
-def test_realtime_engine_builds_its_model_with_the_given_key(monkeypatch):
+def test_realtime_engine_builds_its_model_on_the_environment_key(monkeypatch):
     monkeypatch.setattr(agent, "VOICE_ENGINE", "realtime")
 
     async def build():
-        return agent._build_session(openai_api_key="sk-owner-key")
-
-    session = asyncio.run(build())
-
-    assert session.llm._opts.api_key == "sk-owner-key"
-
-
-def test_live_engine_builds_its_model_and_tts_with_the_given_key(monkeypatch):
-    monkeypatch.setattr(agent, "VOICE_ENGINE", "live")
-
-    async def build():
-        return agent._build_session(backend_instructions="b", openai_api_key="sk-owner-key")
-
-    session = asyncio.run(build())
-
-    assert session.llm._duplex_model._opts.api_key == "sk-owner-key"
-    assert session.tts._client.api_key == "sk-owner-key"
-
-
-def test_without_a_key_the_models_keep_the_environment_key(monkeypatch):
-    # The backend sends none to an older deployment and to sponsored accounts it has no platform
-    # key for; the plugins then read OPENAI_API_KEY, as before.
-    monkeypatch.setattr(agent, "VOICE_ENGINE", "live")
-
-    async def build():
         return agent._build_session()
+
+    session = asyncio.run(build())
+
+    assert session.llm._opts.api_key == os.environ["OPENAI_API_KEY"]
+
+
+def test_live_engine_builds_its_model_and_tts_on_the_environment_key(monkeypatch):
+    monkeypatch.setattr(agent, "VOICE_ENGINE", "live")
+
+    async def build():
+        return agent._build_session(backend_instructions="b")
 
     session = asyncio.run(build())
 
@@ -1988,20 +1974,19 @@ def test_without_a_key_the_models_keep_the_environment_key(monkeypatch):
     assert session.tts._client.api_key == os.environ["OPENAI_API_KEY"]
 
 
-def test_the_fallback_session_uses_the_given_key_too(monkeypatch):
+def test_the_fallback_session_uses_the_environment_key_too(monkeypatch):
     monkeypatch.setattr(agent, "VOICE_ENGINE", "live")
 
     async def build():
-        return agent._build_fallback_session("sk-owner-key")
+        return agent._build_fallback_session()
 
     session = asyncio.run(build())
 
-    assert session.tts._client.api_key == "sk-owner-key"
+    assert session.tts._client.api_key == os.environ["OPENAI_API_KEY"]
 
 
-def _owner_key_call(monkeypatch, *, fail_the_greeting: bool):
-    """Runs one whole call whose /session handed back an owner key; returns what the models were
-    built with and what was posted back."""
+def _whole_call(monkeypatch, *, fail_the_greeting: bool):
+    """Runs one whole call; returns what the models were built with and what was posted back."""
     FakeAgentSession.reset()
     if fail_the_greeting:
         FakeAgentSession.scripted_failures.append("simulated OpenAI 429")
@@ -2015,7 +2000,6 @@ def _owner_key_call(monkeypatch, *, fail_the_greeting: bool):
         bot_id="bot-1", conversation_id="conv-1", instructions="be nice",
         greeting_instruction="say hi", language="es", on_vacation=False,
         transfer_available=False, reminders_enabled=False, catalog=[],
-        openai_api_key="sk-owner-secret-9876", paid_by="OWNER",
     )
     monkeypatch.setattr(agent, "VOICE_ENGINE", "realtime")
     monkeypatch.setattr(context, "fetch_session", lambda *, called, caller: session_ctx)
@@ -2033,31 +2017,18 @@ def _owner_key_call(monkeypatch, *, fail_the_greeting: bool):
     return built, recorded
 
 
-def test_a_call_runs_its_models_on_the_session_key_and_reports_who_paid(monkeypatch):
-    built, recorded = _owner_key_call(monkeypatch, fail_the_greeting=False)
+def test_a_call_builds_its_models_with_no_explicit_key_and_reports_no_payer(monkeypatch):
+    built, recorded = _whole_call(monkeypatch, fail_the_greeting=False)
 
-    assert [kwargs["api_key"] for kwargs in built] == ["sk-owner-secret-9876"]
-    assert recorded["paid_by"] == "OWNER"
+    assert len(built) == 1
+    assert "api_key" not in built[0]
+    assert "paid_by" not in recorded
 
 
-def test_a_call_that_fails_midway_still_uses_the_key_for_its_fallback_and_reports_the_payer(
-    monkeypatch,
-):
-    built, recorded = _owner_key_call(monkeypatch, fail_the_greeting=True)
+def test_a_call_that_fails_midway_builds_its_fallback_with_no_explicit_key_either(monkeypatch):
+    built, recorded = _whole_call(monkeypatch, fail_the_greeting=True)
 
-    # the call's own model and the fallback session's model, both on the owner's key
-    assert [kwargs["api_key"] for kwargs in built] == ["sk-owner-secret-9876"] * 2
+    # the call's own model and the fallback session's model
+    assert len(built) == 2
+    assert all("api_key" not in kwargs for kwargs in built)
     assert recorded["outcome"] == "FAILED"
-    assert recorded["paid_by"] == "OWNER"
-
-
-@pytest.mark.parametrize("fail_the_greeting", [False, True])
-def test_the_key_never_reaches_the_logs(monkeypatch, caplog, fail_the_greeting):
-    import logging
-
-    caplog.set_level(logging.DEBUG)
-
-    _owner_key_call(monkeypatch, fail_the_greeting=fail_the_greeting)
-
-    assert caplog.records, "the call should have logged something for this check to mean anything"
-    assert "sk-owner-secret-9876" not in caplog.text

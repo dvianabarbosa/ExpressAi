@@ -3,15 +3,11 @@ package com.expressai.application.service;
 import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.GetAccountBillingUseCase;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Spend;
-import com.expressai.application.port.out.AccountAiKeyRepository;
-import com.expressai.application.port.out.AccountAiKeyRepository.KeyInfo;
 import com.expressai.application.port.out.AccountUsageRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.spend.SpendBudget;
 import com.expressai.application.spend.SpendBudgetService;
-import com.expressai.domain.enums.AiKeyStatus;
-import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.Plan;
 import com.expressai.domain.enums.PlanFeature;
 import com.expressai.domain.id.UserId;
@@ -32,7 +28,6 @@ public final class GetAccountBillingService implements GetAccountBillingUseCase 
   private final Clock clock;
   private final ZoneId zone;
   private SpendBudgetService budgets;
-  private AccountAiKeyRepository aiKeys;
 
   public GetAccountBillingService(
       PlanResolver plans,
@@ -53,12 +48,6 @@ public final class GetAccountBillingService implements GetAccountBillingUseCase 
     this.budgets = budgets;
   }
 
-  /** Setter-injected like the budgets; without it the spend block lists no keys. */
-  @Autowired(required = false)
-  public void setAiKeys(AccountAiKeyRepository aiKeys) {
-    this.aiKeys = aiKeys;
-  }
-
   @Override
   public Billing forUser(UserId userId) {
     Plan plan = plans.effectivePlan(userId);
@@ -71,10 +60,6 @@ public final class GetAccountBillingService implements GetAccountBillingUseCase 
         spend(userId), plans.checkoutPlans());
   }
 
-  private static List<AiProvider> providers(List<KeyInfo> keys, AiKeyStatus status) {
-    return keys.stream().filter(k -> k.status() == status).map(KeyInfo::provider).toList();
-  }
-
   /** Null when the spend cap is not wired (hand-built tests) or the ledger read fails: the
    *  billing page must still load. */
   private Spend spend(UserId userId) {
@@ -83,10 +68,8 @@ public final class GetAccountBillingService implements GetAccountBillingUseCase 
     }
     try {
       SpendBudget b = budgets.forUser(userId.value());
-      List<KeyInfo> keys = aiKeys == null ? List.of() : aiKeys.list(userId.value());
       return new Spend(b.spentMicros(), b.capMicros(), b.percentUsed(), b.reached(),
-          b.resetsAt(), b.spentMicros(), providers(keys, AiKeyStatus.ACTIVE),
-          providers(keys, AiKeyStatus.FAILING), b.graceUntil());
+          b.resetsAt(), b.spentMicros());
     } catch (RuntimeException ex) {
       System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
           "[spend-cap] billing spend read failed for " + userId.value() + ": " + ex.getMessage());

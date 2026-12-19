@@ -58,9 +58,8 @@ with empty per-customer parts plus a TEST MODE directive. **Every tool call is s
 generically**, with no per-tool branch, so a tool added later is stubbed by default; never add
 a "real" branch there. 404 for a bot the caller does not own, 400 bad input, 429 +
 `retryAfterSeconds` past 30 messages per bot per 10 min (in-memory `TestChatRateLimiter`,
-single-instance only), 402 `spend_cap_reached` once the platform allowance is used and the
-owner has no working Anthropic key (the panel then links to `/dashboard/billing#ai-keys`; with
-the owner's own key the call is made on it and recorded `OWNER`), 502 `model_unavailable` when the model
+single-instance only), 402 `spend_cap_reached` once the account's monthly allowance is used (the
+panel then links to `/dashboard/billing`), 502 `model_unavailable` when the model
 call fails (logged `[test-chat]` WARN; the panel puts the message back in the input). Opens `SpendAttribution.forBot` and checks
 `canSpend(botId, ANTHROPIC)` itself.
 
@@ -162,32 +161,33 @@ executor task, never around the submit. Voice calls are priced at report time fr
 price row or it records at zero cost with a one-time WARN. Rows with `estimated = true` are a one-off
 backfill for replies sent before metering — shown with "~", never used by alerts.
 
-**Monthly AI spend cap**:
-**Every plan** gets the same $2/month platform allowance (`expressai.spend.monthly-caps-usd`,
-`users.spend_cap_micros` overrides: NULL = plan default, negative = uncapped/sponsored) and it
-counts **platform-paid calls only**: `usage_events.paid_by` and `voice_calls.paid_by`
-say who paid, and only `PLATFORM` rows count toward the cap and the alert emails. The admin
-spend page shows `OWNER` spend apart (`ownerPaid`) and the abuse alerts never see it.
-`SpendBudgetService` is the `SpendGuard` (60 s cache, fails open). **A new paid gateway call
-takes its key from `AiCredentials.resolve`**, which also admits it against the allowance (see
-Owner AI keys below), and a new user-facing entry point should check
-`canSpend(botId, provider)` itself so the user gets a real answer instead of a failure. Customers get one
-`SpendCapNotice` per conversation per month; owners get emails at 80 %/100 % and a dashboard
-banner, both pointing to the AI keys card.
+**Monthly AI spend cap** (spec `openspec/changes/remove-customer-ai-keys`, capability
+`ai-allowance`): every paid call uses the instance's own keys, and each account has a monthly
+allowance **per plan** (FREE/BASIC/PRO/BUSINESS; a plan with no entry uses FREE). The plan is the
+**effective plan** from `PlanResolver`, never `users.plan` (that column is the Instagram Lab tier,
+and Stripe never writes it); the voice plan check uses the same one. Resolution order
+in `SpendBudgetService.capOf`: `users.spend_cap_micros` (NULL = plan default, negative =
+uncapped/sponsored), then the operator's `expressai.spend.monthly-caps-usd` amount for the plan
+(`SPEND_CAP_<PLAN>_USD`), then the hosted default when billing is configured (FREE $2, BASIC $5,
+PRO $15, BUSINESS $40), else **uncapped**: a self-hosted instance without billing never stops an
+assistant. `usage_events.paid_by` and `voice_calls.paid_by` stay for history, but only `PLATFORM`
+rows count toward the cap and the alert emails; the admin spend page keeps an owner-paid column
+only for periods that have such rows. `SpendBudgetService` is the `SpendGuard` (60 s cache, fails
+open). **A new paid gateway call takes its key from `AiCredentials.resolve`** (or
+`resolveContinuing` inside a running turn), never from its own config: it admits the call against
+the allowance and returns the instance key, and a blank key is refused like a used allowance. A new
+user-facing entry point should check `canSpend(botId, provider)` itself so the user gets a real
+answer instead of a failure. Customers get one `SpendCapNotice` per conversation per month;
+owners get emails at 80 %/100 % and a dashboard banner, both linking to `/dashboard/billing`
+("upgrade your plan" when checkout is offered, otherwise "allowance resets on <date>").
 
-**Owner AI keys** (spec `openspec/changes/byok-ai-keys`): owners bring their own
-Anthropic, OpenAI and Gemini keys (`/dashboard/billing#ai-keys`, `AccountAiKeysController`, keys
-encrypted with `SecretCipher`, API and logs show only the last 4). **A new paid gateway call must
-take its key from `AiCredentials`** (`resolve`, or `resolveContinuing` inside a running turn), never
-from its own config: the owner's key wins, the platform key is used only inside the allowance, and
-an `AiCredential` carries `paidBy` so the call is recorded right. **A key the provider refuses
-never falls back to a platform key**: the key goes `FAILING` (fixed reason code, never the
-provider's text), the owner gets one email and a banner, and that provider behaves as if no key
-and no allowance existed (`AiKeyUnavailableException`). Accounts uncapped before this change keep
-platform keys for 30 days (`users.platform_ai_grace_until`, emails at start and 7 days before
-the end). Voice calls need a paid plan plus an OpenAI key (or a sponsored account): `/session`
-returns the owner's `openaiApiKey` and `paidBy`, the agent builds its OpenAI models with it,
-records `paidBy` on `/calls`, and never logs it.
+Customers cannot supply AI keys: migration V2 dropped the old per-account key storage and the
+transition column on `users`, after copying who had keys into
+`ai_key_removal_notices` so the owners are told once (`AiKeyRemovalNoticeService`, sent on the
+`SpendAlertScheduler` tick, never claimed while mail is off). Voice calls need a plan other than
+FREE (or a sponsored account) plus an `OPENAI_API_KEY` on the instance: `/session` carries no
+credential, the agent's OpenAI plugins read the environment key, and every call is recorded
+`PLATFORM`.
 
 ## Template messages & relay-only bots
 
@@ -306,8 +306,7 @@ proven payload (status ENABLED, SDES, PCMA/PCMU, SIP server `expressai.voice.sip
 the LiveKit ingress, call hours ENABLED 0001–2359 in `bot.zone()`). Disabling turns the button
 off: the row goes `DISABLING`, one `calling.status DISABLED` POST, then back to NONE. Re-apply
 never turns on a line the owner has not enabled. Nothing changes per bot on LiveKit. Calls stay
-bounded at `/session` by the plan check, the owner's OpenAI key and, for platform-paid calls, the
-platform allowance.
+bounded at `/session` by the plan check, the instance's OpenAI key and the account's allowance.
 
 Meta `calling.voicemail` is the never-silence safety net of an always-open call button, and
 **enabling voice calls provisions it on that bot's number**. `Bot.configureVoiceCalls`

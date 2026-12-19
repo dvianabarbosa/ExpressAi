@@ -633,46 +633,17 @@ def _session_response(**extra) -> httpx.Response:
     return httpx.Response(status_code=200, request=request, json=body)
 
 
-def test_fetch_session_parses_the_key_and_who_pays_for_the_call():
+def test_fetch_session_ignores_a_key_or_payer_an_older_backend_still_sends():
+    # The backend no longer sends either; one that does must not make the agent use it.
     with patch("context.httpx.get",
                return_value=_session_response(openaiApiKey="sk-owner-123", paidBy="OWNER")):
         session = context.fetch_session(called="34600000091", caller="34600000092")
-    assert session.openai_api_key == "sk-owner-123"
-    assert session.paid_by == "OWNER"
-
-
-def test_fetch_session_defaults_to_no_key_and_the_platform_on_an_older_backend():
-    # An older backend sends neither field: the agent keeps its environment key, and the call is
-    # recorded as platform-paid, which is what it is.
-    with patch("context.httpx.get", return_value=_session_response()):
-        session = context.fetch_session(called="34600000091", caller="34600000092")
-    assert session.openai_api_key is None
-    assert session.paid_by == "PLATFORM"
-
-
-def test_a_blank_key_from_the_backend_means_no_key():
-    with patch("context.httpx.get", return_value=_session_response(openaiApiKey="", paidBy=None)):
-        session = context.fetch_session(called="34600000091", caller="34600000092")
-    assert session.openai_api_key is None
-    assert session.paid_by == "PLATFORM"
-
-
-def test_the_session_never_prints_its_key():
-    # A traceback or a log line that formats the session must not leak the owner's key.
-    with patch("context.httpx.get",
-               return_value=_session_response(openaiApiKey="sk-owner-123", paidBy="OWNER")):
-        session = context.fetch_session(called="34600000091", caller="34600000092")
+    assert not hasattr(session, "openai_api_key")
+    assert not hasattr(session, "paid_by")
     assert "sk-owner-123" not in repr(session)
-    assert "sk-owner-123" not in str(session)
 
 
-def test_record_call_sends_who_paid_for_the_call():
-    with patch("context.httpx.post", return_value=_response(201)) as post:
-        context.record_call(**_record_call_kwargs(), paid_by="OWNER")
-    assert post.call_args.kwargs["json"]["paidBy"] == "OWNER"
-
-
-def test_record_call_sends_no_payer_when_the_call_never_got_a_session():
+def test_record_call_sends_no_payer():
     with patch("context.httpx.post", return_value=_response(201)) as post:
         context.record_call(**_record_call_kwargs())
-    assert post.call_args.kwargs["json"]["paidBy"] is None
+    assert "paidBy" not in post.call_args.kwargs["json"]

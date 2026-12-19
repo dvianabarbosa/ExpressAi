@@ -1,6 +1,5 @@
 package com.expressai.application.port.in;
 
-import com.expressai.domain.enums.PaidBy;
 import java.util.List;
 
 /** Assembles everything a voice agent needs to answer one inbound call as a specific bot: the
@@ -23,10 +22,8 @@ public interface BuildVoiceSessionContextUseCase {
    *  contract with NO tool names and NO ids; the delegated Responses model gets the ids, the
    *  tool rules and the time context. Both are always populated.
    *
-   *  <p>{@code openaiApiKey} is the key the call's OpenAI models run on, and {@code paidBy} whose it
-   *  is: the owner's own key when they have a working one, else the platform's (sponsored accounts
-   *  and accounts in their notice period only). It rides this internal response only and must
-   *  never be logged. {@code openaiApiKey} is null when the backend holds no key to give. */
+   *  <p>No API key rides this response: the voice agent runs its OpenAI models on its own
+   *  environment key (spec ai-allowance). */
   record VoiceSessionContext(
       String botId,
       String conversationId,
@@ -38,25 +35,7 @@ public interface BuildVoiceSessionContextUseCase {
       boolean onVacation,
       boolean transferAvailable,
       boolean remindersEnabled,
-      List<CatalogItem> catalog,
-      String openaiApiKey,
-      PaidBy paidBy) {
-
-    public VoiceSessionContext(String botId, String conversationId, String instructions,
-        String greetingInstruction, String voiceInstructions, String backendInstructions,
-        String language, boolean onVacation, boolean transferAvailable, boolean remindersEnabled,
-        List<CatalogItem> catalog) {
-      this(botId, conversationId, instructions, greetingInstruction, voiceInstructions,
-          backendInstructions, language, onVacation, transferAvailable, remindersEnabled, catalog,
-          null, PaidBy.PLATFORM);
-    }
-
-    @Override
-    public String toString() {
-      return "VoiceSessionContext[botId=" + botId + ", conversationId=" + conversationId
-          + ", paidBy=" + paidBy + "]";
-    }
-  }
+      List<CatalogItem> catalog) {}
 
   /** One catalog product the agent may offer and order by id. The agent refers to it as
    *  {@code sellableId} rather than by a name it heard over the phone — the backend, not a fuzzy

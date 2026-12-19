@@ -79,8 +79,7 @@ public final class RecordVoiceCallService implements RecordVoiceCallUseCase {
         command.durationSeconds(),
         command.transcript(),
         command.summary(),
-        clock.now(),
-        command.paidBy());
+        clock.now());
 
     try {
       voiceCalls.save(call);

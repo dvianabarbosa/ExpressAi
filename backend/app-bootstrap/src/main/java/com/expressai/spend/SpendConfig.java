@@ -2,10 +2,9 @@ package com.expressai.spend;
 
 import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.GetSpendReportUseCase;
-import com.expressai.application.port.out.AccountAiKeyRepository;
+import com.expressai.application.port.out.AiKeyRemovalNotices;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.OwnerSpendNotifier;
-import com.expressai.application.port.out.SecretCipher;
 import com.expressai.application.port.out.SpendAlertNotifier;
 import com.expressai.application.port.out.SpendAlertRepository;
 import com.expressai.application.port.out.SpendBudgetRepository;
@@ -14,9 +13,9 @@ import com.expressai.application.port.out.UsageEventRepository;
 import com.expressai.application.port.out.UsageMeter;
 import com.expressai.application.spend.AiCredentials;
 import com.expressai.application.spend.AiCredentialsService;
+import com.expressai.application.spend.AiKeyRemovalNoticeService;
 import com.expressai.application.spend.MeterUsageService;
 import com.expressai.application.spend.ModelPrice;
-import com.expressai.application.spend.OwnerAiKeys;
 import com.expressai.application.spend.SpendAlertService;
 import com.expressai.application.spend.SpendBudgetService;
 import com.expressai.application.spend.SpendPricing;
@@ -54,40 +53,57 @@ public class SpendConfig {
     return new MeterUsageService(events, pricing, clock, budgets);
   }
 
-  /** The owners' own provider keys, cached for a minute (spec ai-provider-keys, design D2). */
-  @Bean
-  OwnerAiKeys ownerAiKeys(AccountAiKeyRepository repository, SecretCipher cipher, Clock clock) {
-    return new OwnerAiKeys(repository, cipher, clock);
-  }
-
   /** Also the {@link com.expressai.application.spend.SpendGuard} every capped entry point and
-   *  gateway asks (spec 2026-10-06-spend-cap). */
+   *  gateway asks (specs 2026-10-06-spend-cap and ai-allowance). A blank plan setting means the
+   *  operator set nothing: the service then applies the hosted default when billing is
+   *  configured, and no allowance otherwise. */
   @Bean
   SpendBudgetService spendBudgets(SpendBudgetRepository repository, SpendAlertRepository alerts,
-      OwnerSpendNotifier notifier, Clock clock, SpendProperties props, OwnerAiKeys ownerKeys,
+      OwnerSpendNotifier notifier, Clock clock, SpendProperties props,
       PlanResolver planResolver) {
     Map<String, Long> caps = new LinkedHashMap<>();
-    props.getMonthlyCapsUsd().forEach((plan, usd) ->
-        caps.put(plan.toUpperCase(Locale.ROOT), Math.round(usd * 1_000_000)));
+    props.getMonthlyCapsUsd().forEach((plan, usd) -> {
+      if (usd != null && !usd.isBlank()) {
+        caps.put(plan.toUpperCase(Locale.ROOT), Math.round(parseUsd(plan, usd) * 1_000_000));
+      }
+    });
     SpendBudgetService service = new SpendBudgetService(repository, alerts, notifier, clock,
-        ZoneId.of(props.getZone()), caps, ownerKeys, props.getVoiceUsdPerMinute(),
-        props.getDashboardUrl());
+        ZoneId.of(props.getZone()), caps, planResolver.billingConfigured(),
+        props.getVoiceUsdPerMinute(), props.getDashboardUrl());
     service.setPlanResolver(planResolver);
+    log.info("[spend] {}", service.describeAllowances());
     return service;
   }
 
-  /** Which key each paid gateway call uses: the owner's when they have one, else the platform's
-   *  below. Every paid gateway takes its key from here. */
+  private static double parseUsd(String plan, String usd) {
+    try {
+      return Double.parseDouble(usd.trim());
+    } catch (NumberFormatException ex) {
+      throw new IllegalStateException("SPEND_CAP_" + plan.toUpperCase(Locale.ROOT)
+          + "_USD must be a number of US dollars, or blank; got " + usd, ex);
+    }
+  }
+
+  /** The key every paid gateway call uses: the instance's own, once the account's allowance
+   *  admits the call. Every paid gateway takes its key from here. */
   @Bean
-  AiCredentials aiCredentials(OwnerAiKeys ownerKeys, SpendBudgetService budgets,
+  AiCredentials aiCredentials(SpendBudgetService budgets,
       @Value("${expressai.ai.anthropic.api-key:}") String anthropicKey,
       @Value("${expressai.ai.openai.api-key:}") String openAiKey,
       @Value("${expressai.instagram-lab.gemini-api-key:}") String geminiKey) {
-    return new AiCredentialsService(ownerKeys, budgets, provider -> switch (provider) {
+    return new AiCredentialsService(budgets, provider -> switch (provider) {
       case ANTHROPIC -> anthropicKey;
       case OPENAI -> openAiKey;
       case GEMINI -> geminiKey;
     });
+  }
+
+  /** One "your AI key was deleted, revoke it" email per owner who had one (spec
+   *  credential-storage). Needs platform mail: without {@code MAIL_FROM} the rows wait. */
+  @Bean
+  AiKeyRemovalNoticeService aiKeyRemovalNotices(AiKeyRemovalNotices notices,
+      OwnerSpendNotifier notifier, Clock clock, @Value("${expressai.mail.from:}") String mailFrom) {
+    return new AiKeyRemovalNoticeService(notices, notifier, clock, !mailFrom.isBlank());
   }
 
   @Bean

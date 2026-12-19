@@ -68,9 +68,8 @@ public class AnthropicReaderGateway implements ReaderAiGateway {
     body.put("messages", List.of(Map.of("role", "user",
         "content", "Question: " + question + "\n\n" + material)));
     AiCredential credential = credentials.resolve(AiProvider.ANTHROPIC);
-    Response response = ProviderKeyErrors.call(AiProvider.ANTHROPIC, credentials, credential,
-        () -> client.post().uri("/v1/messages").header("x-api-key", credential.apiKey())
-            .body(body).retrieve().body(Response.class));
+    Response response = client.post().uri("/v1/messages").header("x-api-key", credential.apiKey())
+        .body(body).retrieve().body(Response.class);
     if (response == null || response.content() == null) {
       return "";
     }

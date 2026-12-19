@@ -1172,9 +1172,8 @@ public final class IngestIncomingWhatsappMessageService
     try {
       initial = ai.processMessage(request);
     } catch (AiSpendRefusedException ex) {
-      // The allowance ran out between the check above and the call, or the owner's own key was
-      // just refused by its provider (and is now marked failing): same notice as the up-front
-      // check, never a platform key (spec ai-provider-keys).
+      // The allowance ran out between the check above and the call: same notice as the up-front
+      // check (spec ai-allowance).
       return answerSpendCapped(bot, conversation, consumedThrough);
     }
     String reply = initial.reply();
@@ -1459,7 +1458,7 @@ public final class IngestIncomingWhatsappMessageService
       String transcribed = transcription.transcribe(media.base64(), mimetype);
       return transcribed == null ? "" : transcribed;
     } catch (AiSpendRefusedException ex) {
-      // OpenAI is refused for this account (spec ai-provider-keys). With Anthropic still
+      // OpenAI is refused for this account (spec ai-allowance). With Anthropic still
       // allowed, only the voice note fails: null asks the customer to type it. With Anthropic
       // refused too, the placeholder rides to the AI turn, which answers with the cap notice
       // instead (spec 2026-10-06 §4).

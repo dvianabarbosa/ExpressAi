@@ -2,9 +2,9 @@ package com.expressai.application.spend;
 
 import com.expressai.domain.enums.AiProvider;
 
-/** A paid call was refused because the bot's account has spent its monthly platform AI allowance
- *  and has no working own key for the provider (spec 2026-10-06-spend-cap §3, ai-provider-keys).
- *  Thrown by a gateway BEFORE the provider is called, so nothing was billed. */
+/** A paid call was refused because the bot's account has spent its monthly AI allowance, or the
+ *  instance has no key for the provider (spec 2026-10-06-spend-cap §3, ai-allowance). Thrown by a
+ *  gateway BEFORE the provider is called, so nothing was billed. */
 public class SpendCapReachedException extends AiSpendRefusedException {
 
   private final AiProvider provider;

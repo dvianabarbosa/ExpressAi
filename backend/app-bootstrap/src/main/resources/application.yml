@@ -239,17 +239,18 @@ expressai:
       whisper-1: { unit-usd: 0.0001 }
       gpt-4o-mini-tts: { unit-usd: 0.00025 }
       jev-latest: { unit-usd: 0 }
-    # Monthly platform AI allowance per users.plan (specs 2026-10-06-spend-cap and ai-provider-keys).
-    # The same on every plan: subscriptions pay for the hosted service, not AI. Over it, every paid
-    # AI call on PLATFORM keys for that account is refused until the 1st; calls on the owner's own
-    # keys never count. users.spend_cap_micros overrides per account (negative = uncapped, the
-    # sponsor override). A plan not listed uses the FREE value, never "uncapped".
+    # Monthly AI allowance per users.plan (specs 2026-10-06-spend-cap and ai-allowance). Blank =
+    # not set by the operator: with billing configured the built-in hosted amount for the plan
+    # applies (FREE $2, BASIC $5, PRO $15, BUSINESS $40); without billing the plan is uncapped.
+    # Over it, every paid AI call for that account is refused until the 1st.
+    # users.spend_cap_micros overrides per account (negative = uncapped, the sponsor override).
+    # A plan with no setting and no built-in amount uses the FREE value, never "uncapped".
     monthly-caps-usd:
-      FREE: ${SPEND_CAP_FREE_USD:2}
-      BASIC: ${SPEND_CAP_FREE_USD:2}
-      PRO: ${SPEND_CAP_FREE_USD:2}
-      BUSINESS: ${SPEND_CAP_FREE_USD:2}
-    dashboard-url: ${SPEND_DASHBOARD_URL:${expressai.app.base-url}/dashboard/billing#ai-keys}
+      FREE: ${SPEND_CAP_FREE_USD:}
+      BASIC: ${SPEND_CAP_BASIC_USD:}
+      PRO: ${SPEND_CAP_PRO_USD:}
+      BUSINESS: ${SPEND_CAP_BUSINESS_USD:}
+    dashboard-url: ${SPEND_DASHBOARD_URL:${expressai.app.base-url}/dashboard/billing}
     alerts:
       enabled: ${SPEND_ALERTS_ENABLED:true}
       # Operator address for threshold alerts and the daily digest. Unset: neither is emailed.

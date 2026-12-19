@@ -127,7 +127,7 @@ class RecordVoiceCallServiceTest {
   }
 
   @Test
-  void a_call_is_recorded_as_paid_by_whoever_the_session_said_and_the_platform_when_it_said_nothing() {
+  void every_call_is_recorded_as_paid_by_the_platform_whatever_the_agent_sends() {
     stubHappyPathCollaborators();
     when(conversations.findById(ConversationId.of("conv-1")))
         .thenReturn(Optional.of(existingConversation()));
@@ -142,7 +142,7 @@ class RecordVoiceCallServiceTest {
     ArgumentCaptor<VoiceCall> callCaptor = ArgumentCaptor.forClass(VoiceCall.class);
     verify(voiceCalls, times(2)).save(callCaptor.capture());
     assertThat(callCaptor.getAllValues().get(0).paidBy())
-        .isEqualTo(com.expressai.domain.enums.PaidBy.OWNER);
+        .isEqualTo(com.expressai.domain.enums.PaidBy.PLATFORM);
     assertThat(callCaptor.getAllValues().get(1).paidBy())
         .isEqualTo(com.expressai.domain.enums.PaidBy.PLATFORM);
   }

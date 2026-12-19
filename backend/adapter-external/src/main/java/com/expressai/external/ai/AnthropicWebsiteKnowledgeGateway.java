@@ -113,9 +113,9 @@ public class AnthropicWebsiteKnowledgeGateway implements WebsiteKnowledgeGateway
     }
     AiCredential credential = credentials.resolve(AiProvider.ANTHROPIC);
     try {
-      Response response = ProviderKeyErrors.call(AiProvider.ANTHROPIC, credentials, credential,
-          () -> client.post().uri(MESSAGES_PATH).header("x-api-key", credential.apiKey())
-              .body(body).retrieve().body(Response.class));
+      Response response = client.post().uri(MESSAGES_PATH)
+          .header("x-api-key", credential.apiKey())
+          .body(body).retrieve().body(Response.class);
       if (response == null) {
         throw new WebsiteKnowledgeException("empty answer from the provider");
       }

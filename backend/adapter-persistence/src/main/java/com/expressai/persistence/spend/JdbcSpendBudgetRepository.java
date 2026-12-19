@@ -11,14 +11,14 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Month-to-date spend per account for the platform allowance: measured ledger rows paid by the
- *  platform (never the V117 estimates, never calls made with the owner's own key) and raw voice
+/** Month-to-date spend per account for the monthly AI allowance: measured ledger rows paid by the
+ *  platform (never the V117 estimates, never calls recorded as paid by the owner) and raw voice
  *  seconds of calls the platform paid for, one correlated sum each. */
 @Repository
 public class JdbcSpendBudgetRepository implements SpendBudgetRepository {
 
   private static final String SELECT = """
-      SELECT u.id, u.email, u.plan, u.spend_cap_micros, u.platform_ai_grace_until,
+      SELECT u.id, u.email, u.plan, u.spend_cap_micros,
              (SELECT b.language FROM bots b WHERE b.user_id = u.id
                ORDER BY b.created_at LIMIT 1) AS language,
              (SELECT COALESCE(SUM(e.cost_micros), 0) FROM usage_events e
@@ -64,9 +64,8 @@ public class JdbcSpendBudgetRepository implements SpendBudgetRepository {
   private static AccountMonth map(ResultSet rs, int row) throws SQLException {
     long cap = rs.getLong("spend_cap_micros");
     Long capOverride = rs.wasNull() ? null : cap;
-    Timestamp grace = rs.getTimestamp("platform_ai_grace_until");
     return new AccountMonth(rs.getString("id"), rs.getString("email"), rs.getString("plan"),
         capOverride, rs.getString("language"), rs.getLong("metered"),
-        rs.getLong("voice_seconds"), grace == null ? null : grace.toInstant());
+        rs.getLong("voice_seconds"));
   }
 }

@@ -93,8 +93,8 @@ public final class VoiceCall {
         endedAt, durationSeconds, transcript, summary, now, PaidBy.PLATFORM);
   }
 
-  /** As above, with who paid for the call's OpenAI models: the owner when the call ran on their
-   *  own key, the platform otherwise (spec ai-provider-keys). A null defaults to the platform. */
+  /** As above, with who paid for the call's OpenAI models: always the platform now; older rows
+   *  may say the owner. A null defaults to the platform. */
   public static VoiceCall record(
       VoiceCallId id,
       BotId botId,

@@ -152,8 +152,10 @@ documentation for them.
 ## 5. Turn it on for a bot
 
 Every bot can use the feature; nothing answers a call until the owner turns it on. As the owner,
-open **Settings → Automations → Voice calls** for the bot and enable it. The monthly spend cap
-(`SPEND_CAP_FREE_USD`, and the owner's own AI keys) still applies.
+open **Settings → Automations → Voice calls** for the bot and enable it. Calls need a plan other than
+FREE (or a sponsored account) and an `OPENAI_API_KEY` on the instance: every call runs on your key,
+never on one the owner supplies. The account's monthly AI allowance (`SPEND_CAP_<PLAN>_USD`) still
+applies, and once it is used the agent answers with its fallback line.
 
 ### Voicemail
 

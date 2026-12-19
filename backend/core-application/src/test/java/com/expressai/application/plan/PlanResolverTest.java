@@ -152,6 +152,15 @@ class PlanResolverTest {
           .hasMessageContaining("PRO")
           .hasMessageContaining("BUSINESS");
     }
+
+    @Test
+    void reportsBillingConfiguredOnlyWhenTheStripeKeyIsSet() {
+      assertThat(new PlanResolver(subscriptions, "", "", "", "").billingConfigured()).isFalse();
+      assertThat(new PlanResolver(subscriptions, null, null, null, null).billingConfigured())
+          .isFalse();
+      assertThat(new PlanResolver(subscriptions, "", "sk_test_123", "price_basic", "price_pro")
+          .billingConfigured()).isTrue();
+    }
   }
 
   @Nested

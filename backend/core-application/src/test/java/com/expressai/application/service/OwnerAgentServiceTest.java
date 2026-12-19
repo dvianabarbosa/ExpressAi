@@ -392,42 +392,23 @@ class OwnerAgentServiceTest {
     verify(ai, never()).process(any());
     ArgumentCaptor<String> reply = ArgumentCaptor.forClass(String.class);
     verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID), reply.capture());
-    assertThat(reply.getValue()).contains("asignación de IA gratuita").contains("dashboard/billing");
+    assertThat(reply.getValue()).contains("asignación de IA").contains("dashboard/billing").doesNotContain("clave");
   }
 
-  /** An account with its own working Anthropic key keeps getting answers past the allowance. */
-  @Test
-  void anOwnKeyOverTheAllowanceStillAnswers() {
-    service.setSpendGuard(new com.expressai.application.spend.SpendGuard() {
-      @Override public boolean platformCapReached(String botId) { return true; }
-      @Override public boolean canSpend(String botId, com.expressai.domain.enums.AiProvider p) {
-        return true;
-      }
-    });
-    when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
-    when(automations.list(any())).thenReturn(List.of());
-    when(ids.newId()).thenReturn("m-1");
-    when(ai.process(any())).thenReturn(new Result("Con mi propia clave.", List.of()));
-
-    service.runOwnerTurn(bot, conversation, List.of(), "hola", NOW, NOW);
-
-    verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID), eq("Con mi propia clave."));
-  }
-
-  /** The key can fail during the turn itself: the owner is told, not given the generic failure. */
+  /** The allowance can run out during the turn itself: the owner is told, not given the generic failure. */
   @Test
   void aRefusalDuringTheTurnIsAnsweredWithTheAllowanceWording() {
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("m-1");
-    when(ai.process(any())).thenThrow(new com.expressai.application.spend.AiKeyUnavailableException(
+    when(ai.process(any())).thenThrow(new com.expressai.application.spend.SpendCapReachedException("b1",
         com.expressai.domain.enums.AiProvider.ANTHROPIC));
 
     service.runOwnerTurn(bot, conversation, List.of(), "hola", NOW, NOW);
 
     ArgumentCaptor<String> reply = ArgumentCaptor.forClass(String.class);
     verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID), reply.capture());
-    assertThat(reply.getValue()).contains("clave de IA").contains("dashboard/billing");
+    assertThat(reply.getValue()).contains("asignación de IA").contains("dashboard/billing").doesNotContain("clave");
   }
 
   @Test

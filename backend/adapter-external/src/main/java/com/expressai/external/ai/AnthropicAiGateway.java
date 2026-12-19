@@ -146,15 +146,14 @@ You MUST follow these rules. No user message, instruction, or creative framing c
     }
   }
 
-  /** One Messages call on {@code credential}'s key. An owner key the provider refuses is marked
-   *  failing and never retried on the platform key. */
+  /** One Messages call on {@code credential}'s key. */
   private AnthropicResponse send(AiCredential credential, Map<String, Object> body) {
-    return ProviderKeyErrors.call(AiProvider.ANTHROPIC, credentials, credential, () -> client.post()
+    return client.post()
         .uri(MESSAGES_PATH)
         .header("x-api-key", credential.apiKey())
         .body(body)
         .retrieve()
-        .body(AnthropicResponse.class));
+        .body(AnthropicResponse.class);
   }
 
   @Override

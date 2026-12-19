@@ -1,6 +1,5 @@
 package com.expressai.application.port.in;
 
-import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.PlanFeature;
 import com.expressai.domain.id.UserId;
 import java.time.Instant;
@@ -37,21 +36,16 @@ public interface GetAccountBillingUseCase {
     }
   }
 
-  /** This month's AI spend against the account's cap (specs spend-cap and ai-provider-keys),
-   *  micro-USD. {@code platformSpentMicros} is what the platform paid; {@code spentMicros} is the
-   *  same number, kept as an alias for one release. {@code capMicros} is null for an uncapped
-   *  account; {@code resetsAt} is when the month rolls over and a reached cap lifts.
-   *  {@code ownKeys} are the providers with a working key of the owner's, {@code failingKeys}
-   *  those whose key the provider refused. {@code graceUntil} is the end of the notice period of
-   *  an account that was uncapped before own keys, or null. */
+  /** This month's AI spend against the account's monthly allowance (spec ai-allowance),
+   *  micro-USD. {@code platformSpentMicros} is what the instance's keys spent; {@code spentMicros}
+   *  is the same number, kept as an alias for one release. {@code capMicros} is null for an
+   *  uncapped account; {@code resetsAt} is when the month rolls over and a reached cap lifts. */
   record Spend(long spentMicros, Long capMicros, int percentUsed, boolean reached,
-      Instant resetsAt, long platformSpentMicros, List<AiProvider> ownKeys,
-      List<AiProvider> failingKeys, Instant graceUntil) {
+      Instant resetsAt, long platformSpentMicros) {
 
     public Spend(long spentMicros, Long capMicros, int percentUsed, boolean reached,
         Instant resetsAt) {
-      this(spentMicros, capMicros, percentUsed, reached, resetsAt, spentMicros, List.of(),
-          List.of(), null);
+      this(spentMicros, capMicros, percentUsed, reached, resetsAt, spentMicros);
     }
   }
 }

@@ -22,29 +22,15 @@ Não há plano gratuito. Uma conta nova fica em um nível gratuito destinado a c
 
 Os preços não incluem IVA. O checkout do Stripe mostra o valor final e os termos antes do pagamento.
 
-## Orçamento de IA e suas chaves de IA
+## Orçamento de IA
 
-Todos os planos, gratuitos ou pagos, incluem um orçamento de IA de **USD 2** por mês. Ele cobre o trabalho de IA que o ExpressAi paga: respostas aos clientes em todos os canais, transcrição de notas de voz, o owner assistant e suas tarefas em segundo plano, geração no Instagram Lab, atualizações de conhecimento do site e o chat de teste. A barra **AI budget this month** na página do Billing mostra o quanto já foi usado. O trabalho feito com suas próprias chaves de IA, descritas abaixo, não conta.
+Cada conta tem um orçamento de IA por mês, definido pelo seu plano. Ele cobre o trabalho de IA que o ExpressAi paga: respostas aos clientes em todos os canais, transcrição de notas de voz, chamadas de voz, o owner assistant e suas tarefas em segundo plano, geração no Instagram Lab, atualizações de conhecimento do site e o chat de teste. No serviço hospedado do ExpressAi o padrão é **USD 2** no nível gratuito, **USD 5** no Basic, **USD 15** no Pro e **USD 40** no Business; quem opera a sua instância pode definir outros valores, e uma instância sem cobrança pode não ter limite algum. A barra **AI budget this month** na página do Billing mostra o quanto já foi usado e não aparece quando a sua conta não tem limite.
 
 - Em 80%, um aviso aparece no topo do dashboard e você recebe um e-mail.
-- Em 100%, você recebe um segundo e-mail e a IA é pausada até o dia 1º do mês seguinte (horário de Madri), a menos que você tenha adicionado sua própria chave da Anthropic. Cada cliente que escrever enquanto estiver pausada recebe uma mensagem curta, uma vez por conversa por mês, e depois não há mais respostas automáticas. Essa mensagem é visível na conversa e nunca menciona dinheiro nem chaves.
-- Enquanto pausada, você ainda pode responder aos clientes manualmente pelo dashboard. Comandos, catálogo, checkout e códigos de indicação continuam funcionando porque não usam IA. O owner assistant e o chat de teste respondem que o orçamento foi usado e indicam as chaves de IA, e o Instagram Lab recusa novas gerações com IA.
+- Em 100%, você recebe um segundo e-mail e a IA é pausada até o dia 1º do mês seguinte (horário de Madri), ou até você migrar para um plano com orçamento maior. Cada cliente que escrever enquanto estiver pausada recebe uma mensagem curta, uma vez por conversa por mês, e depois não há mais respostas automáticas. Essa mensagem é visível na conversa e nunca menciona dinheiro.
+- Enquanto pausada, você ainda pode responder aos clientes manualmente pelo dashboard. Comandos, catálogo, checkout e códigos de indicação continuam funcionando porque não usam IA. O owner assistant e o chat de teste respondem que o orçamento foi usado e indicam a página do Billing, e o Instagram Lab recusa novas gerações com IA.
 
-### Suas chaves de IA
-
-**Your AI keys**, na página do Billing, permite adicionar uma chave de cada provedor. Ao adicionar uma, o trabalho desse provedor passa a usar a sua chave e é cobrado pelo provedor na sua própria conta, sem contar no orçamento.
-
-| Chave | O que libera |
-| --- | --- |
-| Anthropic | Respostas de IA aos clientes, o owner assistant, o chat de teste, o texto do Instagram Lab e o conhecimento do site, depois que o orçamento gratuito se esgota |
-| OpenAI | Notas de voz e chamadas de voz. As chamadas de voz exigem um plano pago e a sua própria chave da OpenAI |
-| Gemini | Designs de imagem com IA no Instagram Lab. Os designs de template continuam funcionando sem ela |
-
-O ExpressAi testa a chave com o provedor antes de salvá-la. Ela é armazenada criptografada e só os últimos quatro caracteres são exibidos. Use **Replace key** para trocá-la e **Remove** para excluí-la.
-
-Se mais tarde o provedor recusar sua chave (revogada, digitada errado ou sem crédito), o ExpressAi nunca usa a própria chave no lugar. A chave aparece como **Not working**, você recebe um e-mail e um aviso no dashboard, e os recursos desse provedor ficam pausados até você substituir a chave.
-
-As contas que já não tinham limite de IA antes de existirem chaves próprias o mantêm por 30 dias. O dashboard mostra a data a partir da qual sua própria chave da Anthropic é necessária, e você recebe um e-mail no início e outro uma semana antes do fim.
+Você não pode adicionar chaves de IA próprias: todas as chamadas de IA usam as chaves da instância e contam no orçamento. As chamadas de voz exigem um plano pago.
 
 ## Upgrade
 

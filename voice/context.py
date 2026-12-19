@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import httpx
@@ -120,12 +120,6 @@ class VoiceSession:
     # prompt (agent.py), so they default rather than fail /session.
     voice_instructions: str = ""
     backend_instructions: str = ""
-    # Whose OpenAI key the call runs on (spec ai-provider-keys): ``openai_api_key`` is the key to
-    # build every OpenAI model with — the owner's own when ``paid_by`` is ``OWNER`` — and None on a
-    # backend that has none to give (the agent then keeps its environment key). A credential, so
-    # ``repr=False``: no log line or traceback that prints the session may carry it.
-    openai_api_key: str | None = field(default=None, repr=False)
-    paid_by: str = "PLATFORM"
 
 
 def _backend_url() -> str:
@@ -185,8 +179,6 @@ def fetch_session(*, called: str, caller: str, timeout: float = _DEFAULT_TIMEOUT
             catalog=body.get("catalog", []),
             voice_instructions=body.get("voiceInstructions") or "",
             backend_instructions=body.get("backendInstructions") or "",
-            openai_api_key=body.get("openaiApiKey") or None,
-            paid_by=body.get("paidBy") or "PLATFORM",
         )
     except KeyError as exc:
         raise BackendError(f"GET /session returned an unexpected shape: missing {exc}") from exc
@@ -205,7 +197,6 @@ def record_call(
     conversation_id: str | None = None,
     called: str | None = None,
     caller: str | None = None,
-    paid_by: str | None = None,
     timeout: float = _DEFAULT_TIMEOUT_SECONDS,
     max_attempts: int = _RECORD_CALL_MAX_ATTEMPTS,
     backoff_seconds: tuple[float, ...] = _RECORD_CALL_BACKOFF_SECONDS,
@@ -247,9 +238,6 @@ def record_call(
         "durationSeconds": duration_seconds,
         "transcript": transcript,
         "summary": summary,
-        # Whose OpenAI key the call ran on, as /session reported it — so the backend books the
-        # call's minutes to the owner or to the platform allowance.
-        "paidBy": paid_by,
     }
 
     last_error: BackendError | None = None

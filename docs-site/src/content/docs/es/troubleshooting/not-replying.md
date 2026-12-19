@@ -15,7 +15,7 @@ Envía un mensaje de texto corto desde una cuenta de cliente independiente y com
 | Contacto silenciado | Revisa **Configuración**, **General**, **Contactos**. Quita el silencio de forma intencionada, o usa **Unmute and resume** en la conversación. Resume-all omite los contactos silenciados. |
 | Modo de respuesta | Si está seleccionado **Whitelist**, añade el número de prueba con su código de país o elige el modo de respuesta más amplio adecuado. |
 | Límite diario o mensual | Comprueba el límite diario del bot y el uso de **Billing** de la cuenta. Son contadores independientes. |
-| Presupuesto de IA agotado, o tu clave de IA ha dejado de funcionar | Un aviso en el panel y la barra **AI budget this month** en **Billing** lo muestran. Cada cliente recibe un aviso breve y, después, silencio hasta el día 1. Responde manualmente o añade o sustituye tu clave de Anthropic en **Your AI keys**; consulta [Presupuesto de IA](/es/billing/plans-and-usage/). |
+| Presupuesto de IA agotado | Un aviso en el panel y la barra **AI budget this month** en **Billing** lo muestran. Cada cliente recibe un aviso breve y, después, silencio hasta el día 1. Responde manualmente o pasa a un plan con un presupuesto mayor; consulta [Presupuesto de IA](/es/billing/plans-and-usage/). |
 | Vacaciones u horario de atención | Verifica fechas, horas y zona horaria. Un cierre cambia lo que el asistente puede ofrecer y puede bloquear los pedidos; no siempre se trata de un fallo silencioso. |
 | Número del propietario vinculado | Este número llega al asistente del propietario, no al flujo del cliente. Prueba desde otra cuenta. |
 

@@ -295,13 +295,12 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
     body.putAll(inferenceConfig());
 
     AiCredential credential = credentials.resolve(AiProvider.ANTHROPIC);
-    AdminResponse response = ProviderKeyErrors.call(AiProvider.ANTHROPIC, credentials, credential,
-        () -> client.post()
-            .uri(MESSAGES_PATH)
-            .header("x-api-key", credential.apiKey())
-            .body(body)
-            .retrieve()
-            .body(AdminResponse.class));
+    AdminResponse response = client.post()
+        .uri(MESSAGES_PATH)
+        .header("x-api-key", credential.apiKey())
+        .body(body)
+        .retrieve()
+        .body(AdminResponse.class);
     if (response != null) {
       var usage = AnthropicUsage.of(response.usage(),
           switch (request.mode()) {

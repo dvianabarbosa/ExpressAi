@@ -47,7 +47,7 @@ else's account.
 | WhatsApp | `WABA_ACCESS_TOKEN`, `WABA_APP_SECRET`, `WABA_VERIFY_TOKEN`, `META_APP_ID` (and `META_ES_CONFIG_ID` for the Connect button) |
 | Instagram | `IG_APP_ID`, `IG_APP_SECRET`, `IG_REDIRECT_URI`. `INSTAGRAM_ENABLED=false` turns the channel off |
 | Instagram Lab (AI posts) | `INSTAGRAM_LAB_ENABLED=true`, the render secret, `ANTHROPIC_API_KEY` for the copy, `GEMINI_API_KEY` for images, and a build with `WITH_CHROMIUM=1` |
-| AI replies | `ANTHROPIC_API_KEY` (or an owner's own key, saved in the dashboard). `OPENAI_API_KEY` for audio transcription and the voicemail announcement |
+| AI replies | `ANTHROPIC_API_KEY`. `OPENAI_API_KEY` for audio transcription, the voicemail announcement and voice calls. Owners cannot add keys of their own: every AI call uses yours |
 | Catalog images and files | all four of `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `S3_BUCKET_NAME` |
 | Knowledge documents and the inbound photo archive | `DOCUMENTS_S3_BUCKET` plus credentials and region (they default to the catalog ones). **Always set your own bucket**: the built-in default names a bucket that belongs to the original operator |
 | Google Calendar and Gmail for owners | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in **both** `web.env` and `backend.env` (the same client as sign-in) |
@@ -77,8 +77,13 @@ jurisdiction and your own data handling. Meta, Google and Stripe each ask for th
 
 ## Spend and allowance
 
-`SPEND_CAP_FREE_USD` is the monthly allowance of platform AI spend per account; owners who add
-their own provider key are not capped. `SPEND_ALERT_DAILY_USD` and `SPEND_ALERT_MONTHLY_USD` are
+Every account has a monthly allowance of AI spend, in USD, set per plan:
+`SPEND_CAP_FREE_USD`, `SPEND_CAP_BASIC_USD`, `SPEND_CAP_PRO_USD` and `SPEND_CAP_BUSINESS_USD`. An
+amount you set is used as it is, `0` meaning no AI for that plan. A plan you leave empty gets the
+hosted default when `BILLING_STRIPE_API_KEY` is configured ($2 FREE, $5 BASIC, $15 PRO, $40
+BUSINESS), and no cap at all when billing is off, so a self-hosted instance without billing never
+stops an owner's assistant. An account with no plan uses the FREE amount. The backend logs the
+allowance of each plan once at startup. `SPEND_ALERT_DAILY_USD` and `SPEND_ALERT_MONTHLY_USD` are
 the thresholds that email `SPEND_ALERTS_TO`. The prices behind the estimates (`SPEND_WEB_SEARCH_USD`,
 `SPEND_VOICE_USD_PER_MINUTE`) are rough defaults: measure your own provider costs and set them.
 

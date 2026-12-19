@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/language-context";
+import { useInstanceFeatures } from "@/lib/instance-features";
 import { translations } from "@/lib/translations";
 import type { PetLook } from "@/lib/assistant-pets";
 import BotAvatar from "@/components/BotAvatar";
@@ -55,7 +56,10 @@ export default function TestChatPanel({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [needsKey, setNeedsKey] = useState(false);
+  const [capReached, setCapReached] = useState(false);
+  // Disabled only on an explicit false: while the features load, or if they cannot be read, the
+  // chat stays usable and the backend answers for itself.
+  const aiOff = useInstanceFeatures()?.platformAi?.anthropic === false;
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -88,7 +92,7 @@ export default function TestChatPanel({
     setTurns((prev) => [...prev, { role: "customer", text: message }]);
     setDraft("");
     setError(null);
-    setNeedsKey(false);
+    setCapReached(false);
     setSending(true);
     try {
       const res = await fetch(`/api/bots/${botId}/test-chat`, {
@@ -106,7 +110,7 @@ export default function TestChatPanel({
           setError(t.testChatRateLimited.replace("{seconds}", String(seconds)));
         } else if (res.status === 402) {
           setError(t.testChatCapReached);
-          setNeedsKey(true);
+          setCapReached(true);
         } else {
           setError(t.testChatError);
         }
@@ -133,7 +137,7 @@ export default function TestChatPanel({
   function clear() {
     setTurns([]);
     setError(null);
-    setNeedsKey(false);
+    setCapReached(false);
     inputRef.current?.focus();
   }
 
@@ -207,17 +211,27 @@ export default function TestChatPanel({
       {error && (
         <p role="alert" className="mx-4 mb-2 text-sm text-red-600 dark:text-red-400 sm:mx-6">
           {error}
-          {needsKey && (
+          {capReached && (
             <>
               {" "}
               <Link
-                href="/dashboard/billing#ai-keys"
+                href="/dashboard/billing"
                 className="inline-flex min-h-[44px] items-center font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]"
               >
-                {t.testChatAddKey}
+                {t.testChatSeePlan}
               </Link>
             </>
           )}
+        </p>
+      )}
+
+      {aiOff && (
+        <p
+          id="test-chat-ai-off"
+          role="status"
+          className="mx-4 mb-2 text-sm text-amber-800 dark:text-amber-200 sm:mx-6"
+        >
+          {t.featureOffAi}
         </p>
       )}
 
@@ -230,6 +244,8 @@ export default function TestChatPanel({
           ref={inputRef}
           rows={1}
           maxLength={MAX_CHARS}
+          disabled={aiOff}
+          aria-describedby={aiOff ? "test-chat-ai-off" : undefined}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -243,7 +259,7 @@ export default function TestChatPanel({
         />
         <button
           type="submit"
-          disabled={sending || !draft.trim()}
+          disabled={sending || aiOff || !draft.trim()}
           className="h-11 shrink-0 rounded-lg bg-[#25D366] px-4 text-sm font-semibold text-[#052e16] hover:bg-[#1ebe5d] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:opacity-50"
         >
           {t.testChatSend}

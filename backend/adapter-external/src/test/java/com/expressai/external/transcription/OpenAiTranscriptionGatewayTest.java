@@ -10,10 +10,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.expressai.application.port.out.TranscriptionGateway;
-import com.expressai.application.spend.AiKeyUnavailableException;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.application.spend.SpendCapReachedException;
-import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.PaidBy;
 import com.expressai.external.ai.RecordingCredentials;
 import java.util.ArrayList;
@@ -35,7 +33,7 @@ class OpenAiTranscriptionGatewayTest {
   private RestTemplate restTemplate;
   private MockRestServiceServer server;
   private OpenAiTranscriptionGateway gateway;
-  private final RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
+  private final RecordingCredentials credentials = RecordingCredentials.platformOnly();
   private final List<PaidBy> paidBy = new ArrayList<>();
 
   @BeforeEach
@@ -54,9 +52,9 @@ class OpenAiTranscriptionGatewayTest {
   private static final String AUDIO = Base64.getEncoder().encodeToString("RIFF....".getBytes());
 
   @Test
-  void anOwnerAttributedVoiceNoteUsesTheOwnersKeyAndRecordsTheOwnerAsPayer() {
+  void aVoiceNoteUsesThePlatformKeyAndRecordsThePlatformAsPayer() {
     server.expect(requestTo("https://api.openai.test/v1/audio/transcriptions"))
-        .andExpect(header("Authorization", "Bearer " + RecordingCredentials.OWNER_KEY))
+        .andExpect(header("Authorization", "Bearer " + RecordingCredentials.PLATFORM_KEY))
         .andRespond(withSuccess("{\"text\":\"hi\",\"duration\":4.2}", MediaType.APPLICATION_JSON));
 
     try (var scope = SpendAttribution.forBot("b1")) {
@@ -64,44 +62,11 @@ class OpenAiTranscriptionGatewayTest {
     }
 
     server.verify();
-    assertThat(paidBy).containsExactly(PaidBy.OWNER);
+    assertThat(paidBy).containsExactly(PaidBy.PLATFORM);
   }
 
   @Test
-  void aRevokedOwnerKeyIsMarkedFailingAndNeverRetriedOnThePlatformKey() {
-    server.expect(ExpectedCount.once(), requestTo("https://api.openai.test/v1/audio/transcriptions"))
-        .andExpect(header("Authorization", "Bearer " + RecordingCredentials.OWNER_KEY))
-        .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"error\":{\"message\":\"Incorrect API key provided: sk-own***\"}}"));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      assertThatThrownBy(() -> gateway.transcribe(AUDIO, "audio/ogg"))
-          .isInstanceOf(AiKeyUnavailableException.class)
-          .hasMessageNotContaining("sk-");
-    }
-
-    server.verify();
-    assertThat(credentials.failures).containsExactly(AiKeyFailureReason.INVALID_KEY);
-  }
-
-  @Test
-  void anExhaustedOwnerQuotaMarksTheKeyFailingWithNoCredit() {
-    server.expect(requestTo("https://api.openai.test/v1/audio/transcriptions"))
-        .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"error\":{\"code\":\"insufficient_quota\"}}"));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      assertThatThrownBy(() -> gateway.transcribe(AUDIO, "audio/ogg"))
-          .isInstanceOf(AiKeyUnavailableException.class);
-    }
-
-    assertThat(credentials.failures).containsExactly(AiKeyFailureReason.NO_CREDIT);
-  }
-
-  @Test
-  void anUnattributedVoiceNoteUsesThePlatformKeyUnlessTheAllowanceIsUsed() {
+  void aVoiceNoteIsRefusedOnceTheAllowanceIsUsed() {
     RecordingCredentials platform = RecordingCredentials.platformOnly();
     gateway.setCredentials(platform);
     server.expect(requestTo("https://api.openai.test/v1/audio/transcriptions"))

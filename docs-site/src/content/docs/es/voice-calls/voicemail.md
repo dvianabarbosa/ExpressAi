@@ -23,6 +23,6 @@ Abra **Configuración**, **Automatizaciones**, **Llamadas de voz** y busque **Bo
 
 Guarde cualquier cambio en el nombre de saludo antes de seleccionar **Volver a aplicar**. El botón no está disponible mientras la configuración o la desactivación están en curso, ni mientras el saludo difiera de su valor guardado. Si la configuración vuelve a fallar, comparta el texto del error con el equipo de soporte, sin incluir las credenciales de la cuenta.
 
-Cambiar el nombre del bot, el idioma o el número conectado activa un nuevo anuncio automáticamente mientras las llamadas de voz estén activadas. Vuelva a comprobar el estado después de esos cambios y haga una prueba desde otra cuenta. Si falta tu propia clave de OpenAI o deja de funcionar, un nuevo anuncio puede fallar; corrige la clave en **Your AI keys**, en la página de Billing, y después seleccione **Volver a aplicar**.
+Cambiar el nombre del bot, el idioma o el número conectado activa un nuevo anuncio automáticamente mientras las llamadas de voz estén activadas. Vuelva a comprobar el estado después de esos cambios y haga una prueba desde otra cuenta. Si falta la clave de OpenAI de la instancia o deja de funcionar, un nuevo anuncio puede fallar; pide a quien gestione tu instancia que la corrija y después seleccione **Volver a aplicar**.
 
 Vuelva a [la configuración de voz](/es/voice-calls/setup/) para comprobar el flujo completo de llamadas.

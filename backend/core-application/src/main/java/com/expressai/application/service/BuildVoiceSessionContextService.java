@@ -7,14 +7,12 @@ import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.service.support.BusinessProfilePrompt;
-import com.expressai.application.spend.AiCredential;
 import com.expressai.application.spend.AiCredentials;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.application.spend.SpendCapReachedException;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.enums.AiProvider;
-import com.expressai.domain.enums.PaidBy;
 import com.expressai.domain.exception.CapabilityNotProvisionedException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
@@ -281,9 +279,10 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
       throw new CapabilityNotProvisionedException(bot.id(), Bot.CAPABILITY_VOICE_CALLS);
     }
     // Voice is priced per minute and runs outside every gateway guard, so it is admitted here
-    // (spec ai-provider-keys): a paid plan, then the owner's OpenAI key. A refusal makes the agent
-    // speak its fallback line ("write to us on WhatsApp") and hang up.
-    AiCredential credential = voiceCredential(bot.id().value());
+    // (spec ai-allowance): a plan other than FREE, an unused allowance and an OpenAI key on the
+    // instance. A refusal makes the agent speak its fallback line ("write to us on WhatsApp") and
+    // hang up.
+    admitVoiceCall(bot.id().value());
 
     Instant now = clock.now();
     Conversation conversation = getOrCreateConversation(conversations, ids, bot.id(), jid, now);
@@ -432,26 +431,19 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
     return new VoiceSessionContext(
         bot.id().value(), conversation.id().value(), instructions.toString(),
         greetingInstruction(bot, onVacation), voice.toString(), backend.toString(),
-        bot.language(), onVacation, transferAvailable, remindersEnabled, catalog,
-        credential.apiKey(), credential.paidBy());
+        bot.language(), onVacation, transferAvailable, remindersEnabled, catalog);
   }
 
-  /** The OpenAI key the call runs on, or the refusal. FREE accounts that are not sponsored never
-   *  get a call. A working own key always wins; a failing own key is never replaced by the
-   *  platform's. With no own key the platform's is used only by sponsored accounts and by paid
-   *  accounts still inside their notice period. */
-  private AiCredential voiceCredential(String botId) {
-    if (!spendGuard.voicePlanAllowed(botId)) {
+  /** Refuses the call, with {@link SpendCapReachedException}, unless the account's plan takes
+   *  calls (not FREE, or sponsored), its monthly allowance is not used, and the instance has an
+   *  OpenAI key. The key itself never leaves the backend: the voice agent runs on its own. */
+  private void admitVoiceCall(String botId) {
+    if (!spendGuard.voicePlanAllowed(botId) || spendGuard.platformCapReached(botId)) {
       throw new SpendCapReachedException(botId, AiProvider.OPENAI);
     }
-    AiCredential credential;
     try (SpendAttribution.Scope scope = SpendAttribution.forBot(botId)) {
-      credential = credentials.resolveContinuing(AiProvider.OPENAI);
+      credentials.resolveContinuing(AiProvider.OPENAI);
     }
-    if (credential.paidBy() != PaidBy.OWNER && !spendGuard.platformVoiceAllowed(botId)) {
-      throw new SpendCapReachedException(botId, AiProvider.OPENAI);
-    }
-    return credential;
   }
 
   /** The catalog as the voice model may say it: names and prices, never ids. */

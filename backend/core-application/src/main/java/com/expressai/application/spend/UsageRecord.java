@@ -5,8 +5,8 @@ import java.util.Objects;
 
 /** What one paid call consumed, as the provider reported it. {@code units} is the non-token
  *  quantity: images for an image model, audio seconds for speech models, calls for a per-call
- *  service. {@code paidBy} says whose key made the call; it defaults to the platform, and a
- *  gateway that used the owner's key sets it with {@link #paidBy(PaidBy)}. */
+ *  service. {@code paidBy} says whose key made the call; it is always the platform now, and only
+ *  history recorded before owner keys were removed says otherwise. */
 public record UsageRecord(
     SpendFeature feature,
     String provider,

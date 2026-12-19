@@ -256,7 +256,7 @@ public class IngestIncomingInstagramMessageService
     try {
       initial = ai.processMessage(request);
     } catch (AiSpendRefusedException refused) {
-      // The allowance ran out or the owner's key failed mid-call: same notice as the pre-check.
+      // The allowance ran out mid-call: same notice as the pre-check.
       return noticeSpendCapped(bot, conversation, accessToken, command.senderIgsid(), now);
     }
     String reply = initial.reply();
