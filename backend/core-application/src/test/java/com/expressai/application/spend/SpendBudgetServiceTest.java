@@ -10,9 +10,9 @@ import com.expressai.application.port.out.SpendBudgetRepository;
 import com.expressai.application.port.out.SpendBudgetRepository.AccountMonth;
 import com.expressai.application.port.out.SubscriptionRepository;
 import com.expressai.domain.entity.Subscription;
-import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.Plan;
+import com.expressai.domain.enums.SubscriptionStatus;
 import com.expressai.domain.id.UserId;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 class SpendBudgetServiceTest {
 
   private static final ZoneId MADRID = ZoneId.of("Europe/Madrid");
+  /** What an operator on a billing instance would set: the same $2 on every plan. */
   private static final Map<String, Long> CAPS = Map.of(
       "FREE", 2_000_000L, "BASIC", 2_000_000L, "PRO", 2_000_000L, "BUSINESS", 2_000_000L);
 
@@ -40,9 +41,6 @@ class SpendBudgetServiceTest {
   private Instant lastMonthStart;
   private final Set<String> claimed = new HashSet<>();
   private final List<String> sent = new ArrayList<>();
-  private final InMemoryAccountAiKeys keys = new InMemoryAccountAiKeys();
-  private final OwnerAiKeys ownerKeys =
-      new OwnerAiKeys(keys, InMemoryAccountAiKeys.CIPHER, () -> now);
 
   private final SpendBudgetRepository repository = new SpendBudgetRepository() {
     @Override
@@ -70,60 +68,34 @@ class SpendBudgetServiceTest {
   private final OwnerSpendNotifier notifier = (to, subject, body) ->
       sent.add(to + "|" + subject + "|" + body);
 
+  /** The operator set {@link #CAPS}; billing is configured. */
   private SpendBudgetService service() {
-    return new SpendBudgetService(repository, alerts, notifier, () -> now, MADRID, CAPS,
-        ownerKeys, 0.15, "https://app.test/billing");
+    return service(CAPS, true);
+  }
+
+  private SpendBudgetService service(Map<String, Long> operatorCaps, boolean billing) {
+    return new SpendBudgetService(repository, alerts, notifier, () -> now, MADRID, operatorCaps,
+        billing, 0.15, "https://app.test/billing");
   }
 
   private static AccountMonth account(String userId, String plan, Long override, long metered,
       long voiceSeconds) {
-    return account(userId, plan, override, metered, voiceSeconds, null);
-  }
-
-  private static AccountMonth account(String userId, String plan, Long override, long metered,
-      long voiceSeconds, Instant graceUntil) {
     return new AccountMonth(userId, userId + "@x.test", plan, override, "es", metered,
-        voiceSeconds, graceUntil);
-  }
-
-  /** The bot's account owns an own key for {@code provider}, ACTIVE unless marked failing. */
-  private void ownKey(String botId, AiProvider provider, boolean failing) {
-    String userId = byBot.get(botId).userId();
-    keys.botOwners.put(botId, userId);
-    keys.save(userId, provider, "sk-own-key-1234", now);
-    if (failing) {
-      keys.markFailing(userId, provider, AiKeyFailureReason.INVALID_KEY, now);
-    }
+        voiceSeconds);
   }
 
   @Test
-  void voiceNeedsAPaidPlanAndTheOwnerOpenAiKeyUnlessSponsoredOrInTheNoticePeriod() {
-    Instant inTenDays = now.plusSeconds(10 * 86_400);
-    Instant tenDaysAgo = now.minusSeconds(10 * 86_400);
+  void voiceNeedsAPaidPlanUnlessSponsored() {
     byBot.put("free", account("u1", "FREE", null, 0, 0));
     byBot.put("free-sponsored", account("u2", "FREE", -1L, 0, 0));
-    byBot.put("free-grace", account("u3", "FREE", null, 0, 0, inTenDays));
     byBot.put("pro", account("u4", "PRO", null, 0, 0));
-    byBot.put("pro-grace", account("u5", "PRO", null, 0, 0, inTenDays));
-    byBot.put("pro-grace-over", account("u6", "PRO", null, 0, 0, tenDaysAgo));
     byBot.put("pro-sponsored", account("u7", "PRO", -1L, 0, 0));
     SpendBudgetService service = service();
 
-    // May this account take voice calls at all?
     assertThat(service.voicePlanAllowed("free")).isFalse();
-    assertThat(service.voicePlanAllowed("free-grace")).isFalse();
     assertThat(service.voicePlanAllowed("free-sponsored")).isTrue();
     assertThat(service.voicePlanAllowed("pro")).isTrue();
     assertThat(service.voicePlanAllowed("pro-sponsored")).isTrue();
-
-    // May a call run on the platform's key, without an own one?
-    assertThat(service.platformVoiceAllowed("free")).isFalse();
-    assertThat(service.platformVoiceAllowed("free-grace")).isFalse();
-    assertThat(service.platformVoiceAllowed("free-sponsored")).isTrue();
-    assertThat(service.platformVoiceAllowed("pro")).isFalse();
-    assertThat(service.platformVoiceAllowed("pro-grace")).isTrue();
-    assertThat(service.platformVoiceAllowed("pro-grace-over")).isFalse();
-    assertThat(service.platformVoiceAllowed("pro-sponsored")).isTrue();
   }
 
   @Test
@@ -131,7 +103,7 @@ class SpendBudgetServiceTest {
     byBot.put("bot-free-user", account("u-free", "FREE", null, 0, 0));
     SpendBudgetService service = service();
 
-    // No resolver set -> today's rule (refused)
+    // No resolver set -> the stored plan decides (refused)
     assertThat(service.voicePlanAllowed("bot-free-user")).isFalse();
 
     // Effective plan BUSINESS (no subscription, unlimited default) -> allowed
@@ -155,13 +127,27 @@ class SpendBudgetServiceTest {
 
   /** A subscription store with no rows; with {@code failure} set, every read throws it. */
   private static SubscriptionRepository subscriptions(RuntimeException failure) {
+    return subscriptions(Map.of(), failure);
+  }
+
+  /** A subscription store holding one row per user id in {@code plans}, as Stripe would leave it. */
+  private static SubscriptionRepository subscribed(Map<String, Plan> plans) {
+    return subscriptions(plans, null);
+  }
+
+  private static SubscriptionRepository subscriptions(Map<String, Plan> plans,
+      RuntimeException failure) {
+    Instant at = Instant.parse("2026-10-01T00:00:00Z");
     return new SubscriptionRepository() {
       @Override
       public Optional<Subscription> findByUserId(UserId userId) {
         if (failure != null) {
           throw failure;
         }
-        return Optional.empty();
+        Plan plan = plans.get(userId.value());
+        return plan == null ? Optional.empty() : Optional.of(Subscription.rehydrate(userId, plan,
+            SubscriptionStatus.ACTIVE, "cus_" + userId.value(), "sub_" + userId.value(), null,
+            false, at, at));
       }
 
       @Override
@@ -182,11 +168,9 @@ class SpendBudgetServiceTest {
     SpendBudgetService service = service();
 
     assertThat(service.voicePlanAllowed("unknown")).isTrue();
-    assertThat(service.platformVoiceAllowed("unknown")).isTrue();
 
     failReads = true;
     assertThat(service.voicePlanAllowed("free")).isTrue();
-    assertThat(service.platformVoiceAllowed("free")).isTrue();
   }
 
   @Test
@@ -207,7 +191,7 @@ class SpendBudgetServiceTest {
   }
 
   @Test
-  void freePlanIsCappedAtItsDefault() {
+  void freePlanIsCappedAtItsAmount() {
     byBot.put("under", account("u1", "FREE", null, 1_999_999, 0));
     byBot.put("over", account("u2", "FREE", null, 2_000_000, 0));
     SpendBudgetService service = service();
@@ -217,90 +201,95 @@ class SpendBudgetServiceTest {
   }
 
   @Test
-  void everyPlanGetsTheSameAllowance() {
-    byBot.put("basic", account("u1", "BASIC", null, 2_000_000, 0));
-    byBot.put("pro", account("u2", "PRO", null, 2_000_000, 0));
-    byBot.put("business", account("u3", "BUSINESS", null, 2_000_000, 0));
-    byBot.put("pro-under", account("u4", "PRO", null, 1_999_999, 0));
-    SpendBudgetService service = service();
+  void eachPlanUsesItsOwnSetting() {
+    Map<String, Long> caps = Map.of(
+        "FREE", 2_000_000L, "BASIC", 5_000_000L, "PRO", 15_000_000L, "BUSINESS", 40_000_000L);
+    byBot.put("basic", account("u1", "BASIC", null, 4_999_999, 0));
+    byBot.put("pro-used-basic-amount", account("u2", "PRO", null, 5_000_000, 0));
+    byBot.put("pro-over", account("u3", "PRO", null, 15_000_000, 0));
+    SpendBudgetService service = service(caps, true);
 
-    assertThat(service.platformCapReached("basic")).isTrue();
-    assertThat(service.platformCapReached("pro")).isTrue();
-    assertThat(service.platformCapReached("business")).isTrue();
-    assertThat(service.platformCapReached("pro-under")).isFalse();
+    assertThat(service.platformCapReached("basic")).isFalse();
+    assertThat(service.platformCapReached("pro-used-basic-amount")).isFalse();
+    assertThat(service.platformCapReached("pro-over")).isTrue();
   }
 
   @Test
-  void aPlanNotListedUsesTheFreeValueInsteadOfBeingUncapped() {
+  void aBillingInstanceWithNothingSetUsesTheHostedDefaultOfTheProPlan() {
+    byBot.put("pro-under", account("u1", "PRO", null, 14_999_999, 0));
+    byBot.put("pro-over", account("u2", "PRO", null, 15_000_000, 0));
+    byBot.put("business-under", account("u3", "BUSINESS", null, 39_999_999, 0));
+    SpendBudgetService service = service(Map.of(), true);
+
+    assertThat(service.platformCapReached("pro-under")).isFalse();
+    assertThat(service.platformCapReached("pro-over")).isTrue();
+    assertThat(service.platformCapReached("business-under")).isFalse();
+    assertThat(service.forUser("u1").capMicros()).isEqualTo(15_000_000L);
+  }
+
+  @Test
+  void aPlanWithoutASettingGetsTheFreeAmountInsteadOfBeingUncapped() {
     byBot.put("future", account("u1", "ENTERPRISE", null, 2_000_000, 0));
     byBot.put("unset", account("u2", null, null, 2_000_000, 0));
-    SpendBudgetService service = service();
+    SpendBudgetService hosted = service(Map.of(), true);
 
-    assertThat(service.platformCapReached("future")).isTrue();
-    assertThat(service.platformCapReached("unset")).isTrue();
+    assertThat(hosted.platformCapReached("future")).isTrue();
+    assertThat(hosted.platformCapReached("unset")).isTrue();
+
+    // The operator's FREE amount is what such a plan gets, too.
+    SpendBudgetService operator = service(Map.of("FREE", 3_000_000L), false);
+    assertThat(operator.forUser("u1").capMicros()).isEqualTo(3_000_000L);
   }
 
   @Test
-  void aProAccountInItsNoticePeriodKeepsTheOldUncappedRule() {
-    Instant inTenDays = now.plus(Duration.ofDays(10));
-    byBot.put("pro-grace", account("u1", "PRO", null, 500_000_000, 0, inTenDays));
-    byBot.put("free-grace", account("u2", "FREE", null, 2_000_000, 0, inTenDays));
-    SpendBudgetService service = service();
+  void withoutBillingAndNoSettingsNobodyIsCapped() {
+    byBot.put("business", account("u1", "BUSINESS", null, 50_000_000, 0));
+    byBot.put("free", account("u2", "FREE", null, 50_000_000, 0));
+    SpendBudgetService service = service(Map.of(), false);
 
-    assertThat(service.platformCapReached("pro-grace")).isFalse();
-    // Only plans that had no cap before are spared; FREE was always capped.
-    assertThat(service.platformCapReached("free-grace")).isTrue();
+    assertThat(service.platformCapReached("business")).isFalse();
+    assertThat(service.platformCapReached("free")).isFalse();
+    assertThat(service.usedFraction("business")).isZero();
+    assertThat(service.forUser("u1").capped()).isFalse();
+    assertThat(service.notifyOwners()).isZero();
+    assertThat(sent).isEmpty();
   }
 
   @Test
-  void aProAccountIsCappedOnceItsNoticePeriodEnds() {
-    byBot.put("pro", account("u1", "PRO", null, 2_000_000, 0, now.minusSeconds(1)));
+  void withoutBillingAnOperatorCanStillCapAPlan() {
+    byBot.put("business-over", account("u1", "BUSINESS", null, 20_000_000, 0));
+    byBot.put("business-under", account("u2", "BUSINESS", null, 19_999_999, 0));
+    byBot.put("pro", account("u3", "PRO", null, 90_000_000, 0));
+    SpendBudgetService service = service(Map.of("BUSINESS", 20_000_000L), false);
 
-    assertThat(service().platformCapReached("pro")).isTrue();
+    assertThat(service.platformCapReached("business-over")).isTrue();
+    assertThat(service.platformCapReached("business-under")).isFalse();
+    // A plan the operator left blank stays uncapped without billing.
+    assertThat(service.platformCapReached("pro")).isFalse();
   }
 
   @Test
-  void aSponsoredAccountStaysUncappedWhateverItsPlanOrGrace() {
+  void theStartupLineStatesTheEffectiveAllowances() {
+    assertThat(service(Map.of(), false).describeAllowances())
+        .isEqualTo("AI allowance: uncapped (no billing)");
+    assertThat(service(Map.of(), true).describeAllowances())
+        .isEqualTo("AI allowance per month: FREE $2.00, BASIC $5.00, PRO $15.00, BUSINESS $40.00");
+    assertThat(service(Map.of("BUSINESS", 20_000_000L), false).describeAllowances())
+        .isEqualTo("AI allowance per month: FREE uncapped, BASIC uncapped, PRO uncapped,"
+            + " BUSINESS $20.00");
+  }
+
+  @Test
+  void aSponsoredAccountStaysUncappedWhateverItsPlan() {
     byBot.put("sponsored", account("u1", "PRO", -1L, 900_000_000, 0));
-    byBot.put("sponsored-after-grace",
-        account("u2", "PRO", -1L, 900_000_000, 0, now.minusSeconds(1)));
     SpendBudgetService service = service();
 
     assertThat(service.platformCapReached("sponsored")).isFalse();
-    assertThat(service.platformCapReached("sponsored-after-grace")).isFalse();
     assertThat(service.usedFraction("sponsored")).isZero();
   }
 
   @Test
-  void anOwnAnthropicKeyKeepsTheAssistantRunningOverTheAllowance() {
-    byBot.put("b", account("u1", "FREE", null, 2_500_000, 0));
-    ownKey("b", AiProvider.ANTHROPIC, false);
-    SpendBudgetService service = service();
-
-    assertThat(service.platformCapReached("b")).isTrue();
-    assertThat(service.canSpend("b", AiProvider.ANTHROPIC)).isTrue();
-    // The other providers have no key of their own: the used allowance still stops them.
-    assertThat(service.canSpend("b", AiProvider.OPENAI)).isFalse();
-    assertThat(service.canSpend("b", AiProvider.GEMINI)).isFalse();
-    // And an own Anthropic key lifts the supervisor's 50% rule.
-    assertThat(service.usedFraction("b")).isZero();
-  }
-
-  @Test
-  void theBudgetCarriesTheNoticeEndOnlyWhileTheNoticeRuns() {
-    byBot.put("in", account("u1", "PRO", null, 0, 0, now.plusSeconds(3600)));
-    byBot.put("over", account("u2", "PRO", null, 0, 0, now.minusSeconds(1)));
-    byBot.put("none", account("u3", "PRO", null, 0, 0));
-    SpendBudgetService service = service();
-
-    assertThat(service.forUser("u1").graceUntil()).isEqualTo(now.plusSeconds(3600));
-    assertThat(service.forUser("u1").capped()).isFalse();
-    assertThat(service.forUser("u2").graceUntil()).isNull();
-    assertThat(service.forUser("u3").graceUntil()).isNull();
-  }
-
-  @Test
-  void aProviderWithoutAnOwnKeyFollowsThePlatformAllowance() {
+  void aProviderFollowsTheAccountAllowance() {
     byBot.put("under", account("u1", "FREE", null, 1_000_000, 0));
     byBot.put("over", account("u2", "FREE", null, 2_000_000, 0));
     SpendBudgetService service = service();
@@ -312,41 +301,25 @@ class SpendBudgetServiceTest {
   }
 
   @Test
-  void aFailingOwnKeyNeverFallsBackToThePlatformAllowance() {
-    byBot.put("b", account("u1", "FREE", null, 0, 0));
-    ownKey("b", AiProvider.ANTHROPIC, true);
-    SpendBudgetService service = service();
-
-    assertThat(service.platformCapReached("b")).isFalse();
-    assertThat(service.canSpend("b", AiProvider.ANTHROPIC)).isFalse();
-    assertThat(service.canSpend("b", AiProvider.OPENAI)).isTrue();
-    // A failing key does not lift the 50% rule.
-    byBot.put("half", account("u2", "FREE", null, 1_000_000, 0));
-    ownKey("half", AiProvider.ANTHROPIC, true);
-    assertThat(service.usedFraction("half")).isEqualTo(0.5);
-  }
-
-  @Test
-  void anUnreadableKeyStoreFailsOpenToThePlatformAllowance() {
-    byBot.put("b", account("u1", "FREE", null, 1_000_000, 0));
-    keys.botOwners.put("b", "u1");
-    keys.failReads = true;
-    SpendBudgetService service = service();
-
-    assertThat(service.canSpend("b", AiProvider.ANTHROPIC)).isTrue();
-    assertThat(service.usedFraction("b")).isEqualTo(0.5);
-  }
-
-  @Test
   void theAccountOverrideWinsOverThePlanAndANegativeOneUncaps() {
     byBot.put("raised", account("u1", "FREE", 10_000_000L, 5_000_000, 0));
     byBot.put("capped-pro", account("u2", "PRO", 1_000_000L, 1_000_000, 0));
     byBot.put("uncapped", account("u3", "FREE", -1L, 50_000_000, 0));
-    SpendBudgetService service = service();
+    SpendBudgetService service = service(Map.of(), false);
 
     assertThat(service.platformCapReached("raised")).isFalse();
     assertThat(service.platformCapReached("capped-pro")).isTrue();
     assertThat(service.platformCapReached("uncapped")).isFalse();
+  }
+
+  @Test
+  void aPositiveOverrideReplacesThePlanAmount() {
+    byBot.put("ten", account("u1", "FREE", 10_000_000L, 9_999_999, 0));
+    byBot.put("ten-over", account("u2", "FREE", 10_000_000L, 10_000_000, 0));
+    SpendBudgetService service = service();
+
+    assertThat(service.platformCapReached("ten")).isFalse();
+    assertThat(service.platformCapReached("ten-over")).isTrue();
   }
 
   @Test
@@ -399,6 +372,90 @@ class SpendBudgetServiceTest {
     }
   }
 
+  // users.plan is the Instagram Lab tier and stays FREE for a Stripe subscriber: the allowance
+  // must follow the effective plan (the subscription, else the instance default) instead.
+
+  @Test
+  void aStripeSubscriberGetsTheAllowanceOfTheirSubscriptionNotOfTheStoredPlan() {
+    byBot.put("basic", account("u-basic", "FREE", null, 4_000_000, 0));
+    byBot.put("pro", account("u-pro", "FREE", null, 10_000_000, 0));
+    byBot.put("free", account("u-free", "FREE", null, 2_000_000, 0));
+    SpendBudgetService service = service(Map.of(), true);
+    service.setPlanResolver(PlanResolver.of(
+        subscribed(Map.of("u-basic", Plan.BASIC, "u-pro", Plan.PRO)), Plan.FREE,
+        List.of("BASIC", "PRO"), true));
+
+    assertThat(service.platformCapReached("basic")).isFalse();
+    assertThat(service.forUser("u-basic").capMicros()).isEqualTo(5_000_000L);
+    assertThat(service.platformCapReached("pro")).isFalse();
+    assertThat(service.forUser("u-pro").capMicros()).isEqualTo(15_000_000L);
+    // No subscription: the instance default (FREE) decides.
+    assertThat(service.platformCapReached("free")).isTrue();
+  }
+
+  @Test
+  void aSelfHostedOperatorCapAppliesToTheEffectivePlan() {
+    // No billing: every account is BUSINESS by default, whatever users.plan says.
+    byBot.put("over", account("u1", "FREE", null, 20_000_000, 0));
+    byBot.put("under", account("u2", "FREE", null, 19_999_999, 0));
+    SpendBudgetService businessCap = service(Map.of("BUSINESS", 20_000_000L), false);
+    businessCap.setPlanResolver(PlanResolver.of(subscriptions(null), Plan.BUSINESS));
+
+    assertThat(businessCap.platformCapReached("over")).isTrue();
+    assertThat(businessCap.platformCapReached("under")).isFalse();
+
+    // A FREE amount does not reach accounts whose effective plan is BUSINESS.
+    SpendBudgetService freeCap = service(Map.of("FREE", 5_000_000L), false);
+    freeCap.setPlanResolver(PlanResolver.of(subscriptions(null), Plan.BUSINESS));
+    assertThat(freeCap.platformCapReached("over")).isFalse();
+  }
+
+  @Test
+  void upgradingTheSubscriptionLiftsTheStopOnceTheCacheExpires() {
+    byBot.put("b", account("u1", "FREE", null, 5_000_000, 0));
+    Map<String, Plan> plans = new HashMap<>(Map.of("u1", Plan.BASIC));
+    SpendBudgetService service = service(Map.of(), true);
+    service.setPlanResolver(PlanResolver.of(subscribed(plans), Plan.FREE, List.of(), true));
+    assertThat(service.platformCapReached("b")).isTrue();
+
+    plans.put("u1", Plan.PRO);
+    now = now.plus(Duration.ofSeconds(61));
+
+    assertThat(service.platformCapReached("b")).isFalse();
+  }
+
+  @Test
+  void anUnreadablePlanLeavesTheAccountUncappedRatherThanAtTheFreeAmount() {
+    byBot.put("b", account("u1", "FREE", null, 10_000_000, 0));
+    SpendBudgetService service = service(Map.of(), true);
+    service.setPlanResolver(
+        PlanResolver.of(subscriptions(new IllegalStateException("db down")), Plan.FREE));
+
+    assertThat(service.platformCapReached("b")).isFalse();
+  }
+
+  @Test
+  void voiceIgnoresTheStoredInstagramTierOnceThePlanResolverIsSet() {
+    // users.plan PRO (an Instagram Lab grant) with no subscription on a billing instance.
+    byBot.put("ig-pro", account("u1", "PRO", null, 0, 0));
+    SpendBudgetService service = service();
+    service.setPlanResolver(PlanResolver.of(subscriptions(null), Plan.FREE, List.of(), true));
+
+    assertThat(service.voicePlanAllowed("ig-pro")).isFalse();
+  }
+
+  @Test
+  void upgradingDuringTheMonthLiftsTheStopOnceTheCacheExpires() {
+    byBot.put("b", account("u1", "BASIC", null, 5_000_000, 0));
+    SpendBudgetService service = service(Map.of("BASIC", 5_000_000L, "PRO", 15_000_000L), true);
+    assertThat(service.platformCapReached("b")).isTrue();
+
+    byBot.put("b", account("u1", "PRO", null, 5_000_000, 0));
+    now = now.plus(Duration.ofSeconds(61));
+
+    assertThat(service.platformCapReached("b")).isFalse();
+  }
+
   @Test
   void ownersAreWarnedAtEightyPercentOnceAMonth() {
     byBot.put("b", account("u1", "FREE", null, 1_600_000, 0));
@@ -434,74 +491,35 @@ class SpendBudgetServiceTest {
   }
 
   @Test
-  void theAllowanceEmailsPointToTheAiKeysAndDropTheFindThePlanLine() {
+  void theAllowanceEmailsLinkToBillingAndAskToUpgradeWhenCheckoutIsOffered() {
     byBot.put("b", account("u1", "FREE", null, 2_100_000, 0));
-    byBot.put("e", new AccountMonth("u2", "u2@x.test", "FREE", null, "en", 1_700_000, 0, null));
+    byBot.put("e", new AccountMonth("u2", "u2@x.test", "FREE", null, "en", 1_700_000, 0));
+    SpendBudgetService service = service();
+    service.setPlanResolver(
+        PlanResolver.of(subscriptions(null), Plan.FREE, List.of("BASIC", "PRO"), true));
 
-    assertThat(service().notifyOwners()).isEqualTo(2);
+    assertThat(service.notifyOwners()).isEqualTo(2);
 
     assertThat(sent).hasSize(2).allSatisfy(mail -> assertThat(mail)
         .contains("https://app.test/billing")
-        .doesNotContain("plan que te encaje").doesNotContain("right plan"));
+        .doesNotContain("#ai-keys").doesNotContain("Anthropic key")
+        .doesNotContain("clave de Anthropic").doesNotContain("AI key"));
     assertThat(sent).anySatisfy(mail -> assertThat(mail).startsWith("u1@x.test|")
-        .contains("añade tu propia clave de Anthropic"));
+        .contains("mejora tu plan"));
     assertThat(sent).anySatisfy(mail -> assertThat(mail).startsWith("u2@x.test|")
-        .contains("85%").contains("add your own Anthropic key"));
+        .contains("85%").contains("upgrade your plan"));
+    assertThat(claimed).noneMatch(claim -> claim.contains("GRACE_"));
   }
 
   @Test
-  void anAccountWithAnActiveAnthropicKeyGetsNoAllowanceEmail() {
-    byBot.put("b", account("u1", "FREE", null, 5_000_000, 0));
-    ownKey("b", AiProvider.ANTHROPIC, false);
+  void withoutCheckoutTheEmailsSayWhenTheAllowanceResets() {
+    byBot.put("e", new AccountMonth("u2", "u2@x.test", "FREE", null, "en", 2_100_000, 0));
 
-    assertThat(service().notifyOwners()).isZero();
-    assertThat(sent).isEmpty();
-  }
+    assertThat(service().notifyOwners()).isEqualTo(1);
 
-  @Test
-  void theNoticePeriodEmailsOnceAtTheStartAndOnceInTheLastWeek() {
-    Instant until = now.plus(Duration.ofDays(20));
-    byBot.put("b", account("u1", "PRO", null, 0, 0, until));
-    SpendBudgetService service = service();
-
-    assertThat(service.notifyOwners()).isEqualTo(1);
-    assertThat(service.notifyOwners()).isZero();
-    assertThat(sent).singleElement().asString().contains("Añade tus claves de IA antes del");
-
-    now = until.minus(Duration.ofDays(6));
-    assertThat(service.notifyOwners()).isEqualTo(1);
-    assertThat(service.notifyOwners()).isZero();
-    assertThat(sent).hasSize(2);
-    assertThat(sent.get(1)).contains("Tu periodo de aviso de IA termina el");
-    assertThat(claimed).contains("u1|GRACE_START|2026-10-26", "u1|GRACE_7D|2026-10-26");
-  }
-
-  @Test
-  void noNoticeEmailForSponsoredAccountsOrAccountsWithAnAnthropicKey() {
-    Instant until = now.plus(Duration.ofDays(20));
-    byBot.put("sponsored", account("u1", "PRO", -1L, 0, 0, until));
-    byBot.put("ready", account("u2", "PRO", null, 0, 0, until));
-    ownKey("ready", AiProvider.ANTHROPIC, false);
-    byBot.put("over", account("u3", "PRO", null, 0, 0, now.minusSeconds(1)));
-
-    assertThat(service().notifyOwners()).isZero();
-  }
-
-  @Test
-  void aFailingKeyEmailsTheOwnerOncePerFailure() {
-    byBot.put("b", account("u1", "FREE", null, 0, 0));
-    ownKey("b", AiProvider.ANTHROPIC, true);
-    SpendBudgetService service = service();
-
-    assertThat(service.notifyOwners()).isEqualTo(1);
-    assertThat(service.notifyOwners()).isZero();
     assertThat(sent).singleElement().asString()
-        .startsWith("u1@x.test|Tu clave de Anthropic ha dejado de funcionar")
-        .contains("Nunca pasamos a la clave de la plataforma");
-
-    // Replaced and failing again: a new failure, a new email.
-    keys.noticeClaimed.clear();
-    assertThat(service.notifyOwners()).isEqualTo(1);
+        .contains("The allowance resets on 2026-11-01").contains("https://app.test/billing")
+        .doesNotContain("upgrade");
   }
 
   @Test

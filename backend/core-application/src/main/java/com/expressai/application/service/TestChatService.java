@@ -108,7 +108,7 @@ public class TestChatService implements TestChatUseCase {
           reply = ai.processWithToolResults(request, stub(initial.toolCalls()));
         }
       } catch (AiSpendRefusedException e) {
-        // The allowance ran out, or the owner's own key failed, during the call.
+        // The allowance ran out during the call.
         return new SpendCapReached();
       } catch (RuntimeException e) {
         // Logged here because nothing else would: the owner only sees "try again".

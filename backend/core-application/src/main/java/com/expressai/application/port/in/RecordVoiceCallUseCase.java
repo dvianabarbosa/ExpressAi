@@ -39,9 +39,8 @@ public interface RecordVoiceCallUseCase {
    *  @param outcome         e.g. "COMPLETED", "NO_ANSWER"
    *  @param transcript      plain text only — no audio is ever stored
    *  @param summary         nullable one-line summary, rendered into the conversation bubble
-   *  @param paidBy          who paid for the call's OpenAI models, as {@code /session} reported it;
-   *                         null (an older agent, a call that never got a session) means the
-   *                         platform */
+   *  @param paidBy          what an older agent reported as the payer; ignored, every call is
+   *                         recorded as paid by the platform (spec ai-allowance) */
   record Command(
       String conversationId,
       String calledNumberE164,

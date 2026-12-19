@@ -24,7 +24,7 @@ Desative **Answer calls with the AI assistant** e salve. O status mostra **Turni
 
 ## Conheça os limites
 
-As chamadas de voz exigem um plano pago e a sua própria chave da OpenAI (adicione-a em **Your AI keys**, na página do Billing); a chamada usa a sua chave e a OpenAI a cobra na sua conta. Sem as duas coisas, o interruptor não pode ser ativado e informa o que falta, e quem liga ouve que você não pode atender. Veja [planos e uso](/pt-br/billing/plans-and-usage/).
+As chamadas de voz exigem um plano pago e que a instância tenha uma chave da OpenAI configurada: a chamada usa a chave da instância e conta no seu orçamento mensal de IA. Sem as duas coisas, o interruptor não pode ser ativado e informa o que falta, e quem liga ouve que você não pode atender. Veja [planos e uso](/pt-br/billing/plans-and-usage/).
 
 As chamadas são apenas receptivas: o assistente não liga para clientes ou potenciais clientes. A transferência ao vivo para um humano não está implementada. Embora o painel contenha **Transfer to a human**, um número de celular e campos de disponibilidade, não conte com eles para conectar uma chamada ao vivo. O encaminhamento para um humano é uma solicitação de acompanhamento, não uma transferência telefônica.
 

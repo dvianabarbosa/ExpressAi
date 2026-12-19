@@ -153,24 +153,12 @@ public class InternalVoiceController {
       boolean onVacation,
       boolean transferAvailable,
       boolean remindersEnabled,
-      List<CatalogItem> catalog,
-      // The key the call's OpenAI models run on (the owner's when they have one) and whose it is.
-      // Internal endpoint behind the shared-secret token; the agent must never log either.
-      String openaiApiKey,
-      String paidBy) {
+      List<CatalogItem> catalog) {
 
     static VoiceSessionResponse from(VoiceSessionContext c) {
       return new VoiceSessionResponse(c.botId(), c.conversationId(), c.instructions(),
           c.greetingInstruction(), c.voiceInstructions(), c.backendInstructions(), c.language(),
-          c.onVacation(), c.transferAvailable(), c.remindersEnabled(), c.catalog(),
-          c.openaiApiKey(), c.paidBy().name());
-    }
-
-    /** Keeps the key out of any log line that prints the response. */
-    @Override
-    public String toString() {
-      return "VoiceSessionResponse[botId=" + botId + ", conversationId=" + conversationId
-          + ", paidBy=" + paidBy + "]";
+          c.onVacation(), c.transferAvailable(), c.remindersEnabled(), c.catalog());
     }
   }
 
@@ -202,8 +190,7 @@ public class InternalVoiceController {
       int durationSeconds,
       String transcript,
       String summary,
-      // What /session said paid for the call (PLATFORM or OWNER); absent from older agents, which
-      // always ran on the platform's key.
+      // Sent by older agents (PLATFORM or OWNER); ignored: every call is recorded as PLATFORM.
       PaidBy paidBy) {
 
     RecordVoiceCallUseCase.Command toCommand() {

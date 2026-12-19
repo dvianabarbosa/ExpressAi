@@ -52,13 +52,13 @@ class GeminiImageGenerationGatewayTest {
         client, "gemini-2.5-flash-image", "gemini-2.5-flash", "test-key", new ObjectMapper());
   }
   @Test
-  void anOwnerAttributedImageUsesTheOwnersKeyAsAHeaderAndRecordsTheOwnerAsPayer() {
-    RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
+  void anImageUsesThePlatformKeyAsAHeaderAndRecordsThePlatformAsPayer() {
+    RecordingCredentials credentials = RecordingCredentials.platformOnly();
     gateway.setCredentials(credentials);
     List<com.expressai.domain.enums.PaidBy> paidBy = new java.util.ArrayList<>();
     gateway.setUsageMeter(usage -> paidBy.add(usage.paidBy()));
     server.expect(requestTo(URI))
-        .andExpect(header("x-goog-api-key", RecordingCredentials.OWNER_KEY))
+        .andExpect(header("x-goog-api-key", RecordingCredentials.PLATFORM_KEY))
         .andRespond(withSuccess(inlineImagePayload(), MediaType.APPLICATION_JSON));
 
     try (var scope = com.expressai.application.spend.SpendAttribution.forBot("b1")) {
@@ -66,27 +66,7 @@ class GeminiImageGenerationGatewayTest {
     }
 
     server.verify();
-    assertThat(paidBy).containsExactly(com.expressai.domain.enums.PaidBy.OWNER);
-  }
-
-  @Test
-  void aRejectedOwnerKeyIsMarkedFailingAndNeverRetriedOnThePlatformKey() {
-    RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
-    gateway.setCredentials(credentials);
-    server.expect(org.springframework.test.web.client.ExpectedCount.once(), requestTo(URI))
-        .andExpect(header("x-goog-api-key", RecordingCredentials.OWNER_KEY))
-        .andRespond(withStatus(HttpStatus.BAD_REQUEST)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"reason\":\"API_KEY_INVALID\"}}"));
-
-    try (var scope = com.expressai.application.spend.SpendAttribution.forBot("b1")) {
-      assertThatThrownBy(() -> gateway.generate(ImageRequest.decorative("warm", List.of())))
-          .isInstanceOf(com.expressai.application.spend.AiKeyUnavailableException.class);
-    }
-
-    server.verify();
-    assertThat(credentials.failures)
-        .containsExactly(com.expressai.domain.enums.AiKeyFailureReason.INVALID_KEY);
+    assertThat(paidBy).containsExactly(com.expressai.domain.enums.PaidBy.PLATFORM);
   }
 
   @Test

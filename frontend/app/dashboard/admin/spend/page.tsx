@@ -21,7 +21,7 @@ interface Account {
   estimated: Amounts;
   byFeature30d: Record<string, number>;
   voiceMinutes30d: number;
-  /** What the account's own AI keys paid. In none of the figures above. */
+  /** What the account's own AI keys paid, from before they were removed. In none of the figures above. */
   ownerPaid: Amounts;
 }
 
@@ -31,7 +31,8 @@ interface SpendReport {
   estimated: Amounts;
   unattributed: Amounts;
   accounts: Account[];
-  /** What owners' own AI keys paid. Apart from `platform`, which is what we paid. */
+  /** What owners' own AI keys paid, from before they were removed. Apart from `platform`, which is
+   *  what we paid. */
   ownerPaid: Amounts;
 }
 
@@ -104,7 +105,8 @@ export default function SpendPage() {
         Provider API cost per account, in USD. Today and this month follow Madrid time. Voice
         calls are estimated from call minutes. Amounts marked ~ include estimates for AI replies
         sent before metering started on 25 Sep 2026. Everything on this page is what we paid;
-        spend on owners&apos; own AI keys is shown apart.
+        spend that owners&apos; own AI keys paid before they were removed is shown apart, and
+        only for periods that have any.
       </p>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -126,7 +128,7 @@ export default function SpendPage() {
 
       {report.ownerPaid.last30 > 0 && (
         <p className="mb-6 text-sm text-zinc-500 dark:text-zinc-400">
-          Paid by owners&apos; own AI keys, not by us: {usd(report.ownerPaid.today)} today ·{" "}
+          Paid by owners&apos; own AI keys (history), not by us: {usd(report.ownerPaid.today)} today ·{" "}
           {usd(report.ownerPaid.last7)} in 7 days · {usd(report.ownerPaid.last30)} in 30 days ·{" "}
           {usd(report.ownerPaid.monthToDate)} this month.
         </p>

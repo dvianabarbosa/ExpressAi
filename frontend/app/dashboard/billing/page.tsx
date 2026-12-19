@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useLanguage, pick } from "@/lib/language-context";
-import AiKeysCard from "./AiKeysCard";
 import { formatResetDate, formatUsd, type SpendBudget } from "@/components/SpendCapBanner";
 
 interface Billing {
@@ -29,8 +28,9 @@ const COPY = {
     aiBudget: "AI budget this month",
     whatsappTitle: "WhatsApp messages",
     whatsappNote: "Meta bills WhatsApp message charges (template messages such as reminders and announcements sent outside the 24-hour window) directly to your WhatsApp Business account, not through ExpressAi. Add a payment method in WhatsApp Manager so those messages can go out. Replies within 24 hours of a customer's message are free.",
-    aiBudgetNote: "What your bot's AI replies, voice and Instagram Lab cost us. Every plan includes this much each month. Spend on your own AI keys isn't counted.",
-    aiPaused: (date: string) => `The free AI allowance is used up, so AI replies are paused until ${date} unless you add your own Anthropic key. Commands, catalog and checkout keep working.`,
+    aiBudgetNote: "What your bot's AI replies, voice and Instagram Lab cost us. Your plan includes this much each month.",
+    aiPaused: (date: string) => `The monthly AI allowance is used up, so AI replies are paused until ${date}. Commands, catalog and checkout keep working.`,
+    aiPausedUpgrade: (date: string) => `The monthly AI allowance is used up, so AI replies are paused until ${date}, or until you upgrade your plan. Commands, catalog and checkout keep working.`,
     includes: "Your plan includes",
     coreIncluded: "AI replies, FAQs & business hours",
     chooseBasic: "Upgrade to Básico — €29/mo",
@@ -59,8 +59,9 @@ const COPY = {
     aiBudget: "Presupuesto de IA este mes",
     whatsappTitle: "Mensajes de WhatsApp",
     whatsappNote: "Meta cobra los mensajes de WhatsApp (los mensajes de plantilla, como recordatorios y anuncios enviados fuera de la ventana de 24 horas) directamente a tu cuenta de WhatsApp Business, no a través de ExpressAi. Añade un método de pago en WhatsApp Manager para que esos mensajes puedan enviarse. Las respuestas dentro de las 24 horas siguientes al mensaje de un cliente son gratis.",
-    aiBudgetNote: "Lo que nos cuestan las respuestas con IA, las llamadas y el Instagram Lab de tu bot. Todos los planes incluyen esta cantidad cada mes. El gasto con tus propias claves de IA no cuenta.",
-    aiPaused: (date: string) => `Se ha agotado el presupuesto gratuito de IA, así que las respuestas con IA están en pausa hasta el ${date} salvo que añadas tu propia clave de Anthropic. Los comandos, el catálogo y el pago siguen funcionando.`,
+    aiBudgetNote: "Lo que nos cuestan las respuestas con IA, las llamadas y el Instagram Lab de tu bot. Tu plan incluye esta cantidad cada mes.",
+    aiPaused: (date: string) => `Se ha agotado el presupuesto mensual de IA, así que las respuestas con IA están en pausa hasta el ${date}. Los comandos, el catálogo y el pago siguen funcionando.`,
+    aiPausedUpgrade: (date: string) => `Se ha agotado el presupuesto mensual de IA, así que las respuestas con IA están en pausa hasta el ${date} o hasta que mejores tu plan. Los comandos, el catálogo y el pago siguen funcionando.`,
     includes: "Tu plan incluye",
     coreIncluded: "Respuestas IA, FAQs y horario de atención",
     chooseBasic: "Mejorar a Básico — 29 €/mes",
@@ -89,8 +90,9 @@ const COPY = {
     aiBudget: "Pressupost d'IA este mes",
     whatsappTitle: "Missatges de WhatsApp",
     whatsappNote: "Meta cobra els missatges de WhatsApp (els missatges de plantilla, com ara recordatoris i anuncis enviats fora de la finestra de 24 hores) directament al teu compte de WhatsApp Business, no a través d'ExpressAi. Afig un mètode de pagament en WhatsApp Manager perquè eixos missatges es puguen enviar. Les respostes dins de les 24 hores següents al missatge d'un client són gratis.",
-    aiBudgetNote: "El que ens costen les respostes amb IA, les cridades i l'Instagram Lab del teu bot. Tots els plans inclouen esta quantitat cada mes. La despesa amb les teues pròpies claus d'IA no conta.",
-    aiPaused: (date: string) => `S'ha esgotat el pressupost gratuït d'IA, així que les respostes amb IA estan en pausa fins al ${date} si no afegixes la teua pròpia clau d'Anthropic. Els comandaments, el catàleg i el pagament continuen funcionant.`,
+    aiBudgetNote: "El que ens costen les respostes amb IA, les cridades i l'Instagram Lab del teu bot. El teu pla inclou esta quantitat cada mes.",
+    aiPaused: (date: string) => `S'ha esgotat el pressupost mensual d'IA, així que les respostes amb IA estan en pausa fins al ${date}. Els comandaments, el catàleg i el pagament continuen funcionant.`,
+    aiPausedUpgrade: (date: string) => `S'ha esgotat el pressupost mensual d'IA, així que les respostes amb IA estan en pausa fins al ${date} o fins que milloris el teu pla. Els comandaments, el catàleg i el pagament continuen funcionant.`,
     includes: "El teu pla inclou",
     coreIncluded: "Respostes IA, FAQs i horari d'atenció",
     chooseBasic: "Millorar a Básico — 29 €/mes",
@@ -283,7 +285,9 @@ export default function BillingPage() {
                 </div>
                 <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">
                   {spend.reached
-                    ? c.aiPaused(formatResetDate(spend.resetsAt, locale))
+                    ? (anyUpgradeOffered ? c.aiPausedUpgrade : c.aiPaused)(
+                        formatResetDate(spend.resetsAt, locale),
+                      )
                     : c.aiBudgetNote}
                 </p>
               </div>
@@ -341,8 +345,6 @@ export default function BillingPage() {
               ))}
             </ul>
           </div>
-
-          <AiKeysCard onChange={load} />
 
           <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
             <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200 mb-2">{c.whatsappTitle}</p>

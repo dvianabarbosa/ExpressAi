@@ -65,7 +65,7 @@ const t = {
       "Toda la plataforma (el panel, el motor de WhatsApp y el agente de voz) es pública bajo AGPL-3.0. Léela, ejecútala, cámbiala.",
     osCards: [
       { head: "Instálalo en tu servidor", body: "Tus servidores, tus datos. Rellenas el .env y arrancas con un comando.", code: "docker compose up -d --build" },
-      { head: "Usa tus propias claves de IA", body: "Anthropic, OpenAI o Gemini: las llamadas van a tu cuenta, sin intermediarios." },
+      { head: "Tus claves, tu servidor", body: "Si lo alojas tú, las llamadas de IA van con tus claves de Anthropic, OpenAI y Gemini, sin intermediarios." },
       { head: "O úsalo aquí, alojado", body: "¿Prefieres no mantener servidores? El mismo código, sin instalar nada." },
     ],
     osCta: "Ver en GitHub",
@@ -144,7 +144,7 @@ const t = {
       "The whole platform (dashboard, WhatsApp engine and voice agent) is public under AGPL-3.0. Read it, run it, change it.",
     osCards: [
       { head: "Self-host it", body: "Your servers, your data. Fill in .env, then start it with one command.", code: "docker compose up -d --build" },
-      { head: "Bring your own AI keys", body: "Anthropic, OpenAI or Gemini: calls go on your own account, no middleman." },
+      { head: "Your keys, your server", body: "When you host it yourself, AI calls run on your own Anthropic, OpenAI and Gemini keys, no middleman." },
       { head: "Or use it here, hosted", body: "Rather not run servers? The same code, nothing to install." },
     ],
     osCta: "View on GitHub",
@@ -223,7 +223,7 @@ const t = {
       "Tota la plataforma (el panell, el motor de WhatsApp i l'agent de veu) és pública sota AGPL-3.0. Llig-la, executa-la, canvia-la.",
     osCards: [
       { head: "Instal·la'l al teu servidor", body: "Els teus servidors, les teues dades. Omplis el .env i arranques amb un comandament.", code: "docker compose up -d --build" },
-      { head: "Usa les teues pròpies claus d'IA", body: "Anthropic, OpenAI o Gemini: les crides van al teu compte, sense intermediaris." },
+      { head: "Les teues claus, el teu servidor", body: "Si l'allotges tu, les crides d'IA van amb les teues claus d'Anthropic, OpenAI i Gemini, sense intermediaris." },
       { head: "O usa'l ací, allotjat", body: "Prefereixes no mantindre servidors? El mateix codi, sense instal·lar res." },
     ],
     osCta: "Veure a GitHub",

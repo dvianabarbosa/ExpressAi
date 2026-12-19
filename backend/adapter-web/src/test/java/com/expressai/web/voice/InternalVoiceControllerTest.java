@@ -24,7 +24,6 @@ import com.expressai.application.port.in.ScheduleReminderUseCase;
 import com.expressai.application.port.in.ScheduleReminderUseCase.Reason;
 import com.expressai.application.port.in.ScheduleReminderUseCase.Rejected;
 import com.expressai.application.port.in.ScheduleReminderUseCase.Scheduled;
-import com.expressai.application.spend.AiKeyUnavailableException;
 import com.expressai.application.spend.SpendCapReachedException;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.PaidBy;
@@ -88,17 +87,17 @@ class InternalVoiceControllerTest {
   }
 
   @Test
-  void the_session_carries_the_openai_key_the_call_runs_on_and_who_pays_for_it() throws Exception {
+  void the_session_carries_no_openai_key_and_no_payer() throws Exception {
     when(buildContext.build(any())).thenReturn(new VoiceSessionContext(
         "bot-1", "conv-1", "instructions", "greet", "voice prompt", "backend prompt", "es", false,
-        true, true, List.of(), "sk-owner-key", PaidBy.OWNER));
+        true, true, List.of()));
 
     mvc.perform(get("/api/internal/voice/session")
             .header("X-ExpressAi-Internal-Token", "test-internal-token")
             .param("called", "34600000091").param("caller", "34600000092"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.openaiApiKey").value("sk-owner-key"))
-        .andExpect(jsonPath("$.paidBy").value("OWNER"));
+        .andExpect(jsonPath("$.openaiApiKey").doesNotExist())
+        .andExpect(jsonPath("$.paidBy").doesNotExist());
   }
 
   @Test
@@ -117,17 +116,7 @@ class InternalVoiceControllerTest {
   }
 
   @Test
-  void a_failing_openai_key_is_refused_too() throws Exception {
-    when(buildContext.build(any())).thenThrow(new AiKeyUnavailableException(AiProvider.OPENAI));
-
-    mvc.perform(get("/api/internal/voice/session")
-            .header("X-ExpressAi-Internal-Token", "test-internal-token")
-            .param("called", "34600000091").param("caller", "34600000092"))
-        .andExpect(status().isPaymentRequired());
-  }
-
-  @Test
-  void the_calls_endpoint_hands_the_sessions_paid_by_to_the_use_case() throws Exception {
+  void the_calls_endpoint_still_accepts_a_paid_by_an_older_agent_sends() throws Exception {
     mvc.perform(post("/api/internal/voice/calls")
             .header("X-ExpressAi-Internal-Token", "test-internal-token")
             .contentType(MediaType.APPLICATION_JSON)

@@ -21,6 +21,7 @@ public final class PlanResolver {
   private final SubscriptionRepository subscriptions;
   private final Plan defaultPlan;
   private final List<String> checkoutPlans;
+  private final boolean billingConfigured;
 
   @Autowired
   public PlanResolver(
@@ -32,24 +33,37 @@ public final class PlanResolver {
     this.subscriptions = Objects.requireNonNull(subscriptions, "subscriptions");
     this.defaultPlan = resolveDefaultPlan(defaultPlanConfig, billingApiKey);
     this.checkoutPlans = resolveCheckoutPlans(billingApiKey, priceBasic, pricePro);
+    this.billingConfigured = isBillingConfigured(billingApiKey);
   }
 
   private PlanResolver(
       SubscriptionRepository subscriptions,
       Plan defaultPlan,
-      Collection<String> checkoutPlans) {
+      Collection<String> checkoutPlans,
+      boolean billingConfigured) {
     this.subscriptions = Objects.requireNonNull(subscriptions, "subscriptions");
     this.defaultPlan = Objects.requireNonNull(defaultPlan, "defaultPlan");
     this.checkoutPlans = List.copyOf(checkoutPlans != null ? checkoutPlans : List.of());
+    this.billingConfigured = billingConfigured;
   }
 
   public static PlanResolver of(
       SubscriptionRepository subscriptions, Plan defaultPlan, Collection<String> checkoutPlans) {
-    return new PlanResolver(subscriptions, defaultPlan, checkoutPlans);
+    return new PlanResolver(subscriptions, defaultPlan, checkoutPlans, false);
   }
 
   public static PlanResolver of(SubscriptionRepository subscriptions, Plan defaultPlan) {
     return of(subscriptions, defaultPlan, List.of());
+  }
+
+  /** Same as {@link #of(SubscriptionRepository, Plan, Collection)}, for an instance whose billing
+   *  Stripe key is (or is not) set. */
+  public static PlanResolver of(
+      SubscriptionRepository subscriptions,
+      Plan defaultPlan,
+      Collection<String> checkoutPlans,
+      boolean billingConfigured) {
+    return new PlanResolver(subscriptions, defaultPlan, checkoutPlans, billingConfigured);
   }
 
   public Plan effectivePlan(UserId userId) {
@@ -68,6 +82,12 @@ public final class PlanResolver {
     return checkoutPlans;
   }
 
+  /** Is the billing Stripe key set? The one test for "this instance sells plans", shared by the
+   *  default plan and the AI allowance. */
+  public boolean billingConfigured() {
+    return billingConfigured;
+  }
+
   private static Plan resolveDefaultPlan(String defaultPlanConfig, String billingApiKey) {
     String raw = defaultPlanConfig == null ? "" : defaultPlanConfig.trim();
     if (!raw.isEmpty()) {
@@ -82,8 +102,7 @@ public final class PlanResolver {
             "EXPRESSAI_DEFAULT_PLAN must be one of FREE, BASIC, PRO, BUSINESS; got " + raw, ex);
       }
     }
-    boolean billingConfigured = billingApiKey != null && !billingApiKey.trim().isEmpty();
-    if (billingConfigured) {
+    if (isBillingConfigured(billingApiKey)) {
       LOG.log(System.Logger.Level.INFO, "[plans] default plan FREE (billing configured)");
       return Plan.FREE;
     } else {
@@ -92,9 +111,13 @@ public final class PlanResolver {
     }
   }
 
+  private static boolean isBillingConfigured(String billingApiKey) {
+    return billingApiKey != null && !billingApiKey.trim().isEmpty();
+  }
+
   private static List<String> resolveCheckoutPlans(
       String billingApiKey, String priceBasic, String pricePro) {
-    if (billingApiKey == null || billingApiKey.trim().isEmpty()) {
+    if (!isBillingConfigured(billingApiKey)) {
       return List.of();
     }
     List<String> plans = new ArrayList<>();

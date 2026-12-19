@@ -13,7 +13,7 @@ Send one short text from a separate customer account and check whether it appear
 | Muted contact | Check **Settings**, **General**, **Contacts**. Unmute intentionally, or use **Unmute and resume** in the conversation. Resume-all skips muted contacts. |
 | Reply mode | If **Whitelist** is selected, add the test number with its country code or choose the appropriate broader reply mode. |
 | Daily or monthly limit | Check the bot's daily limit and account **Billing** usage. These are separate counters. |
-| AI allowance used up, or your AI key stopped working | A dashboard notice and the **AI budget this month** bar on **Billing** show it. Each customer gets one short notice, then silence until the 1st. Answer manually or add or replace your Anthropic key under **Your AI keys**; see [AI allowance](/billing/plans-and-usage/). |
+| AI allowance used up | A dashboard notice and the **AI budget this month** bar on **Billing** show it. Each customer gets one short notice, then silence until the 1st. Answer manually, or move to a plan with a bigger allowance; see [AI allowance](/billing/plans-and-usage/). |
 | Vacation or operating hours | Verify dates, hours and timezone. A closure changes what the assistant can offer and can block ordering; it is not always a silent failure. |
 | Linked owner number | This number reaches the owner assistant, not the customer flow. Test from another account. |
 

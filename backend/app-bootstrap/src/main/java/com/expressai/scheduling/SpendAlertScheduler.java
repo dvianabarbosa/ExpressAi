@@ -1,9 +1,12 @@
 package com.expressai.scheduling;
 
+import com.expressai.application.spend.AiKeyRemovalNoticeService;
 import com.expressai.application.spend.SpendAlertService;
 import com.expressai.application.spend.SpendBudgetService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,14 +20,29 @@ public class SpendAlertScheduler {
 
   private final SpendAlertService alerts;
   private final SpendBudgetService budgets;
+  private final AiKeyRemovalNoticeService keyRemovals;
 
-  public SpendAlertScheduler(SpendAlertService alerts, SpendBudgetService budgets) {
+  public SpendAlertScheduler(SpendAlertService alerts, SpendBudgetService budgets,
+      AiKeyRemovalNoticeService keyRemovals) {
     this.alerts = alerts;
     this.budgets = budgets;
+    this.keyRemovals = keyRemovals;
   }
 
-  /** Owner spend-cap emails at 80 % and 100 % (spec 2026-10-06-spend-cap), each once a month.
-   *  Every 10 minutes so an owner whose bot just went quiet hears why soon. */
+  /** Once at startup: owners waiting for the "your AI key was deleted" email while platform mail
+   *  is off. */
+  @EventListener(ApplicationReadyEvent.class)
+  public void warnAboutUnsentKeyRemovals() {
+    try {
+      keyRemovals.warnIfUndeliverable();
+    } catch (RuntimeException ex) {
+      log.error("AI key removal notice check failed", ex);
+    }
+  }
+
+  /** Owner spend-cap emails at 80 % and 100 % (spec 2026-10-06-spend-cap), each once a month,
+   *  and the one-off "your AI key was deleted" emails. Every 10 minutes so an owner whose bot
+   *  just went quiet hears why soon. */
   @Scheduled(cron = "${expressai.spend.cap-notify-cron:0 */10 * * * *}")
   public void notifyCappedOwners() {
     try {
@@ -34,6 +52,14 @@ public class SpendAlertScheduler {
       }
     } catch (RuntimeException ex) {
       log.error("spend cap owner notification failed", ex);
+    }
+    try {
+      int sent = keyRemovals.notifyPending();
+      if (sent > 0) {
+        log.info("ai keys: {} removal email(s) sent", sent);
+      }
+    } catch (RuntimeException ex) {
+      log.error("AI key removal notification failed", ex);
     }
   }
 

@@ -22,29 +22,15 @@ No existe un plan gratuito. Una cuenta nueva se sitúa en un nivel gratuito pens
 
 Los precios no incluyen IVA. El checkout de Stripe muestra el importe final y las condiciones antes de pagar.
 
-## Presupuesto de IA y tus claves de IA
+## Presupuesto de IA
 
-Todos los planes, gratuitos o de pago, incluyen un presupuesto de IA de **2 USD** al mes. Cubre el trabajo de IA que paga ExpressAi: respuestas a clientes en todos los canales, transcripción de notas de voz, el asistente del propietario y sus tareas en segundo plano, la generación de Instagram Lab, las actualizaciones del conocimiento del sitio web y el chat de prueba. La barra **AI budget this month** en la página de Billing muestra cuánto se ha consumido. El trabajo hecho con tus propias claves de IA, descrito más abajo, no cuenta.
+Cada cuenta tiene un presupuesto de IA al mes, que depende de su plan. Cubre el trabajo de IA que paga ExpressAi: respuestas a clientes en todos los canales, transcripción de notas de voz, llamadas de voz, el asistente del propietario y sus tareas en segundo plano, la generación de Instagram Lab, las actualizaciones del conocimiento del sitio web y el chat de prueba. En el servicio alojado de ExpressAi el valor por defecto es de **2 USD** en el nivel gratuito, **5 USD** en Basic, **15 USD** en Pro y **40 USD** en Business; quien gestione tu instancia puede fijar otros importes, y una instancia sin facturación puede no tener ningún límite. La barra **AI budget this month** en la página de Billing muestra cuánto se ha consumido, y no aparece cuando tu cuenta no tiene límite.
 
 - Al 80%, aparece un aviso en la parte superior del panel y recibes un correo electrónico.
-- Al 100%, recibes un segundo correo electrónico y la IA se pausa hasta el día 1 del mes siguiente (hora de Madrid), salvo que hayas añadido tu propia clave de Anthropic. Cada cliente que escriba mientras está pausada recibe un mensaje breve, una vez por conversación al mes, y después no recibe más respuestas automáticas. Ese mensaje es visible en la conversación y nunca menciona dinero ni claves.
-- Mientras está pausada, puedes seguir respondiendo tú mismo a los clientes desde el panel. Los comandos, el catálogo, el checkout y los códigos de referido siguen funcionando porque no usan IA. El asistente del propietario y el chat de prueba responden que el presupuesto está agotado y te remiten a las claves de IA, e Instagram Lab rechaza nuevas generaciones con IA.
+- Al 100%, recibes un segundo correo electrónico y la IA se pausa hasta el día 1 del mes siguiente (hora de Madrid), o hasta que pases a un plan con un presupuesto mayor. Cada cliente que escriba mientras está pausada recibe un mensaje breve, una vez por conversación al mes, y después no recibe más respuestas automáticas. Ese mensaje es visible en la conversación y nunca menciona dinero.
+- Mientras está pausada, puedes seguir respondiendo tú mismo a los clientes desde el panel. Los comandos, el catálogo, el checkout y los códigos de referido siguen funcionando porque no usan IA. El asistente del propietario y el chat de prueba responden que el presupuesto está agotado y te remiten a la página de Billing, e Instagram Lab rechaza nuevas generaciones con IA.
 
-### Tus claves de IA
-
-**Your AI keys**, en la página de Billing, te permite añadir una clave de cada proveedor. Cuando añades una, el trabajo de ese proveedor se ejecuta con tu clave y el proveedor lo factura a tu propia cuenta, sin contar para el presupuesto.
-
-| Clave | Qué desbloquea |
-| --- | --- |
-| Anthropic | Respuestas con IA a clientes, el asistente del propietario, el chat de prueba, el texto de Instagram Lab y el conocimiento del sitio web, una vez agotado el presupuesto gratuito |
-| OpenAI | Notas de voz y llamadas de voz. Las llamadas de voz requieren un plan de pago y tu propia clave de OpenAI |
-| Gemini | Diseños de imagen con IA en Instagram Lab. Los diseños de plantilla siguen funcionando sin ella |
-
-ExpressAi prueba la clave con el proveedor antes de guardarla. Se guarda cifrada y solo se muestran sus últimos cuatro caracteres. Usa **Replace key** para cambiarla y **Remove** para eliminarla.
-
-Si más adelante el proveedor rechaza tu clave (revocada, mal escrita o sin crédito), ExpressAi nunca usa su propia clave en su lugar. La clave aparece como **Not working**, recibes un correo electrónico y un aviso en el panel, y las funciones de ese proveedor se pausan hasta que sustituyas la clave.
-
-Las cuentas que ya no tenían límite de IA antes de que existieran las claves propias lo conservan durante 30 días. El panel muestra la fecha a partir de la cual necesitas tu propia clave de Anthropic, y recibes un correo electrónico al empezar y otro una semana antes del final.
+No puedes añadir claves de IA propias: todas las llamadas de IA se ejecutan con las claves de la instancia y cuentan para el presupuesto. Las llamadas de voz requieren un plan de pago.
 
 ## Actualizar
 

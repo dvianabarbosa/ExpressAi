@@ -23,6 +23,6 @@ Abra **Settings**, **Automations**, **Voice calls** e localize **Call button & v
 
 Salve quaisquer alterações no nome de saudação antes de selecionar **Re-apply**. O botão fica indisponível enquanto a configuração ou a desativação estiver em execução, ou enquanto a saudação for diferente do valor salvo. Se a configuração falhar novamente, compartilhe o texto do erro com o suporte, sem incluir credenciais da conta.
 
-Alterar o nome do bot, o idioma ou o número conectado dispara automaticamente um novo anúncio enquanto as chamadas de voz estiverem ativadas. Verifique o status novamente após essas alterações e teste a partir de outra conta. Se a sua própria chave da OpenAI estiver ausente ou deixar de funcionar, um novo anúncio pode falhar; corrija a chave em **Your AI keys**, na página do Billing, e depois selecione **Re-apply**.
+Alterar o nome do bot, o idioma ou o número conectado dispara automaticamente um novo anúncio enquanto as chamadas de voz estiverem ativadas. Verifique o status novamente após essas alterações e teste a partir de outra conta. Se a chave da OpenAI da instância estiver ausente ou deixar de funcionar, um novo anúncio pode falhar; peça a quem opera a sua instância que a corrija e depois selecione **Re-apply**.
 
 Volte para [configuração de voz](/pt-br/voice-calls/setup/) para verificar o fluxo completo de chamadas.

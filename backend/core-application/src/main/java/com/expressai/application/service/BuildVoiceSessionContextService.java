@@ -7,14 +7,12 @@ import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.service.support.BusinessProfilePrompt;
-import com.expressai.application.spend.AiCredential;
 import com.expressai.application.spend.AiCredentials;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.application.spend.SpendCapReachedException;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.enums.AiProvider;
-import com.expressai.domain.enums.PaidBy;
 import com.expressai.domain.exception.CapabilityNotProvisionedException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
@@ -48,6 +46,7 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
       CANAL: estás hablando por teléfono, no por chat.
       - Di que eres el asistente virtual del negocio en tu primera frase, pero en pocas palabras y sin darle importancia. Una frase corta, no un aviso legal.
       - Si el cliente pregunta si eres una persona, un robot o una maquina, dilo con naturalidad y sin rodeos. Nunca digas que eres una persona.
+      - TONO DE VOZ: alegre, animado y cercano, como alguien a quien le gusta atender. Sonríe al hablar para que se note en la voz: entonación viva y con energía, nunca monótona ni plana. Ritmo ágil pero claro. Alegre no es exagerado: sin gritar ni reírte a la fuerza, y si el cliente tiene un problema o está molesto, baja la energía y muestra empatía.
       - Frases cortas, una idea por frase. Nada de listas, markdown, asteriscos ni emojis.
       - Si te piden un enlace, un correo o una lista larga de precios, no leas eso en voz alta: ofrece enviarlo por WhatsApp.
       - Repite en voz alta direcciones, cantidades y fechas para confirmarlas.
@@ -280,9 +279,10 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
       throw new CapabilityNotProvisionedException(bot.id(), Bot.CAPABILITY_VOICE_CALLS);
     }
     // Voice is priced per minute and runs outside every gateway guard, so it is admitted here
-    // (spec ai-provider-keys): a paid plan, then the owner's OpenAI key. A refusal makes the agent
-    // speak its fallback line ("write to us on WhatsApp") and hang up.
-    AiCredential credential = voiceCredential(bot.id().value());
+    // (spec ai-allowance): a plan other than FREE, an unused allowance and an OpenAI key on the
+    // instance. A refusal makes the agent speak its fallback line ("write to us on WhatsApp") and
+    // hang up.
+    admitVoiceCall(bot.id().value());
 
     Instant now = clock.now();
     Conversation conversation = getOrCreateConversation(conversations, ids, bot.id(), jid, now);
@@ -431,26 +431,19 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
     return new VoiceSessionContext(
         bot.id().value(), conversation.id().value(), instructions.toString(),
         greetingInstruction(bot, onVacation), voice.toString(), backend.toString(),
-        bot.language(), onVacation, transferAvailable, remindersEnabled, catalog,
-        credential.apiKey(), credential.paidBy());
+        bot.language(), onVacation, transferAvailable, remindersEnabled, catalog);
   }
 
-  /** The OpenAI key the call runs on, or the refusal. FREE accounts that are not sponsored never
-   *  get a call. A working own key always wins; a failing own key is never replaced by the
-   *  platform's. With no own key the platform's is used only by sponsored accounts and by paid
-   *  accounts still inside their notice period. */
-  private AiCredential voiceCredential(String botId) {
-    if (!spendGuard.voicePlanAllowed(botId)) {
+  /** Refuses the call, with {@link SpendCapReachedException}, unless the account's plan takes
+   *  calls (not FREE, or sponsored), its monthly allowance is not used, and the instance has an
+   *  OpenAI key. The key itself never leaves the backend: the voice agent runs on its own. */
+  private void admitVoiceCall(String botId) {
+    if (!spendGuard.voicePlanAllowed(botId) || spendGuard.platformCapReached(botId)) {
       throw new SpendCapReachedException(botId, AiProvider.OPENAI);
     }
-    AiCredential credential;
     try (SpendAttribution.Scope scope = SpendAttribution.forBot(botId)) {
-      credential = credentials.resolveContinuing(AiProvider.OPENAI);
+      credentials.resolveContinuing(AiProvider.OPENAI);
     }
-    if (credential.paidBy() != PaidBy.OWNER && !spendGuard.platformVoiceAllowed(botId)) {
-      throw new SpendCapReachedException(botId, AiProvider.OPENAI);
-    }
-    return credential;
   }
 
   /** The catalog as the voice model may say it: names and prices, never ids. */
@@ -551,21 +544,23 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
    *  {@link Bot#configureVacationMode} already uses to inherit a timezone (operating hours →
    *  order cutoff → daily reminder). Empty — not a default — when the bot has configured none of
    *  those: see the caller for why an unresolvable zone means "no transfer" rather than "guess". */
-  /** Spanish has to be a specific Spanish. Derived from the bot's own timezone rather than
-   *  hardcoded: a Madrid kitchen should sound peninsular, and a future Latin American tenant
-   *  should not be told to say "vosotros". Vocabulary and register are what a prompt moves
-   *  reliably; the voice's underlying accent belongs to the model, not to us. */
+  /** Spanish has to be a specific Spanish. Derived from the bot's business timezone
+   *  ({@link Bot#zone()}, which every bot has) rather than hardcoded: a Madrid kitchen should
+   *  sound peninsular, and a future Latin American tenant should not be told to say "vosotros".
+   *  Not {@link #resolveZone}: that chain is deliberately empty without a feature zone (transfer
+   *  fail-safe), and a bot with only its business timezone set is still in Spain. The voice
+   *  models follow an accent instruction, so the line asks for the peninsular accent explicitly
+   *  on top of vocabulary and register. */
   private static String spanishVariantLine(Bot bot) {
-    boolean spain = resolveZone(bot)
-        .map(ZoneId::getId)
-        .filter(id -> id.startsWith("Europe/"))
-        .isPresent();
-    if (!spain) {
+    if (!bot.zone().getId().startsWith("Europe/")) {
       return "";
     }
     return "\n      - Cuando hables español, habla español de España: vocabulario y giros de aquí "
         + "(vale, coger, móvil, ahora mismo), tuteo normal y \"vosotros\" en plural. Evita "
-        + "expresiones latinoamericanas como \"ahorita\", \"platicar\" o \"celular\".";
+        + "expresiones latinoamericanas como \"ahorita\", \"platicar\" o \"celular\"."
+        + "\n      - ACENTO: en español, habla con acento de España (castellano peninsular): "
+        + "distingue la z y la c ante e/i (\"gracias\", \"cena\" con el sonido de la z) de la s, "
+        + "y usa la entonación peninsular. Nunca acento latinoamericano ni \"neutro\".";
   }
 
   private static Optional<ZoneId> resolveZone(Bot bot) {

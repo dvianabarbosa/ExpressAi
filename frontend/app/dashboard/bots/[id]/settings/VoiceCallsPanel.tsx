@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLanguage, pick, type Lang } from "@/lib/language-context";
 import { translations } from "@/lib/translations";
 import { useInstanceFeatures } from "@/lib/instance-features";
+import { voiceBlockFor, type VoiceBlock, type VoiceBilling } from "@/lib/voice-block";
 
 // DayOfWeek names, matching the backend's java.time.DayOfWeek (see WEEKDAYS in the main settings
 // page — duplicated here rather than shared, following ScheduledAnnouncementsPanel's convention of
@@ -92,32 +93,6 @@ const NO_VOICEMAIL: VoicemailApi = {
   voicemailError: null,
 };
 
-// The slice of GET /api/account/billing the switch needs (spec ai-provider-keys): calls need a paid
-// plan and the owner's OpenAI key, except for sponsored accounts and accounts still in their
-// notice period — the two cases where the account has no cap at all.
-interface VoiceBilling {
-  plan: string;
-  spend?: {
-    capMicros: number | null;
-    ownKeys?: string[];
-    failingKeys?: string[];
-  } | null;
-}
-
-// What stops the switch, in the order the owner has to fix it. null = nothing stops it (or billing
-// could not be read; the backend refuses the call itself either way).
-type VoiceBlock = "plan" | "key" | "failing" | null;
-
-function voiceBlockFor(billing: VoiceBilling | null): VoiceBlock {
-  if (!billing?.spend) return null;
-  const { capMicros, ownKeys = [], failingKeys = [] } = billing.spend;
-  const uncapped = capMicros == null;
-  if (billing.plan === "FREE" && !uncapped) return "plan";
-  if (failingKeys.includes("OPENAI")) return "failing";
-  if (!ownKeys.includes("OPENAI") && !uncapped) return "key";
-  return null;
-}
-
 // The Voice calls panel: owner-facing config for inbound AI phone answering (PUT
 // /api/bots/{id}/voice-calls). Self-fetches its slice of the bot the same way
 // ScheduledAnnouncementsPanel and IntegrationsApiPanel do, rather than threading state through the
@@ -134,7 +109,10 @@ export default function VoiceCallsPanel({ botId }: { botId: string }) {
 
   const [voiceBlock, setVoiceBlock] = useState<VoiceBlock>(null);
   // No LiveKit setup on this instance: calls cannot be turned on (unknown while loading counts as on).
-  const voiceOff = useInstanceFeatures()?.voice === false;
+  const features = useInstanceFeatures();
+  const voiceOff = features?.voice === false;
+  const openaiOff = features?.platformAi?.openai === false;
+  const voiceUnavailable = voiceOff || openaiOff;
   const [enabled, setEnabled] = useState(false);
   const [greetingName, setGreetingName] = useState("");
   const [transferNumber, setTransferNumber] = useState("");
@@ -295,18 +273,12 @@ export default function VoiceCallsPanel({ botId }: { botId: string }) {
           role="status"
           className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
         >
-          <p>
-            {voiceBlock === "plan"
-              ? t.voiceCallsNeedsPlan
-              : voiceBlock === "failing"
-                ? t.voiceCallsKeyFailing
-                : t.voiceCallsNeedsKey}
-          </p>
+          <p>{t.voiceCallsNeedsPlan}</p>
           <Link
-            href={voiceBlock === "plan" ? "/dashboard/billing" : "/dashboard/billing#ai-keys"}
+            href="/dashboard/billing"
             className="mt-1 inline-flex min-h-[44px] items-center font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] rounded"
           >
-            {voiceBlock === "plan" ? t.voiceCallsFixLinkPlan : t.voiceCallsFixLinkKey}
+            {t.voiceCallsFixLinkPlan}
           </Link>
         </div>
       )}
@@ -321,18 +293,30 @@ export default function VoiceCallsPanel({ botId }: { botId: string }) {
         </p>
       )}
 
+      {!voiceOff && openaiOff && (
+        <p
+          id="voice-off"
+          role="status"
+          className="text-sm text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2"
+        >
+          {t.featureOffVoiceAi}
+        </p>
+      )}
+
       {/* A blocked account can still switch calls OFF, never ON. An instance with no voice setup
           offers no way to switch it ON either; a bot left on can still be switched off. */}
       <label
         className={`flex min-h-[44px] items-center gap-2 ${
-          (voiceBlock || voiceOff) && !enabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+          (voiceBlock || voiceUnavailable) && !enabled
+            ? "cursor-not-allowed opacity-60"
+            : "cursor-pointer"
         }`}
       >
         <input
           type="checkbox"
           checked={enabled}
-          disabled={(voiceBlock !== null || voiceOff) && !enabled}
-          aria-describedby={voiceOff ? "voice-off" : undefined}
+          disabled={(voiceBlock !== null || voiceUnavailable) && !enabled}
+          aria-describedby={voiceUnavailable ? "voice-off" : undefined}
           onChange={(e) => setEnabled(e.target.checked)}
           className="accent-[#25D366]"
         />

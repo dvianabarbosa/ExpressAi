@@ -28,7 +28,7 @@ class AnthropicReaderGatewayTest {
   private MockRestServiceServer server;
   private AnthropicReaderGateway gateway;
   private final List<String> metered = new ArrayList<>();
-  private final RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
+  private final RecordingCredentials credentials = RecordingCredentials.platformOnly();
 
   @BeforeEach
   void setUp() {
@@ -66,21 +66,6 @@ class AnthropicReaderGatewayTest {
     server.verify();
     assertThat(credentials.resolved).containsExactly("resolve:ANTHROPIC");
     assertThat(metered).containsExactly(SpendFeature.OWNER_READ.name() + ":PLATFORM");
-  }
-
-  @Test
-  void anOwnerAttributedReadUsesTheOwnersKeyAndRecordsTheOwnerAsPayer() {
-    server.expect(requestTo(URL))
-        .andExpect(header("x-api-key", RecordingCredentials.OWNER_KEY))
-        .andRespond(withSuccess("{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],"
-            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":3}}", MediaType.APPLICATION_JSON));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      gateway.summarise("q", "m");
-    }
-
-    server.verify();
-    assertThat(metered).containsExactly(SpendFeature.OWNER_READ.name() + ":OWNER");
   }
 
   @Test

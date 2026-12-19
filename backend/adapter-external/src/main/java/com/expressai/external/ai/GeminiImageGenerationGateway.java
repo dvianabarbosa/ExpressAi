@@ -142,13 +142,12 @@ public class GeminiImageGenerationGateway implements ImageGenerationGateway {
 
     GeminiResponse response;
     try {
-      response = ProviderKeyErrors.call(AiProvider.GEMINI, credentials, credential,
-          () -> geminiRestClient.post()
-              .uri(GENERATE_PATH, model)
-              .header("x-goog-api-key", credential.apiKey())
-              .body(body)
-              .retrieve()
-              .body(GeminiResponse.class));
+      response = geminiRestClient.post()
+          .uri(GENERATE_PATH, model)
+          .header("x-goog-api-key", credential.apiKey())
+          .body(body)
+          .retrieve()
+          .body(GeminiResponse.class);
     } catch (RestClientException e) {
       throw new IllegalStateException("[Gemini] image generation failed: " + e.getMessage(), e);
     }
@@ -182,13 +181,12 @@ public class GeminiImageGenerationGateway implements ImageGenerationGateway {
       if (!hasKey(credential)) {
         return List.of();
       }
-      GeminiResponse response = ProviderKeyErrors.call(AiProvider.GEMINI, credentials, credential,
-          () -> geminiRestClient.post()
-              .uri(GENERATE_PATH, visionModel)
-              .header("x-goog-api-key", credential.apiKey())
-              .body(body)
-              .retrieve()
-              .body(GeminiResponse.class));
+      GeminiResponse response = geminiRestClient.post()
+          .uri(GENERATE_PATH, visionModel)
+          .header("x-goog-api-key", credential.apiKey())
+          .body(body)
+          .retrieve()
+          .body(GeminiResponse.class);
       if (response != null && response.usageMetadata() != null) {
         usageMeter.record(UsageRecord.tokens(SpendFeature.IMAGE, "gemini", visionModel,
             response.usageMetadata().promptTokenCount(),

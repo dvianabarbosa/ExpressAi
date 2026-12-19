@@ -125,8 +125,8 @@ const en = {
     testChatTyping: "Your assistant is typing",
     testChatYou: "You, as a customer",
     testChatRateLimited: "That's a lot of test messages. Try again in {seconds} s.",
-    testChatCapReached: "The free AI allowance is used up, so the test chat is paused. Add your Anthropic key to keep testing.",
-    testChatAddKey: "Add an AI key",
+    testChatCapReached: "This account has used its monthly AI allowance, so the test chat is paused until it resets.",
+    testChatSeePlan: "See your plan",
     testChatError: "Your assistant couldn't answer. Try again.",
     appearanceLabel: "Appearance",
     petColorLabel: "Colour",
@@ -191,6 +191,8 @@ const en = {
     featureOffGoogle: "This instance has no Google credentials configured, so Calendar and Gmail can't be connected here.",
     featureOffStripeConnect: "This instance has no Stripe Connect credentials configured, so Stripe can't be connected here.",
     featureOffVoice: "This instance has no voice (LiveKit) setup configured, so voice calls can't be turned on here.",
+    featureOffVoiceAi: "This instance has no OpenAI key configured, so voice calls can't be turned on here.",
+    featureOffAi: "AI is not configured on this instance, so the test chat can't answer here.",
     coexistenceNumberInUse: "This number is already connected to another assistant.",
     coexistenceCancelled: "You closed the WhatsApp setup before it finished. Nothing was connected — you can start again whenever you're ready.",
     coexistenceMetaError: "Meta couldn't complete the WhatsApp setup:",
@@ -621,7 +623,7 @@ const en = {
     // Voice calls (inbound AI phone answering)
     voiceCallsTitle: "Voice calls",
     voiceCallsDescription:
-      "Answers inbound calls to your WhatsApp Business number with an AI voice assistant, using the same personality and knowledge as your chat bot. Turning it on adds the call button to your WhatsApp number; turning it off removes it. Calls need a paid plan and your own OpenAI key: the call runs on your key, not on our allowance.",
+      "Answers inbound calls to your WhatsApp Business number with an AI voice assistant, using the same personality and knowledge as your chat bot. Turning it on adds the call button to your WhatsApp number; turning it off removes it. Calls need a paid plan and count against your monthly AI allowance.",
     voiceCallsAiNotice:
       "Legal notice: callers are told upfront, at the start of every call, that they are speaking with an AI assistant — required by EU law (AI Act, Art. 50).",
     voiceCallsEnable: "Answer calls with the AI assistant",
@@ -647,12 +649,7 @@ const en = {
     voiceCallsLoading: "Loading voice settings…",
     voiceCallsNeedsPlan:
       "Voice calls are part of the paid plans. Upgrade your plan to turn them on.",
-    voiceCallsNeedsKey:
-      "Voice calls run on your own OpenAI key. Add it to turn them on. Until then, callers hear that you can't pick up and are asked to write on WhatsApp.",
-    voiceCallsKeyFailing:
-      "OpenAI refused your key, so calls get the fallback message. Replace your key to answer calls again.",
     voiceCallsFixLinkPlan: "See plans",
-    voiceCallsFixLinkKey: "Go to AI keys",
     voicemailTitle: "Call button & voicemail",
     voicemailDescription:
       "Set up on your number automatically when you enable calls: first voicemail (if nothing answers within 20 seconds, callers hear a short announcement and can leave a message that lands in this WhatsApp thread), then the call button itself.",
@@ -1182,8 +1179,8 @@ const es = {
     testChatTyping: "Tu asistente está escribiendo",
     testChatYou: "Tú, como cliente",
     testChatRateLimited: "Son muchos mensajes de prueba. Vuelve a intentarlo en {seconds} s.",
-    testChatCapReached: "Has agotado el presupuesto de IA gratuito, así que el chat de prueba está en pausa. Añade tu clave de Anthropic para seguir probando.",
-    testChatAddKey: "Añadir una clave de IA",
+    testChatCapReached: "Esta cuenta ha agotado su presupuesto mensual de IA, así que el chat de prueba está en pausa hasta que se renueve.",
+    testChatSeePlan: "Ver tu plan",
     testChatError: "Tu asistente no ha podido responder. Inténtalo de nuevo.",
     appearanceLabel: "Apariencia",
     petColorLabel: "Color",
@@ -1248,6 +1245,8 @@ const es = {
     featureOffGoogle: "Esta instancia no tiene credenciales de Google configuradas, así que aquí no se pueden conectar Calendar ni Gmail.",
     featureOffStripeConnect: "Esta instancia no tiene credenciales de Stripe Connect configuradas, así que aquí no se puede conectar Stripe.",
     featureOffVoice: "Esta instancia no tiene la voz (LiveKit) configurada, así que aquí no se pueden activar las llamadas de voz.",
+    featureOffVoiceAi: "Esta instancia no tiene una clave de OpenAI configurada, así que aquí no se pueden activar las llamadas de voz.",
+    featureOffAi: "Esta instancia no tiene la IA configurada, así que aquí el chat de prueba no puede responder.",
     coexistenceNumberInUse: "Este número ya está conectado a otro asistente.",
     coexistenceCancelled: "Cerraste la configuración de WhatsApp antes de terminar. No se conectó nada — puedes empezar de nuevo cuando quieras.",
     coexistenceMetaError: "Meta no pudo completar la configuración de WhatsApp:",
@@ -1678,7 +1677,7 @@ const es = {
     // Llamadas de voz (respuesta telefónica con IA)
     voiceCallsTitle: "Llamadas de voz",
     voiceCallsDescription:
-      "Responde las llamadas entrantes a tu número de WhatsApp Business con un asistente de voz con IA, con la misma personalidad y conocimiento que tu bot de chat. Al activarlo aparece el botón de llamada en tu número de WhatsApp; al desactivarlo desaparece. Las llamadas necesitan un plan de pago y tu propia clave de OpenAI: la llamada corre por tu clave, no por nuestra cuota.",
+      "Responde las llamadas entrantes a tu número de WhatsApp Business con un asistente de voz con IA, con la misma personalidad y conocimiento que tu bot de chat. Al activarlo aparece el botón de llamada en tu número de WhatsApp; al desactivarlo desaparece. Las llamadas necesitan un plan de pago y cuentan para tu presupuesto mensual de IA.",
     voiceCallsAiNotice:
       "Aviso legal: al inicio de cada llamada se informa a quien llama de que habla con un asistente de IA — obligatorio según la normativa europea (Reglamento de IA, art. 50).",
     voiceCallsEnable: "Responder llamadas con el asistente de IA",
@@ -1704,12 +1703,7 @@ const es = {
     voiceCallsLoading: "Cargando los ajustes de voz…",
     voiceCallsNeedsPlan:
       "Las llamadas de voz forman parte de los planes de pago. Mejora tu plan para activarlas.",
-    voiceCallsNeedsKey:
-      "Las llamadas de voz funcionan con tu propia clave de OpenAI. Añádela para activarlas. Mientras tanto, quien llame oye que no puedes atender y se le pide que escriba por WhatsApp.",
-    voiceCallsKeyFailing:
-      "OpenAI ha rechazado tu clave, así que las llamadas reciben el mensaje de aviso. Sustituye tu clave para volver a atender llamadas.",
     voiceCallsFixLinkPlan: "Ver planes",
-    voiceCallsFixLinkKey: "Ir a claves de IA",
     voicemailTitle: "Botón de llamada y buzón de voz",
     voicemailDescription:
       "Se configura en tu número automáticamente al activar las llamadas: primero el buzón de voz (si nadie contesta en 20 segundos, quien llama oye un breve aviso y puede dejar un mensaje que llega a esta conversación de WhatsApp) y después el propio botón de llamada.",
@@ -2239,8 +2233,8 @@ const va = {
     testChatTyping: "El teu assistent està escrivint",
     testChatYou: "Tu, com a client",
     testChatRateLimited: "Són molts missatges de prova. Torna-ho a provar d'ací a {seconds} s.",
-    testChatCapReached: "Has esgotat el pressupost d'IA gratuït, així que el xat de prova està en pausa. Afig la teua clau d'Anthropic per a continuar provant.",
-    testChatAddKey: "Afegir una clau d'IA",
+    testChatCapReached: "Este compte ha esgotat el seu pressupost mensual d'IA, així que el xat de prova està en pausa fins que es renove.",
+    testChatSeePlan: "Veure el teu pla",
     testChatError: "El teu assistent no ha pogut respondre. Torna-ho a provar.",
     appearanceLabel: "Aparença",
     petColorLabel: "Color",
@@ -2305,6 +2299,8 @@ const va = {
     featureOffGoogle: "Aquesta instància no té credencials de Google configurades, així que ací no es poden connectar Calendar ni Gmail.",
     featureOffStripeConnect: "Aquesta instància no té credencials de Stripe Connect configurades, així que ací no es pot connectar Stripe.",
     featureOffVoice: "Aquesta instància no té la veu (LiveKit) configurada, així que ací no es poden activar les trucades de veu.",
+    featureOffVoiceAi: "Aquesta instància no té una clau d'OpenAI configurada, així que ací no es poden activar les trucades de veu.",
+    featureOffAi: "Aquesta instància no té la IA configurada, així que ací el xat de prova no pot respondre.",
     coexistenceNumberInUse: "Este número ja està connectat a un altre assistent.",
     coexistenceCancelled: "Has tancat la configuració de WhatsApp abans d'acabar. No s'ha connectat res — pots tornar a començar quan vullgues.",
     coexistenceMetaError: "Meta no ha pogut completar la configuració de WhatsApp:",
@@ -2735,7 +2731,7 @@ const va = {
     // Trucades de veu (resposta telefònica amb IA)
     voiceCallsTitle: "Trucades de veu",
     voiceCallsDescription:
-      "Respon les trucades entrants al teu número de WhatsApp Business amb un assistent de veu amb IA, amb la mateixa personalitat i coneixement que el teu bot de xat. En activar-ho apareix el botó de trucada al teu número de WhatsApp; en desactivar-ho desapareix. Les trucades necessiten un pla de pagament i la teua pròpia clau d'OpenAI: la trucada corre per la teua clau, no per la nostra quota.",
+      "Respon les trucades entrants al teu número de WhatsApp Business amb un assistent de veu amb IA, amb la mateixa personalitat i coneixement que el teu bot de xat. En activar-ho apareix el botó de trucada al teu número de WhatsApp; en desactivar-ho desapareix. Les trucades necessiten un pla de pagament i compten per al teu pressupost mensual d'IA.",
     voiceCallsAiNotice:
       "Avís legal: a l'inici de cada trucada s'informa a qui truca que parla amb un assistent d'IA — obligatori segons la normativa europea (Reglament d'IA, art. 50).",
     voiceCallsEnable: "Respondre trucades amb l'assistent d'IA",
@@ -2761,12 +2757,7 @@ const va = {
     voiceCallsLoading: "Carregant els ajustos de veu…",
     voiceCallsNeedsPlan:
       "Les trucades de veu formen part dels plans de pagament. Millora el teu pla per a activar-les.",
-    voiceCallsNeedsKey:
-      "Les trucades de veu funcionen amb la teua pròpia clau d'OpenAI. Afig-la per a activar-les. Mentrestant, qui telefone sent que no pots atendre i se li demana que escriga per WhatsApp.",
-    voiceCallsKeyFailing:
-      "OpenAI ha rebutjat la teua clau, així que les trucades reben el missatge d'avís. Substituïx la teua clau per a tornar a atendre trucades.",
     voiceCallsFixLinkPlan: "Vore plans",
-    voiceCallsFixLinkKey: "Anar a les claus d'IA",
     voicemailTitle: "Botó de trucada i bústia de veu",
     voicemailDescription:
       "Es configura al teu número automàticament en activar les telefonades: primer la bústia de veu (si ningú contesta en 20 segons, qui telefona sent un breu avís i pot deixar un missatge que arriba a esta conversa de WhatsApp) i després el mateix botó de trucada.",

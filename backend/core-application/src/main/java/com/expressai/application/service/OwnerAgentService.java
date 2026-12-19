@@ -231,7 +231,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         result = ai.process(
             new Request(botContext, historyForAi, text, continuation, outcomes, allowTools));
       } catch (com.expressai.application.spend.AiSpendRefusedException refused) {
-        // The allowance ran out, or the owner's own key failed, during the turn.
+        // The allowance ran out during the turn.
         reply = spendCapReply(bot);
         break;
       } catch (RuntimeException ex) {
@@ -962,15 +962,15 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
 
   private static String spendCapReply(Bot bot) {
     if (isEnglish(bot)) {
-      return "Your account has used this month's free AI allowance (or your own AI key "
-          + "isn't working), so I'm paused. Customer AI replies are paused too; you can still "
-          + "answer them yourself. Add or fix your AI key at "
-          + "app.expressai.bot/dashboard/billing to bring me back.";
+      return "Your account has used this month's AI allowance, so I'm paused. Customer AI "
+          + "replies are paused too; you can still answer them yourself. See your plan at "
+          + "app.expressai.bot/dashboard/billing to bring me back, or I'm back when the "
+          + "month resets.";
     }
-    return "Tu cuenta ha usado la asignación de IA gratuita de este mes (o tu clave de IA "
-        + "propia no funciona), así que estoy en pausa. Las respuestas con IA a clientes "
-        + "también están en pausa; puedes seguir respondiéndoles tú. Añade o corrige tu clave "
-        + "de IA en app.expressai.bot/dashboard/billing para que vuelva.";
+    return "Tu cuenta ha usado la asignación de IA de este mes, así que estoy en pausa. Las "
+        + "respuestas con IA a clientes también están en pausa; puedes seguir respondiéndoles "
+        + "tú. Mira tu plan en app.expressai.bot/dashboard/billing para que vuelva, o volveré "
+        + "cuando se renueve el mes.";
   }
 
   private static String failureReply(Bot bot, Conversation thread) {

@@ -221,7 +221,7 @@ def _is_live() -> bool:
     return VOICE_ENGINE == "live"
 
 
-def _build_session(backend_instructions: str = "", openai_api_key: str | None = None) -> AgentSession:
+def _build_session(backend_instructions: str = "") -> AgentSession:
     """One place where the model is configured, so both session sites — the real call and the
     fallback-line session — behave identically.
 
@@ -233,13 +233,12 @@ def _build_session(backend_instructions: str = "", openai_api_key: str | None = 
     tool rules — see the backend's ``BuildVoiceSessionContextService``); the realtime engine
     ignores it, and the fallback session passes none.
 
-    ``openai_api_key`` is the key ``/session`` handed back for this call — the owner's own when
-    they have one (spec ai-provider-keys). Every OpenAI model of the call is built with it; ``None``
-    leaves the plugins on their environment key. It is never logged."""
+    Every OpenAI model of the call runs on the instance's own ``OPENAI_API_KEY``, which the plugins
+    read from the environment; no key travels in ``/session``."""
     session = (
-        _build_live_session(backend_instructions, openai_api_key)
+        _build_live_session(backend_instructions)
         if _is_live()
-        else _build_realtime_session(openai_api_key)
+        else _build_realtime_session()
     )
     session.on("function_tools_executed", _log_tools_executed)
     return session
@@ -316,7 +315,7 @@ class _TracedGPTLiveModel(GPTLiveModel):
         return live_session
 
 
-def _build_live_session(backend_instructions: str, openai_api_key: str | None = None) -> AgentSession:
+def _build_live_session(backend_instructions: str) -> AgentSession:
     """GPT-Live owns turn detection and barge-in itself (the LiveKit adapter's interrupt() and
     truncate() are no-ops), so none of the VAD / noise-reduction / interruption tuning in
     ``_build_realtime_session`` applies here. LiveKit's own BVCTelephony cancellation still runs
@@ -333,23 +332,16 @@ def _build_live_session(backend_instructions: str, openai_api_key: str | None = 
             voice=REALTIME_VOICE,
             delegation="responses",
             responses_options=responses,
-            **_api_key_kwargs(openai_api_key),
         ),
-        tts=_build_tts(openai_api_key),
+        tts=_build_tts(),
     )
 
 
-def _api_key_kwargs(openai_api_key: str | None) -> dict:
-    """``api_key=`` only when the call came with a key, so an absent one leaves the plugin on its
-    own environment lookup instead of overriding it with ``None``."""
-    return {"api_key": openai_api_key} if openai_api_key else {}
+def _build_tts():
+    return openai.TTS(model=TTS_MODEL, voice=TTS_VOICE)
 
 
-def _build_tts(openai_api_key: str | None = None):
-    return openai.TTS(model=TTS_MODEL, voice=TTS_VOICE, **_api_key_kwargs(openai_api_key))
-
-
-def _build_fallback_session(openai_api_key: str | None = None) -> AgentSession:
+def _build_fallback_session() -> AgentSession:
     """The session that speaks ``FALLBACK_LINE``.
 
     Realtime: the same session as a real call, so the two sites behave identically. Live: TTS
@@ -357,18 +349,17 @@ def _build_fallback_session(openai_api_key: str | None = None) -> AgentSession:
     GPT-Live connection would be opened and paid for just to say one line; ``say()`` needs
     nothing but the TTS."""
     if _is_live():
-        return AgentSession(tts=_build_tts(openai_api_key))
-    return _build_realtime_session(openai_api_key)
+        return AgentSession(tts=_build_tts())
+    return _build_realtime_session()
 
 
-def _build_realtime_session(openai_api_key: str | None = None) -> AgentSession:
+def _build_realtime_session() -> AgentSession:
     return AgentSession(
         llm=openai.realtime.RealtimeModel(
             model=REALTIME_MODEL,
             voice=REALTIME_VOICE,
             turn_detection=_turn_detection(),
             input_audio_noise_reduction=INPUT_NOISE_REDUCTION,
-            **_api_key_kwargs(openai_api_key),
         ),
         turn_handling=agents.TurnHandlingOptions(
             interruption=agents.InterruptionOptions(
@@ -423,7 +414,6 @@ async def _say_and_hangup(
     ctx: agents.JobContext,
     participant: rtc.RemoteParticipant,
     line: str,
-    openai_api_key: str | None = None,
 ) -> None:
     """Never leave a caller in silence: speak one honest line, then end the call.
 
@@ -438,7 +428,7 @@ async def _say_and_hangup(
     ``handle.exception()`` afterwards; the wait is bounded; and the hang-up runs no matter what
     fails above it — including ``aclose()`` — because the one non-negotiable is that the SIP leg
     is dropped."""
-    session = _build_fallback_session(openai_api_key)
+    session = _build_fallback_session()
     try:
         await session.start(
             room=ctx.room,
@@ -1061,8 +1051,6 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         "caller": None,
         "conversation_id": None,
         "session": None,
-        # Whose OpenAI key the call ran on, as /session said (PLATFORM until it answers).
-        "paid_by": "PLATFORM",
     }
 
     async def _post_call_record(_reason: str = "") -> None:
@@ -1120,7 +1108,6 @@ async def entrypoint(ctx: agents.JobContext) -> None:
                 conversation_id=conversation_id,
                 called=called,
                 caller=caller,
-                paid_by=call_state["paid_by"],
             )
         except Exception:
             log.exception(
@@ -1154,7 +1141,6 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         return
 
     call_state["conversation_id"] = session_ctx.conversation_id
-    call_state["paid_by"] = session_ctx.paid_by
 
     if _is_live() and not session_ctx.voice_instructions:
         # A backend from before the GPT-Live split (spec 2026-09-14) sends no voice prompt. The
@@ -1164,15 +1150,10 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             "live engine refused: /session returned no voiceInstructions for conversation=%s",
             session_ctx.conversation_id,
         )
-        await _say_and_hangup(
-            ctx, sip_participant, FALLBACK_LINE, openai_api_key=session_ctx.openai_api_key
-        )
+        await _say_and_hangup(ctx, sip_participant, FALLBACK_LINE)
         return
 
-    session = _build_session(
-        backend_instructions=session_ctx.backend_instructions,
-        openai_api_key=session_ctx.openai_api_key,
-    )
+    session = _build_session(backend_instructions=session_ctx.backend_instructions)
     call_state["session"] = session
     agent_instructions = (
         session_ctx.voice_instructions if _is_live() else session_ctx.instructions
@@ -1216,9 +1197,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         call_state["failed"] = True
         log.exception("voice session failed for conversation=%s", session_ctx.conversation_id)
         await session.aclose()
-        await _say_and_hangup(
-            ctx, sip_participant, FALLBACK_LINE, openai_api_key=session_ctx.openai_api_key
-        )
+        await _say_and_hangup(ctx, sip_participant, FALLBACK_LINE)
         closing["done"] = True
 
 

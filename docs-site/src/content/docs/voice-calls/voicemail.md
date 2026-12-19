@@ -21,6 +21,6 @@ Open **Settings**, **Automations**, **Voice calls** and find **Call button & voi
 
 Save any greeting-name changes before selecting **Re-apply**. The button is unavailable while setup or turn-off is running, or while the greeting differs from its saved value. If setup fails again, share the error text with support, without account credentials.
 
-Changing the bot's name, language or connected number triggers a new announcement automatically while voice calls are on. Check the status again after those changes and test from another account. If your own OpenAI key is missing or stops working, a new announcement can fail; fix the key under **Your AI keys** on the Billing page, then select **Re-apply**.
+Changing the bot's name, language or connected number triggers a new announcement automatically while voice calls are on. Check the status again after those changes and test from another account. If the instance's OpenAI key is missing or stops working, a new announcement can fail; ask whoever runs your instance to fix it, then select **Re-apply**.
 
 Return to [voice setup](/voice-calls/setup/) to check the complete calling flow.

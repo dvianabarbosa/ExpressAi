@@ -13,9 +13,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.expressai.application.port.out.SpeechSynthesisGateway;
 import com.expressai.application.port.out.SpeechSynthesisGateway.SynthesizedSpeech;
 import com.expressai.application.port.out.VoicemailProvisioningException;
-import com.expressai.application.spend.AiKeyUnavailableException;
 import com.expressai.application.spend.SpendAttribution;
-import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.PaidBy;
 import com.expressai.external.ai.RecordingCredentials;
 import java.util.ArrayList;
@@ -36,7 +34,7 @@ class OpenAiSpeechSynthesisGatewayTest {
 
   private MockRestServiceServer server;
   private OpenAiSpeechSynthesisGateway gateway;
-  private final RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
+  private final RecordingCredentials credentials = RecordingCredentials.platformOnly();
   private final List<PaidBy> paidBy = new ArrayList<>();
 
   @BeforeEach
@@ -53,10 +51,10 @@ class OpenAiSpeechSynthesisGatewayTest {
   }
 
   @Test
-  void anOwnerAttributedAnnouncementUsesTheOwnersKeyAndRecordsTheOwnerAsPayer() {
+  void anAnnouncementUsesThePlatformKeyAndRecordsThePlatformAsPayer() {
     byte[] ogg = OggOpusDurationTest.oggWithLastGranule(48_000L * 5);
     server.expect(requestTo("https://api.openai.test/v1/audio/speech"))
-        .andExpect(header("Authorization", "Bearer " + RecordingCredentials.OWNER_KEY))
+        .andExpect(header("Authorization", "Bearer " + RecordingCredentials.PLATFORM_KEY))
         .andRespond(withSuccess(ogg, MediaType.parseMediaType("audio/ogg")));
 
     try (var scope = SpendAttribution.forBot("b1")) {
@@ -64,23 +62,7 @@ class OpenAiSpeechSynthesisGatewayTest {
     }
 
     server.verify();
-    assertThat(paidBy).containsExactly(PaidBy.OWNER);
-  }
-
-  @Test
-  void aRevokedOwnerKeyIsMarkedFailingAndNeverRetriedOnThePlatformKey() {
-    server.expect(ExpectedCount.once(), requestTo("https://api.openai.test/v1/audio/speech"))
-        .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"error\":{\"message\":\"Incorrect API key provided\"}}"));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      assertThatThrownBy(() -> gateway.synthesize("Hola", "es"))
-          .isInstanceOf(AiKeyUnavailableException.class);
-    }
-
-    server.verify();
-    assertThat(credentials.failures).containsExactly(AiKeyFailureReason.INVALID_KEY);
+    assertThat(paidBy).containsExactly(PaidBy.PLATFORM);
   }
 
   @Test

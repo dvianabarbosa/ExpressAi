@@ -20,29 +20,15 @@ There is no free plan. A new account sits on a free tier meant for setting up an
 
 Prices exclude VAT. The Stripe checkout shows the final amount and terms before you pay.
 
-## AI allowance and your own AI keys
+## AI allowance
 
-Every plan, free or paid, includes an AI allowance of **USD 2** each month. It covers the AI work ExpressAi pays for: customer replies on every channel, voice-note transcription, the owner assistant and its background tasks, Instagram Lab generation, website knowledge refreshes and the test chat. The **AI budget this month** bar on the Billing page shows how much is used. Work done with your own AI keys, described below, is not counted.
+Every account has an AI allowance each month, set by its plan. It covers the AI work ExpressAi pays for: customer replies on every channel, voice-note transcription, voice calls, the owner assistant and its background tasks, Instagram Lab generation, website knowledge refreshes and the test chat. On ExpressAi's hosted service the default is **USD 2** on the free tier, **USD 5** on Basic, **USD 15** on Pro and **USD 40** on Business; whoever runs your instance can set other amounts, and an instance without billing may have no limit at all. The **AI budget this month** bar on the Billing page shows how much is used, and does not appear when your account has no limit.
 
 - At 80%, a notice appears at the top of the dashboard and you receive an email.
-- At 100%, you receive a second email and AI pauses until the 1st of next month (Madrid time), unless you have added your own Anthropic key. Each customer who writes while it is paused gets one short message, once per conversation per month, and then no further automatic replies. That message is visible in the conversation and never mentions money or keys.
-- While paused, you can still answer customers yourself from the dashboard. Commands, catalog, checkout and referral codes keep working because they do not use AI. The owner assistant and the test chat reply that the allowance is used and point you to the AI keys, and Instagram Lab refuses new AI generations.
+- At 100%, you receive a second email and AI pauses until the 1st of next month (Madrid time), or until you move to a plan with a bigger allowance. Each customer who writes while it is paused gets one short message, once per conversation per month, and then no further automatic replies. That message is visible in the conversation and never mentions money.
+- While paused, you can still answer customers yourself from the dashboard. Commands, catalog, checkout and referral codes keep working because they do not use AI. The owner assistant and the test chat reply that the allowance is used and point you to the Billing page, and Instagram Lab refuses new AI generations.
 
-### Your AI keys
-
-**Your AI keys**, on the Billing page, lets you add a key from each provider. Once you add one, that provider's work runs on your key and is billed by the provider to your own account, not counted against the allowance.
-
-| Key | What it unlocks |
-| --- | --- |
-| Anthropic | AI replies to customers, the owner assistant, the test chat, Instagram Lab text and website knowledge, once the free allowance is used |
-| OpenAI | Voice notes and voice calls. Voice calls need a paid plan and your own OpenAI key |
-| Gemini | AI image designs in Instagram Lab. Template designs keep working without it |
-
-ExpressAi tests a key with the provider before saving it. It is stored encrypted and only its last four characters are ever shown. Use **Replace key** to change it and **Remove** to delete it.
-
-If a provider refuses your key later (revoked, mistyped, or out of credit), ExpressAi never uses its own key as a replacement. The key shows **Not working**, you receive one email and a notice on the dashboard, and that provider's features pause until you replace the key.
-
-Accounts that already had no AI limit before own keys existed keep it for 30 days. The dashboard shows the date from which your own Anthropic key is needed, and you receive an email at the start and one a week before the end.
+You cannot add AI keys of your own: every AI call runs on the instance's keys and counts against the allowance. Voice calls need a paid plan.
 
 ## Upgrade
 

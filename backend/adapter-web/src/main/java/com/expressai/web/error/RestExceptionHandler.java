@@ -50,49 +50,16 @@ public class RestExceptionHandler {
     return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("conflict", ex.getMessage()));
   }
 
-  /** An AI call was refused: the account used its platform allowance without an own key, or its
-   *  own key is failing (specs spend-cap and ai-provider-keys). The dashboard shows the message
-   *  as-is, so it speaks to the owner and points at the AI keys settings. */
+  /** An AI call was refused: the account used its monthly AI allowance, or the instance has no
+   *  key for the provider (specs spend-cap and ai-allowance). The dashboard shows the message
+   *  as-is, so it speaks to the owner and points at the billing page. */
   @ExceptionHandler(com.expressai.application.spend.AiSpendRefusedException.class)
   ResponseEntity<ApiError> handleSpendRefused(
       com.expressai.application.spend.AiSpendRefusedException ex) {
-    String provider = providerName(ex.provider());
-    String message = ex instanceof com.expressai.application.spend.AiKeyUnavailableException
-        ? "Your own " + provider + " key is not working. Check it in Settings > Billing > AI keys."
-        : "This account has used its free monthly AI allowance. Add your own " + provider
-            + " key in Settings > Billing > AI keys to keep using this feature.";
-    return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED)
-        .body(ApiError.of("spend_cap_reached", message));
-  }
-
-  /** The provider refused the key being saved; nothing was stored. */
-  @ExceptionHandler(com.expressai.application.spend.AiKeyRejectedException.class)
-  ResponseEntity<ApiError> handleAiKeyRejected(
-      com.expressai.application.spend.AiKeyRejectedException ex) {
-    String why = switch (ex.reason()) {
-      case INVALID_KEY -> "it is not a valid key";
-      case NO_CREDIT -> "the account has no credit";
-      case PERMISSION -> "the key is not allowed to do this";
-    };
-    return ResponseEntity.badRequest().body(ApiError.of("ai_key_rejected",
-        providerName(ex.provider()) + " rejected this key: " + why + "."));
-  }
-
-  /** The provider could not be reached to test the key; nothing was stored. */
-  @ExceptionHandler(com.expressai.application.spend.AiKeyTestUnavailableException.class)
-  ResponseEntity<ApiError> handleAiKeyTestUnavailable(
-      com.expressai.application.spend.AiKeyTestUnavailableException ex) {
-    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ApiError.of(
-        "ai_key_unreachable",
-        "Could not reach " + providerName(ex.provider()) + " to test the key. Try again."));
-  }
-
-  private static String providerName(com.expressai.domain.enums.AiProvider provider) {
-    return switch (provider) {
-      case ANTHROPIC -> "Anthropic";
-      case OPENAI -> "OpenAI";
-      case GEMINI -> "Gemini";
-    };
+    return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(ApiError.of(
+        "spend_cap_reached",
+        "This account has used its monthly AI allowance. Upgrade your plan in Settings > Billing"
+            + " or wait until it resets."));
   }
 
   @ExceptionHandler(BotNotFoundException.class)

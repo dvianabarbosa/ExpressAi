@@ -134,20 +134,14 @@ class SpendRepositoriesIT extends AbstractPostgresIntegrationTest {
   }
 
   @Test
-  void budgetCountsOnlyWhatThePlatformPaidAndReadsTheGraceDate() {
+  void budgetCountsOnlyWhatThePlatformPaid() {
     Instant month = WINDOWS.monthStart();
     events.append(NOW.minusSeconds(60), "b1", chat(), 1_500);
     events.append(NOW.minusSeconds(50), "b1", chat().paidBy(PaidBy.OWNER), 30_000_000);
-    Instant grace = NOW.plusSeconds(86_400).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-    jdbc.update("UPDATE users SET platform_ai_grace_until = ? WHERE id = 'u1'",
-        java.sql.Timestamp.from(grace));
 
     var account = budgets.forBot("b1", month).orElseThrow();
 
     assertThat(account.meteredMicros()).isEqualTo(1_500);
-    assertThat(account.graceUntil()).isEqualTo(grace);
-    jdbc.update("UPDATE users SET platform_ai_grace_until = NULL WHERE id = 'u1'");
-    assertThat(budgets.forUser("u1", month).orElseThrow().graceUntil()).isNull();
   }
 
   @Test

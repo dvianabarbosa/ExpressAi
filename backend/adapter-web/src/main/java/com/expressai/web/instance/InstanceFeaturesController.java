@@ -71,6 +71,6 @@ public class InstanceFeaturesController {
       boolean platformMail,
       PlatformAi platformAi) {}
 
-  /** Platform-held AI keys, per provider. Without one an owner supplies their own. */
+  /** The instance's AI keys, per provider. Without one that provider's AI features are off. */
   public record PlatformAi(boolean anthropic, boolean openai, boolean gemini) {}
 }

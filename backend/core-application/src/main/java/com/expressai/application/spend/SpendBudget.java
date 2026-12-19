@@ -3,17 +3,10 @@ package com.expressai.application.spend;
 import java.time.Instant;
 
 /** One account's AI spend against its monthly cap, in micro-USD. {@code spentMicros} is what the
- *  PLATFORM paid; calls on the owner's own keys never count. {@code capMicros} is null when the
- *  account is uncapped. {@code resetsAt} is the start of next month on the spend clock.
- *  {@code graceUntil} is the end of the account's notice period, or null when it has none (or it
- *  is over). */
+ *  instance's keys spent. {@code capMicros} is null when the account is uncapped.
+ *  {@code resetsAt} is the start of next month on the spend clock. */
 public record SpendBudget(String userId, String email, String language, long spentMicros,
-    Long capMicros, String period, Instant resetsAt, Instant graceUntil) {
-
-  public SpendBudget(String userId, String email, String language, long spentMicros,
-      Long capMicros, String period, Instant resetsAt) {
-    this(userId, email, language, spentMicros, capMicros, period, resetsAt, null);
-  }
+    Long capMicros, String period, Instant resetsAt) {
 
   public boolean capped() {
     return capMicros != null;

@@ -37,7 +37,7 @@ openssl rand -base64 32   # EXPRESSAI_SECRET_KEY
 Use hex for `POSTGRES_PASSWORD`: it ends up inside a database URL.
 
 `EXPRESSAI_SECRET_KEY` encrypts the secrets the backend stores in the database (per-bot SMTP
-passwords, owners' AI keys). **Back it up.** If you lose it those stored secrets cannot be read
+passwords). **Back it up.** If you lose it those stored secrets cannot be read
 again and owners have to enter them anew.
 
 For a trial on your own machine leave `PUBLIC_APP_URL=http://localhost:3001`. For a real instance

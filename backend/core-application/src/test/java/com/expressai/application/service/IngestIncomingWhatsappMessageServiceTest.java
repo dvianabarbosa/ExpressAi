@@ -256,7 +256,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("conv-1", "msg-u-1", "msg-a-1");
     when(integrations.findByBotId(BOT_ID)).thenReturn(List.of());
-    when(ai.processMessage(any())).thenThrow(new com.expressai.application.spend.AiKeyUnavailableException(
+    when(ai.processMessage(any())).thenThrow(new com.expressai.application.spend.SpendCapReachedException("b1",
         com.expressai.domain.enums.AiProvider.ANTHROPIC));
     when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
     when(whatsapp.sendText(eq(PHONE_NUMBER_ID), eq(SENDER), anyString())).thenReturn("wa-out-1");
@@ -281,8 +281,8 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(whatsapp.fetchAudioMedia(PHONE_NUMBER_ID, "media-abc"))
         .thenReturn(new AudioMedia("base64audio", "audio/ogg"));
     when(transcription.transcribe("base64audio", "audio/ogg")).thenThrow(
-        new com.expressai.application.spend.AiKeyUnavailableException(
-            com.expressai.domain.enums.AiProvider.OPENAI));
+        new com.expressai.application.spend.SpendCapReachedException("b1",
+        com.expressai.domain.enums.AiProvider.OPENAI));
     when(clock.now()).thenReturn(NOW);
     when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("conv-1", "msg-u-1", "msg-a-1");

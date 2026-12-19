@@ -19,7 +19,7 @@ one; a backup nobody has restored is a guess.
 Also keep, outside the server and in a safe place:
 
 - `.env`, `backend.env`, `web.env` and `voice.env`, especially **`EXPRESSAI_SECRET_KEY`**. The
-  encrypted secrets inside the database dump (owners' SMTP passwords and AI keys) are unreadable
+  encrypted secrets inside the database dump (owners' SMTP passwords) are unreadable
   without it.
 - Files your owners uploaded, if you configured S3: they live in your bucket, not in the database.
 

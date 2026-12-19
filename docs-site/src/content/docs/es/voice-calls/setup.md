@@ -24,7 +24,7 @@ Desactiva **Responder llamadas con el asistente de IA** y guarda los cambios. El
 
 ## Conocer los límites
 
-Las llamadas de voz requieren un plan de pago y tu propia clave de OpenAI (añádela en **Your AI keys**, en la página de Billing); la llamada se ejecuta con tu clave y OpenAI la factura a tu cuenta. Sin ambas cosas, el interruptor no se puede activar y indica qué falta, y quien llama oye que no puedes atender. Consulta [planes y uso](/es/billing/plans-and-usage/).
+Las llamadas de voz requieren un plan de pago y que la instancia tenga una clave de OpenAI configurada: la llamada se ejecuta con la clave de la instancia y cuenta para tu presupuesto mensual de IA. Sin ambas cosas, el interruptor no se puede activar y indica qué falta, y quien llama oye que no puedes atender. Consulta [planes y uso](/es/billing/plans-and-usage/).
 
 Las llamadas son solo entrantes: el asistente no llama a clientes ni a posibles clientes. La transferencia en vivo a una persona no está implementada. Aunque el panel incluye **Transferir a una persona**, un número de móvil y campos de disponibilidad, no confíes en ellos para conectar una llamada en vivo. El traspaso a una persona es una solicitud de seguimiento, no una transferencia telefónica.
 

@@ -18,12 +18,12 @@ public class SpendProperties {
   /** Keyed by the model id the gateway sends. */
   private Map<String, Price> prices = new LinkedHashMap<>();
   private Alerts alerts = new Alerts();
-  /** Monthly platform AI allowance per plan (users.plan), USD. A plan with no entry uses the FREE
-   *  value; users.spend_cap_micros overrides per account, negative = uncapped (specs
-   *  2026-10-06-spend-cap and ai-provider-keys). */
-  private Map<String, Double> monthlyCapsUsd = new LinkedHashMap<>();
-  /** Where the owner's spend-cap emails point. */
-  private String dashboardUrl = "http://localhost:8080/dashboard/billing#ai-keys";
+  /** Monthly AI allowance per plan (users.plan), USD, as the operator wrote it: blank means "not
+   *  set" (see {@code SpendConfig}); users.spend_cap_micros overrides per account, negative =
+   *  uncapped (specs 2026-10-06-spend-cap and ai-allowance). */
+  private Map<String, String> monthlyCapsUsd = new LinkedHashMap<>();
+  /** Where the owner's spend-cap emails point: the billing page. */
+  private String dashboardUrl = "http://localhost:8080/dashboard/billing";
 
   public static class Price {
     private double inputPerMtok;
@@ -70,8 +70,8 @@ public class SpendProperties {
   public void setVoiceUsdPerMinute(double v) { voiceUsdPerMinute = v; }
   public Map<String, Price> getPrices() { return prices; }
   public void setPrices(Map<String, Price> v) { prices = v; }
-  public Map<String, Double> getMonthlyCapsUsd() { return monthlyCapsUsd; }
-  public void setMonthlyCapsUsd(Map<String, Double> v) { monthlyCapsUsd = v; }
+  public Map<String, String> getMonthlyCapsUsd() { return monthlyCapsUsd; }
+  public void setMonthlyCapsUsd(Map<String, String> v) { monthlyCapsUsd = v; }
   public String getDashboardUrl() { return dashboardUrl; }
   public void setDashboardUrl(String v) { dashboardUrl = v; }
   public Alerts getAlerts() { return alerts; }

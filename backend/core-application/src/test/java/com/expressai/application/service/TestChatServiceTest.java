@@ -177,7 +177,7 @@ class TestChatServiceTest {
 
   @Test
   void aRefusalDuringTheCallIsTheSameAnswerAsTheCheck() {
-    when(ai.processMessage(any())).thenThrow(new com.expressai.application.spend.AiKeyUnavailableException(
+    when(ai.processMessage(any())).thenThrow(new com.expressai.application.spend.SpendCapReachedException("b1",
         com.expressai.domain.enums.AiProvider.ANTHROPIC));
 
     assertThat(service.reply(say("hola"))).isInstanceOf(SpendCapReached.class);

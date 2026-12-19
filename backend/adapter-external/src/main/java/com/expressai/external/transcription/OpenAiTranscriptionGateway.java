@@ -7,7 +7,6 @@ import com.expressai.application.spend.AiCredentials;
 import com.expressai.application.spend.SpendFeature;
 import com.expressai.application.spend.UsageRecord;
 import com.expressai.domain.enums.AiProvider;
-import com.expressai.external.ai.ProviderKeyErrors;
 import java.util.Base64;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
@@ -61,14 +60,13 @@ public class OpenAiTranscriptionGateway implements TranscriptionGateway {
     form.add("response_format", "verbose_json");
 
     AiCredential credential = credentials.resolve(AiProvider.OPENAI);
-    TranscriptionResponse response = ProviderKeyErrors.call(AiProvider.OPENAI, credentials,
-        credential, () -> client.post()
-            .uri(PATH)
-            .header("Authorization", "Bearer " + credential.apiKey())
-            .contentType(MediaType.MULTIPART_FORM_DATA)
-            .body(form)
-            .retrieve()
-            .body(TranscriptionResponse.class));
+    TranscriptionResponse response = client.post()
+        .uri(PATH)
+        .header("Authorization", "Bearer " + credential.apiKey())
+        .contentType(MediaType.MULTIPART_FORM_DATA)
+        .body(form)
+        .retrieve()
+        .body(TranscriptionResponse.class);
 
     if (response != null && response.duration != null) {
       usageMeter.record(UsageRecord.units(SpendFeature.TRANSCRIPTION, "openai", MODEL,

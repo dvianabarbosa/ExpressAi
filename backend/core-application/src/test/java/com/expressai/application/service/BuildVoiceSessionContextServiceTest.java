@@ -16,12 +16,10 @@ import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.spend.AiCredential;
 import com.expressai.application.spend.AiCredentials;
-import com.expressai.application.spend.AiKeyUnavailableException;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.application.spend.SpendCapReachedException;
 import com.expressai.application.spend.SpendGuard;
 import com.expressai.domain.entity.Bot;
-import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.PaidBy;
 import com.expressai.domain.entity.Conversation;
@@ -371,37 +369,31 @@ class BuildVoiceSessionContextServiceTest {
         .isInstanceOf(CapabilityNotProvisionedException.class);
   }
 
-  // --- Whose OpenAI key the call runs on (spec ai-provider-keys) ---
+  // --- Who may take a voice call (spec ai-allowance) ---
 
-  private static SpendGuard voiceGuard(boolean planAllowed, boolean platformAllowed) {
+  private static SpendGuard voiceGuard(boolean planAllowed, boolean capReached) {
     return new SpendGuard() {
       @Override
       public boolean platformCapReached(String botId) {
-        return false;
+        return capReached;
       }
 
       @Override
       public boolean voicePlanAllowed(String botId) {
         return planAllowed;
       }
-
-      @Override
-      public boolean platformVoiceAllowed(String botId) {
-        return platformAllowed;
-      }
     };
   }
 
-  /** Answers {@code resolveContinuing(OPENAI)} the way {@code AiCredentialsService} would, and
-   *  remembers which bot the thread was attributed to when it was asked. */
+  /** Answers {@code resolveContinuing(OPENAI)} the way {@code AiCredentialsService} would for an
+   *  instance with or without an OpenAI key, and remembers which bot the thread was attributed to
+   *  when it was asked. */
   private static final class FakeCredentials implements AiCredentials {
-    private final AiCredential answer;
-    private final boolean failing;
+    private final boolean keyConfigured;
     String attributedTo;
 
-    FakeCredentials(AiCredential answer, boolean failing) {
-      this.answer = answer;
-      this.failing = failing;
+    FakeCredentials(boolean keyConfigured) {
+      this.keyConfigured = keyConfigured;
     }
 
     @Override
@@ -413,14 +405,11 @@ class BuildVoiceSessionContextServiceTest {
     public AiCredential resolveContinuing(AiProvider provider) {
       assertThat(provider).isEqualTo(AiProvider.OPENAI);
       attributedTo = SpendAttribution.currentBotId().orElse(null);
-      if (failing) {
-        throw new AiKeyUnavailableException(provider);
+      if (!keyConfigured) {
+        throw new SpendCapReachedException(attributedTo, provider);
       }
-      return answer;
+      return new AiCredential("sk-instance-secret", PaidBy.PLATFORM);
     }
-
-    @Override
-    public void markFailing(AiProvider provider, AiKeyFailureReason reason) {}
   }
 
   private BuildVoiceSessionContextService voiceService(SpendGuard guard, AiCredentials credentials) {
@@ -431,10 +420,9 @@ class BuildVoiceSessionContextServiceTest {
   }
 
   @Test
-  void a_free_account_that_is_not_sponsored_gets_no_call_even_with_an_openai_key() {
-    FakeCredentials credentials =
-        new FakeCredentials(new AiCredential("sk-owner", PaidBy.OWNER), false);
-    BuildVoiceSessionContextService service = voiceService(voiceGuard(false, false), credentials);
+  void a_free_account_that_is_not_sponsored_gets_no_call() {
+    BuildVoiceSessionContextService service =
+        voiceService(voiceGuard(false, false), new FakeCredentials(true));
 
     assertThatThrownBy(() -> service.build(command(CALLED, CALLER)))
         .isInstanceOf(SpendCapReachedException.class)
@@ -443,50 +431,40 @@ class BuildVoiceSessionContextServiceTest {
   }
 
   @Test
-  void a_paid_account_without_an_openai_key_gets_no_call_once_its_notice_period_is_over() {
-    FakeCredentials credentials =
-        new FakeCredentials(new AiCredential("sk-platform", PaidBy.PLATFORM), false);
-    BuildVoiceSessionContextService service = voiceService(voiceGuard(true, false), credentials);
+  void a_paid_account_that_used_its_allowance_gets_no_call() {
+    BuildVoiceSessionContextService service =
+        voiceService(voiceGuard(true, true), new FakeCredentials(true));
+
+    assertThatThrownBy(() -> service.build(command(CALLED, CALLER)))
+        .isInstanceOf(SpendCapReachedException.class)
+        .extracting(e -> ((SpendCapReachedException) e).provider())
+        .isEqualTo(AiProvider.OPENAI);
+  }
+
+  @Test
+  void an_instance_without_an_openai_key_takes_no_call() {
+    BuildVoiceSessionContextService service =
+        voiceService(voiceGuard(true, false), new FakeCredentials(false));
 
     assertThatThrownBy(() -> service.build(command(CALLED, CALLER)))
         .isInstanceOf(SpendCapReachedException.class);
   }
 
   @Test
-  void a_paid_account_with_an_openai_key_gets_the_key_and_the_call_is_paid_by_the_owner() {
-    FakeCredentials credentials =
-        new FakeCredentials(new AiCredential("sk-owner", PaidBy.OWNER), false);
+  void a_paid_account_inside_its_allowance_gets_the_call_and_the_session_carries_no_key() {
+    FakeCredentials credentials = new FakeCredentials(true);
     BuildVoiceSessionContextService service = voiceService(voiceGuard(true, false), credentials);
 
     VoiceSessionContext ctx = service.build(command(CALLED, CALLER));
 
-    assertThat(ctx.openaiApiKey()).isEqualTo("sk-owner");
-    assertThat(ctx.paidBy()).isEqualTo(PaidBy.OWNER);
-    // The key lookup is attributed to the bot being called, like every other entry point.
+    assertThat(ctx.botId()).isEqualTo(BOT_ID.value());
+    // The key check is attributed to the bot being called, like every other entry point.
     assertThat(credentials.attributedTo).isEqualTo(BOT_ID.value());
     assertThat(SpendAttribution.currentBotId()).isEmpty();
-    assertThat(ctx.toString()).doesNotContain("sk-owner");
-  }
-
-  @Test
-  void a_failing_openai_key_refuses_the_call_instead_of_using_the_platform_key() {
-    FakeCredentials credentials = new FakeCredentials(null, true);
-    BuildVoiceSessionContextService service = voiceService(voiceGuard(true, true), credentials);
-
-    assertThatThrownBy(() -> service.build(command(CALLED, CALLER)))
-        .isInstanceOf(AiKeyUnavailableException.class);
-  }
-
-  @Test
-  void a_sponsored_account_or_one_in_its_notice_period_runs_the_call_on_the_platform_key() {
-    FakeCredentials credentials =
-        new FakeCredentials(new AiCredential("sk-platform", PaidBy.PLATFORM), false);
-    BuildVoiceSessionContextService service = voiceService(voiceGuard(true, true), credentials);
-
-    VoiceSessionContext ctx = service.build(command(CALLED, CALLER));
-
-    assertThat(ctx.openaiApiKey()).isEqualTo("sk-platform");
-    assertThat(ctx.paidBy()).isEqualTo(PaidBy.PLATFORM);
+    assertThat(java.util.Arrays.stream(VoiceSessionContext.class.getRecordComponents())
+        .map(java.lang.reflect.RecordComponent::getName))
+        .doesNotContain("openaiApiKey", "paidBy");
+    assertThat(ctx.toString()).doesNotContain("sk-instance-secret");
   }
 
   @Test
@@ -750,6 +728,37 @@ class BuildVoiceSessionContextServiceTest {
 
     assertThat(ctx.instructions()).contains("español de España");
     assertThat(ctx.instructions()).contains("vosotros");
+    assertThat(ctx.voiceInstructions()).contains("acento de España");
+  }
+
+  @Test
+  void a_bot_with_only_its_business_timezone_in_spain_still_gets_the_peninsular_accent() {
+    // The feature zones (reminder, cutoff, hours) are optional; bots.timezone is not. A Madrid
+    // bot that never configured a feature zone must not fall back to a Latin American accent.
+    Bot bot = zonelessVoiceBot();
+    bot.setTimezone("Europe/Madrid", NOW);
+
+    VoiceSessionContext ctx = serviceFor(bot).build(command(CALLED, CALLER));
+
+    assertThat(ctx.voiceInstructions()).contains("acento de España");
+  }
+
+  @Test
+  void a_latin_american_bot_is_not_told_to_sound_peninsular() {
+    Bot bot = zonelessVoiceBot();
+    bot.setTimezone("America/Mexico_City", NOW);
+
+    VoiceSessionContext ctx = serviceFor(bot).build(command(CALLED, CALLER));
+
+    assertThat(ctx.voiceInstructions()).doesNotContain("acento de España").doesNotContain("vosotros");
+  }
+
+  @Test
+  void the_voice_is_told_to_sound_cheerful_but_to_soften_for_an_upset_caller() {
+    VoiceSessionContext ctx = service().build(command(CALLED, CALLER));
+
+    assertThat(ctx.voiceInstructions()).contains("TONO DE VOZ").contains("alegre").contains("empatía");
+    assertThat(ctx.instructions()).contains("TONO DE VOZ");
   }
 
   @Test

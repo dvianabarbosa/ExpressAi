@@ -7,19 +7,13 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.expressai.application.spend.AiCredentials;
-import com.expressai.application.spend.AiKeyUnavailableException;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.application.spend.SpendCapReachedException;
-import com.expressai.domain.enums.AiKeyFailureReason;
 import com.expressai.domain.enums.PaidBy;
 import java.util.ArrayList;
-import org.springframework.http.HttpStatus;
-import org.springframework.test.web.client.ExpectedCount;
-import org.springframework.web.client.RestClientResponseException;
 import com.expressai.application.port.out.AiGateway;
 import com.expressai.application.port.out.AiGateway.AiRequest;
 import com.expressai.application.port.out.AiGateway.AiResult;
@@ -71,27 +65,8 @@ class AnthropicAiGatewayTest {
   }
 
   @Test
-  void anOwnerAttributedBotSendsTheOwnersKeyAndRecordsTheOwnerAsPayer() {
-    RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
-    anthropic.setCredentials(credentials);
-    List<PaidBy> paidBy = new ArrayList<>();
-    anthropic.setUsageMeter(usage -> paidBy.add(usage.paidBy()));
-    server.expect(requestTo("https://api.anthropic.test/v1/messages"))
-        .andExpect(header("x-api-key", RecordingCredentials.OWNER_KEY))
-        .andRespond(withSuccess("{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],"
-            + "\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}", MediaType.APPLICATION_JSON));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      assertThat(gateway.processMessage(simpleRequest()).reply()).isEqualTo("ok");
-    }
-
-    server.verify();
-    assertThat(paidBy).containsExactly(PaidBy.OWNER);
-  }
-
-  @Test
-  void anUnattributedCallSendsThePlatformKeyAndRecordsThePlatformAsPayer() {
-    RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
+  void aCallSendsThePlatformKeyAndRecordsThePlatformAsPayer() {
+    RecordingCredentials credentials = RecordingCredentials.platformOnly();
     anthropic.setCredentials(credentials);
     List<PaidBy> paidBy = new ArrayList<>();
     anthropic.setUsageMeter(usage -> paidBy.add(usage.paidBy()));
@@ -100,49 +75,12 @@ class AnthropicAiGatewayTest {
         .andRespond(withSuccess("{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],"
             + "\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}", MediaType.APPLICATION_JSON));
 
-    gateway.processMessage(simpleRequest());
+    try (var scope = SpendAttribution.forBot("b1")) {
+      assertThat(gateway.processMessage(simpleRequest()).reply()).isEqualTo("ok");
+    }
 
     server.verify();
     assertThat(paidBy).containsExactly(PaidBy.PLATFORM);
-  }
-
-  @Test
-  void aRevokedOwnerKeyIsMarkedFailingAndNeverRetriedOnThePlatformKey() {
-    RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
-    anthropic.setCredentials(credentials);
-    // Exactly one request may reach the provider: a second one (the platform key) would fail the
-    // mock server's expectation count.
-    server.expect(ExpectedCount.once(), requestTo("https://api.anthropic.test/v1/messages"))
-        .andExpect(header("x-api-key", RecordingCredentials.OWNER_KEY))
-        .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
-            .body("{\"error\":{\"message\":\"invalid x-api-key\"}}")
-            .contentType(MediaType.APPLICATION_JSON));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      assertThatThrownBy(() -> gateway.processMessage(simpleRequest()))
-          .isInstanceOf(AiKeyUnavailableException.class);
-      // The next call in the same turn is refused without any provider request.
-      assertThatThrownBy(() -> gateway.processMessage(simpleRequest()))
-          .isInstanceOf(AiKeyUnavailableException.class);
-    }
-
-    server.verify();
-    assertThat(credentials.failures).containsExactly(AiKeyFailureReason.INVALID_KEY);
-  }
-
-  @Test
-  void aProviderOutageOnTheOwnersKeyDoesNotMarkItFailing() {
-    RecordingCredentials credentials = RecordingCredentials.withOwnerKey();
-    anthropic.setCredentials(credentials);
-    server.expect(requestTo("https://api.anthropic.test/v1/messages"))
-        .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
-
-    try (var scope = SpendAttribution.forBot("b1")) {
-      assertThatThrownBy(() -> gateway.processMessage(simpleRequest()))
-          .isInstanceOf(RestClientResponseException.class);
-    }
-
-    assertThat(credentials.failures).isEmpty();
   }
 
   @Test

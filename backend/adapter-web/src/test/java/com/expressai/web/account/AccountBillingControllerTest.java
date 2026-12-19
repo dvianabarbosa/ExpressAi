@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,8 +19,6 @@ import com.expressai.application.port.in.GetAccountBillingUseCase.Billing;
 import com.expressai.application.port.in.GetAccountBillingUseCase.Spend;
 import com.expressai.application.port.in.OpenBillingPortalUseCase;
 import com.expressai.application.port.in.StartSubscriptionCheckoutUseCase;
-import com.expressai.domain.enums.AiProvider;
-import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.id.UserId;
 import com.expressai.web.error.RestExceptionHandler;
 import com.expressai.web.security.AuthenticatedUser;
@@ -65,21 +65,29 @@ class AccountBillingControllerTest {
   }
 
   @Test
-  void spendCarriesPlatformSpendOwnKeysAndTheNoticeAndKeepsTheOldSpentField() throws Exception {
-    Instant grace = Instant.parse("2027-01-10T00:00:00Z");
+  void spendCarriesThePlatformSpendAndTheAllowanceOnly() throws Exception {
     when(billing.forUser(USER)).thenReturn(new Billing("PRO", "2026-12", 10, 5000, 1, 3, List.of(),
         new Spend(1_500_000, 2_000_000L, 75, false, Instant.parse("2027-01-01T00:00:00Z"),
-            1_500_000, List.of(AiProvider.ANTHROPIC), List.of(AiProvider.OPENAI), grace)));
+            1_500_000)));
 
     String body = mvc.perform(get("/api/account/billing"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.spend.spentMicros").value(1_500_000))
         .andExpect(jsonPath("$.spend.platformSpentMicros").value(1_500_000))
-        .andExpect(jsonPath("$.spend.ownKeys[0]").value("ANTHROPIC"))
-        .andExpect(jsonPath("$.spend.failingKeys[0]").value("OPENAI"))
-        .andExpect(jsonPath("$.spend.graceUntil").exists())
+        .andExpect(jsonPath("$.spend.capMicros").value(2_000_000))
+        .andExpect(jsonPath("$.spend.ownKeys").doesNotExist())
+        .andExpect(jsonPath("$.spend.failingKeys").doesNotExist())
+        .andExpect(jsonPath("$.spend.graceUntil").doesNotExist())
         .andReturn().getResponse().getContentAsString();
 
     assertThat(body).doesNotContain("apiKey");
+  }
+
+  @Test
+  void theAiKeysEndpointsNoLongerExist() throws Exception {
+    mvc.perform(get("/api/account/ai-keys")).andExpect(status().isNotFound());
+    mvc.perform(put("/api/account/ai-keys/ANTHROPIC").with(csrf())).andExpect(status().isNotFound());
+    mvc.perform(delete("/api/account/ai-keys/ANTHROPIC").with(csrf()))
+        .andExpect(status().isNotFound());
   }
 }

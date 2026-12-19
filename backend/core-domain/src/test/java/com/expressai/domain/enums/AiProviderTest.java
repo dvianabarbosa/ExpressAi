@@ -8,7 +8,7 @@ class AiProviderTest {
 
   @Test
   void listIsPinned() {
-    // account_ai_keys.provider stores these names; adding one is a deliberate decision.
+    // Adding a provider is a deliberate decision: it needs a key setting and an allowance rule.
     assertThat(AiProvider.values())
         .containsExactly(AiProvider.ANTHROPIC, AiProvider.OPENAI, AiProvider.GEMINI);
   }
