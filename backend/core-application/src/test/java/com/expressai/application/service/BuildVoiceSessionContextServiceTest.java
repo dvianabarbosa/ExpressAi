@@ -750,6 +750,37 @@ class BuildVoiceSessionContextServiceTest {
 
     assertThat(ctx.instructions()).contains("español de España");
     assertThat(ctx.instructions()).contains("vosotros");
+    assertThat(ctx.voiceInstructions()).contains("acento de España");
+  }
+
+  @Test
+  void a_bot_with_only_its_business_timezone_in_spain_still_gets_the_peninsular_accent() {
+    // The feature zones (reminder, cutoff, hours) are optional; bots.timezone is not. A Madrid
+    // bot that never configured a feature zone must not fall back to a Latin American accent.
+    Bot bot = zonelessVoiceBot();
+    bot.setTimezone("Europe/Madrid", NOW);
+
+    VoiceSessionContext ctx = serviceFor(bot).build(command(CALLED, CALLER));
+
+    assertThat(ctx.voiceInstructions()).contains("acento de España");
+  }
+
+  @Test
+  void a_latin_american_bot_is_not_told_to_sound_peninsular() {
+    Bot bot = zonelessVoiceBot();
+    bot.setTimezone("America/Mexico_City", NOW);
+
+    VoiceSessionContext ctx = serviceFor(bot).build(command(CALLED, CALLER));
+
+    assertThat(ctx.voiceInstructions()).doesNotContain("acento de España").doesNotContain("vosotros");
+  }
+
+  @Test
+  void the_voice_is_told_to_sound_cheerful_but_to_soften_for_an_upset_caller() {
+    VoiceSessionContext ctx = service().build(command(CALLED, CALLER));
+
+    assertThat(ctx.voiceInstructions()).contains("TONO DE VOZ").contains("alegre").contains("empatía");
+    assertThat(ctx.instructions()).contains("TONO DE VOZ");
   }
 
   @Test
