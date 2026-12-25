@@ -590,11 +590,12 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
   private static Map<String, Object> setOwnerReminderTool() {
     return Map.of(
         "name", "set_owner_reminder",
-        "description", "Schedule a one-off reminder for the OWNER, delivered to this admin chat "
-            + "at the time given. Use it whenever the owner asks to be reminded of something. "
-            + "The note is sent to them word for word, so write it as they should read it. "
-            + "Confirm back the resolved time in the business timezone the tool returns. It "
-            + "is delivered within a minute of that time.",
+        "description", "Schedule a one-off reminder for the OWNER in this chat. Use it whenever "
+            + "the owner asks to be reminded of something. The note is sent to them word for "
+            + "word, so write it as they should read it; outside 24 hours WhatsApp shows at most "
+            + "160 characters of it. Confirm the time in the returned business timezone. "
+            + "On WhatsApp, a reminder due more than 24 hours after the owner's last message "
+            + "needs the approved owner_reminder template or it arrives when they next write.",
         "input_schema", Map.of(
             "type", "object",
             "properties", Map.of(

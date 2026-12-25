@@ -95,7 +95,7 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
     codes.delete(bot.id());
     alerts.linked(bot, pending.phoneDigits(), replaced, now);
     announceOnThread(bot, pending, now);
-    provisionActivityAlertTemplate(bot);
+    provisionOwnerTemplates(bot);
     return Optional.of(preview(bot, pending));
   }
 
@@ -120,34 +120,44 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
     }
   }
 
-  /** Best-effort, like BotController.provisionReplyAlertTemplate: a failed template must never
-   *  fail the link. Matched on name AND language so a bot switching es -> en gets its second
-   *  template; without an approved template, digests outside the 24h window are simply held
-   *  until the owner next writes (DeliverOwnerConversationAlertsService). */
-  private void provisionActivityAlertTemplate(Bot bot) {
+  /** Submit missing templates independently. Neither a lookup nor a creation failure undoes
+   *  the link. Outside the service window, each worker waits for its own template's approval.
+   *  Matched on name AND language so a bot switching es -> en gets its second template; without
+   *  an approved template, digests outside the 24h window are simply held until the owner next
+   *  writes (DeliverOwnerConversationAlertsService). */
+  private void provisionOwnerTemplates(Bot bot) {
+    String wabaId = bot.whatsappBusinessAccountId().orElse(null);
+    if (wabaId == null) {
+      return;
+    }
+    String language = EmailReplyAlerts.isEnglish(bot) ? "en" : "es";
+    List<WhatsappTemplateGateway.TemplateSummary> existing;
     try {
-      String wabaId = bot.whatsappBusinessAccountId().orElse(null);
-      if (wabaId == null) {
-        return;
-      }
-      String language = EmailReplyAlerts.isEnglish(bot) ? "en" : "es";
-      boolean exists = templates.listTemplates(wabaId).stream().anyMatch(t ->
-          OwnerConversationAlerts.TEMPLATE_NAME.equals(t.name())
-              && language.equals(t.language()));
-      if (exists) {
+      existing = templates.listTemplates(wabaId);
+    } catch (RuntimeException ex) {
+      log.log(Level.WARNING, "[owner-alerts] template lookup failed bot=" + bot.id().value(), ex);
+      return;
+    }
+    provisionIfMissing(bot, existing, wabaId, language, OwnerConversationAlerts.TEMPLATE_NAME,
+        OwnerConversationAlerts.templateBody(language), OwnerConversationAlerts.templateExamples());
+    provisionIfMissing(bot, existing, wabaId, language,
+        OwnerConversationAlerts.REMINDER_TEMPLATE_NAME,
+        OwnerConversationAlerts.reminderTemplateBody(language),
+        List.of("en".equals(language) ? "call the clinic" : "llamar a la clínica"));
+  }
+
+  private void provisionIfMissing(Bot bot, List<WhatsappTemplateGateway.TemplateSummary> existing,
+      String wabaId, String language, String name, String body, List<String> examples) {
+    try {
+      if (existing.stream().anyMatch(t -> name.equals(t.name()) && language.equals(t.language()))) {
         return;
       }
       templates.createTemplate(new WhatsappTemplateGateway.CreateTemplateCommand(
-          wabaId, OwnerConversationAlerts.TEMPLATE_NAME, language,
-          WhatsappTemplateGateway.TemplateCategory.UTILITY,
-          List.of(WhatsappTemplateGateway.Component.body(
-              OwnerConversationAlerts.templateBody(language),
-              OwnerConversationAlerts.templateExamples()))));
+          wabaId, name, language, WhatsappTemplateGateway.TemplateCategory.UTILITY,
+          List.of(WhatsappTemplateGateway.Component.body(body, examples))));
     } catch (RuntimeException ex) {
-      // Best-effort: the link is confirmed either way — but say so, or a WABA outage at
-      // provisioning time is invisible and every later digest outside the window is held.
       log.log(Level.WARNING,
-          "[owner-alerts] could not provision activity-alert template for bot " + bot.id().value(), ex);
+          "[owner-alerts] could not provision " + name + " bot=" + bot.id().value(), ex);
     }
   }
 

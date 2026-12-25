@@ -9,7 +9,7 @@ The owner assistant answers only on the WhatsApp number linked to this bot. It i
 
 - Get a business overview, metrics and the bot's available automations.
 - Read and change supported automation settings. Changes still require the relevant feature and valid settings.
-- Set a one-time reminder for yourself, even when customer daily reminders are off.
+- Set a one-time reminder for yourself, even when customer daily reminders are off. If it’s due more than 24 hours after your last WhatsApp message, delivery requires the approved `owner_reminder` template in your assistant’s language. Without it, you’ll get the reminder when you next message the assistant.
 - Create a Google Calendar event using the calendar selected for this bot.
 - List recent customer conversations and read a thread to understand what happened.
 - Read the saved website knowledge, search the web and inspect public pages.

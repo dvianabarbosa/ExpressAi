@@ -11,7 +11,7 @@ El asistente del propietario responde únicamente en el número de WhatsApp vinc
 
 - Obtenga un resumen del negocio, métricas y las automatizaciones disponibles del bot.
 - Lea y modifique la configuración de automatizaciones compatible. Los cambios siguen requiriendo la función correspondiente y una configuración válida.
-- Programe un recordatorio puntual para usted, incluso cuando los recordatorios diarios de clientes estén desactivados.
+- Programe un recordatorio puntual para usted, incluso cuando los recordatorios diarios de clientes estén desactivados. Si la hora programada cae más de 24 horas después de su último mensaje de WhatsApp, se necesita la plantilla `owner_reminder` aprobada en el idioma del asistente. Sin ella, recibirá el recordatorio cuando vuelva a escribirle.
 - Cree un evento de Google Calendar usando el calendario seleccionado para este bot.
 - Liste las conversaciones recientes de clientes y lea un hilo para entender qué ha ocurrido.
 - Lea el conocimiento del sitio web guardado, busque en la web e inspeccione páginas públicas.

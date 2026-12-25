@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -145,7 +146,7 @@ class ConfirmOwnerLinkServiceTest {
   }
 
   @Test
-  void confirmingTheLinkProvisionsTheActivityAlertTemplateForTheBotsLanguage() {
+  void confirmingTheLinkProvisionsActivityAndReminderTemplatesForTheBotsLanguage() {
     when(clock.now()).thenReturn(NOW);
     when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
         .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
@@ -161,11 +162,20 @@ class ConfirmOwnerLinkServiceTest {
 
     ArgumentCaptor<WhatsappTemplateGateway.CreateTemplateCommand> cmd =
         ArgumentCaptor.forClass(WhatsappTemplateGateway.CreateTemplateCommand.class);
-    verify(templates).createTemplate(cmd.capture());
-    assertThat(cmd.getValue().name()).isEqualTo("owner_activity_alert");
-    assertThat(cmd.getValue().language()).isEqualTo("es");
-    assertThat(cmd.getValue().category())
-        .isEqualTo(WhatsappTemplateGateway.TemplateCategory.UTILITY);
+    verify(templates).listTemplates("waba-1");
+    verify(templates, times(2)).createTemplate(cmd.capture());
+    assertThat(cmd.getAllValues()).extracting(c -> c.name())
+        .containsExactly("owner_activity_alert", "owner_reminder");
+    assertThat(cmd.getAllValues()).allSatisfy(c -> {
+      assertThat(c.language()).isEqualTo("es");
+      assertThat(c.category()).isEqualTo(WhatsappTemplateGateway.TemplateCategory.UTILITY);
+    });
+    assertThat(cmd.getValue().components()).singleElement().satisfies(body -> {
+      assertThat(body.type()).isEqualTo("BODY");
+      assertThat(body.text()).containsOnlyOnce("{{1}}").doesNotStartWith("{{1}}")
+          .doesNotEndWith("{{1}}");
+      assertThat(body.example()).hasSize(1);
+    });
   }
 
   @Test
@@ -181,11 +191,37 @@ class ConfirmOwnerLinkServiceTest {
     when(ids.newId()).thenReturn("msg-1");
     when(templates.listTemplates("waba-1")).thenReturn(List.of(
         new WhatsappTemplateGateway.TemplateSummary("t-1", "owner_activity_alert", "PENDING",
+            "UTILITY", "es"),
+        new WhatsappTemplateGateway.TemplateSummary("t-2", "owner_reminder", "APPROVED",
             "UTILITY", "es")));
 
     service.confirm(TOKEN);
 
     verify(templates, never()).createTemplate(any());
+  }
+
+  @Test
+  void theReminderTemplateIsCreatedWhenOnlyTheActivityAlertExists() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.setWhatsappBusinessAccountId("waba-1", NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    Conversation thread = Conversation.start(ConversationId.of("c-1"), BOT_ID, SENDER, NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("msg-1");
+    when(templates.listTemplates("waba-1")).thenReturn(List.of(
+        new WhatsappTemplateGateway.TemplateSummary("t-1", "owner_activity_alert", "APPROVED",
+            "UTILITY", "es")));
+
+    service.confirm(TOKEN);
+
+    ArgumentCaptor<WhatsappTemplateGateway.CreateTemplateCommand> cmd =
+        ArgumentCaptor.forClass(WhatsappTemplateGateway.CreateTemplateCommand.class);
+    verify(templates).createTemplate(cmd.capture());
+    assertThat(cmd.getValue().name()).isEqualTo("owner_reminder");
+    assertThat(cmd.getValue().language()).isEqualTo("es");
   }
 
   @Test
