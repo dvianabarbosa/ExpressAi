@@ -20,14 +20,18 @@ support. The hosted service is run by its operator separately; nothing here depe
 ## 1. Get the code and the settings file
 
 ```sh
-git clone <this repository>
+git clone https://github.com/dvianabarbosa/ExpressAi.git
 cd ExpressAi
-cp .env.example .env
+scripts/init-env.sh
 ```
 
-## 2. Fill in the required secrets
+The script copies `.env.example` to `.env` and fills in the five required secrets. It never changes
+an existing `.env`. To do it by hand, run `cp .env.example .env` and follow the next step.
 
-Open `.env`. Five values are required, and each is a random string you generate yourself:
+## 2. Check the required secrets
+
+Five values in `.env` are required. `scripts/init-env.sh` has already generated them; if you copied
+the file by hand, generate each one yourself:
 
 ```sh
 openssl rand -hex 32      # POSTGRES_PASSWORD, EXPRESSAI_BACKEND_INTERNAL_TOKEN, NEXTAUTH_SECRET, IG_RENDER_SECRET
@@ -90,6 +94,12 @@ them. Both default to empty, which admits nobody. After adding them run `docker 
 An operator can then manage invitations through the web app's `/api/admin/allowed-emails` route
 (`GET`, `POST {"email": "...", "note": "..."}` and `DELETE {"email": "..."}`, while signed in), or
 keep using the SQL above. Addresses are stored in lower case.
+
+### Talk to an assistant before connecting WhatsApp
+
+With `ANTHROPIC_API_KEY` in `backend.env` (run `docker compose up -d` after adding it), create a bot
+and use **Talk to your assistant** on its page. It answers from the bot's own instructions and
+knowledge with no channel connected, and carries out no payments, bookings or messages.
 
 ## 5. Optional settings
 
