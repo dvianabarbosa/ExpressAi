@@ -20,3 +20,6 @@ Keep reusable business facts in the [business profile](/settings/business-profil
 New bots start in **Whitelist** mode and do not automatically answer ordinary customers. After [connecting WhatsApp](/getting-started/connect-whatsapp/), open **Settings**, then **General**, and add a second phone's number to **Whitelist numbers** in international format. Select **Save Changes** and message the business from that phone.
 
 Check factual answers, tone, and handoff behaviour in **Conversations**. Edit and save the instructions as needed. When ready, change **Reply mode** to **All** and save. Connection alone does not remove the testing restriction; see [General settings](/settings/general/).
+
+
+You can also use the **Test chat** button on the assistant page to try the assistant in the browser without connecting a channel.
