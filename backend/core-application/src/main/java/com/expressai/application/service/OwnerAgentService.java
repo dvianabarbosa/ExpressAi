@@ -565,8 +565,11 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         bot, conversation.id(), fireAt, note, null, now, reminders, ids, false);
     if (result instanceof ScheduleReminderUseCase.Scheduled ok) {
       return "Reminder scheduled for " + LOCAL_CLOCK.withZone(ok.zone()).format(ok.fireAt())
-          + " (" + ok.zone() + "). Confirm the time to the owner in that zone. It will arrive "
-          + "here within a minute of that time, word for word: " + note;
+          + " (" + ok.zone() + "). Confirm the time to the owner in that zone. "
+          + (OwnerThreadDelivery.isDashboard(conversation) ? ""
+              : "More than 24 hours after the owner's last WhatsApp message, delivery needs "
+                  + "the approved owner_reminder template or it waits until they next write. ")
+          + "Scheduled note — " + note;
     }
     ScheduleReminderUseCase.Rejected no = (ScheduleReminderUseCase.Rejected) result;
     return switch (no.reason()) {

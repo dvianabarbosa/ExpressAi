@@ -19,6 +19,7 @@ import java.util.Set;
 public final class OwnerConversationAlerts {
 
   public static final String TEMPLATE_NAME = "owner_activity_alert";
+  public static final String REMINDER_TEMPLATE_NAME = "owner_reminder";
   public static final int SNIPPET_MAX = 160;
   public static final int MAX_LINES = 8;
 
@@ -143,6 +144,12 @@ public final class OwnerConversationAlerts {
             + "Message me and I'll tell you what they wanted."
         : "💬 {{1}} conversaciones con clientes desde tu último mensaje ({{2}} nuevos, {{3}} "
             + "traspasos). Escríbeme y te cuento qué querían.";
+  }
+
+  public static String reminderTemplateBody(String language) {
+    return "en".equals(language)
+        ? "⏰ Your reminder for “{{1}}” is due."
+        : "⏰ Te recuerdo «{{1}}» como me pediste.";
   }
 
   public static List<String> templateExamples() {

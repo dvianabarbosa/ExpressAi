@@ -11,7 +11,7 @@ O assistente do proprietário responde apenas no número do WhatsApp vinculado a
 
 - Obtenha uma visão geral do negócio, métricas e as automações disponíveis do bot.
 - Leia e altere as configurações de automação compatíveis. As alterações ainda exigem o recurso relevante e configurações válidas.
-- Defina um lembrete único para você mesmo, mesmo quando os lembretes diários do cliente estiverem desativados.
+- Defina um lembrete único para você mesmo, mesmo quando os lembretes diários do cliente estiverem desativados. Se o horário agendado for mais de 24 horas após sua última mensagem no WhatsApp, o envio exige o modelo `owner_reminder` aprovado no idioma do assistente. Sem ele, você receberá o lembrete quando voltar a escrever para o assistente.
 - Crie um evento no Google Agenda usando o calendário selecionado para este bot.
 - Liste conversas recentes de clientes e leia uma conversa para entender o que aconteceu.
 - Leia o conhecimento salvo do site, pesquise na web e inspecione páginas públicas.

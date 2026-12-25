@@ -65,11 +65,19 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
   /** The channel half of {@link #send}, for services that hold only the WhatsApp gateway. */
   public static String send(
       WhatsappGateway whatsapp, Bot bot, Conversation ownerThread, String text) {
+    return send(whatsapp, bot, ownerThread, text, null);
+  }
+
+  /** An approved template, when supplied, replaces only the WhatsApp delivery. */
+  public static String send(WhatsappGateway whatsapp, Bot bot, Conversation ownerThread,
+      String text, WhatsappGateway.TemplateMessage template) {
     if (isDashboard(ownerThread)) {
       return null;
     }
-    return whatsapp.sendText(
-        bot.whatsappPhoneNumberId().orElseThrow(), ownerThread.jid(), text);
+    String phoneId = bot.whatsappPhoneNumberId().orElseThrow();
+    return template == null
+        ? whatsapp.sendText(phoneId, ownerThread.jid(), text)
+        : whatsapp.sendTemplate(phoneId, ownerThread.jid(), template);
   }
 
   public static boolean isReachable(Bot bot, Conversation ownerThread, Instant now) {

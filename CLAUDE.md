@@ -396,7 +396,7 @@ memory), and every link/unlink emails the account's LOGIN address over platform 
 `OwnerAgentService` (own gateway `AnthropicOwnerAdminGateway`, own prompt — never the
 customer prompt). Owner threads are excluded from every collection send and from windowed metrics at
 the repository-query level (the bot card's paused count is the one exception, under the unlink
-rule below). Tools: overview/metrics/automations, `set_owner_reminder` (a one-shot reminder for the OWNER, reusing `ScheduleReminderService`'s shared rule set as a third caller alongside the chat tool and the voice agent — it waives only the customer `dailyReminderEnabled` gate, and fires **verbatim** on OWNER_ADMIN threads rather than through `bot.personality()`), plus `send_email`, `search_email`/`read_email`
+rule below). Tools: overview/metrics/automations, `set_owner_reminder` (a one-shot reminder for the OWNER, reusing `ScheduleReminderService`'s shared rule set as a third caller alongside the chat tool and the voice agent — it waives only the customer `dailyReminderEnabled` gate, and saves the original note on OWNER_ADMIN threads without calling `bot.personality()`), plus `send_email`, `search_email`/`read_email`
 (IMAP inbox reading, enabled via Settings → Integrations → Email card, app-password method;
 enable/disable without re-entering the password; refs returned by search are opaque, capped at
 15 headers/4000 chars, 10s IMAP connect+read timeouts so a dead mailbox can't eat the 50s turn
@@ -498,6 +498,18 @@ reminders fire from `SendOneShotRemindersService` on their own one-minute tick a
 customer `dailyReminderEnabled` switch on OWNER_ADMIN threads — the scheduling side always
 waived it, and the firing side once did not, so an owner reminder on a bot with
 that automation off was stored and never delivered.
+
+**WhatsApp owner reminders** use free-form text inside 24 hours. Outside that window the worker
+checks for an approved `owner_reminder` in the bot's language on each tick. Until approval or
+the owner's next message, the reminder stays pending. Dashboard reminders always use the full note.
+
+`ConfirmOwnerLinkService` submits `owner_reminder` alongside `owner_activity_alert`. For existing
+links, create it on the bot's WABA under Settings → Templates. Choose `UTILITY` and the bot's
+language. The sole body parameter `{{1}}` is the note with whitespace collapsed, limited to 160
+Unicode code points. The thread retains the original note.
+
+- `es` — `⏰ Te recuerdo «{{1}}» como me pediste.`
+- `en` — `⏰ Your reminder for “{{1}}” is due.`
 
 **Owner conversation alerts**:
 the customer path writes one `owner_conversation_events` row per visit (first-ever inbound, or
