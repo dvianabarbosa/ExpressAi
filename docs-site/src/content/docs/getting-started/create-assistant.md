@@ -17,6 +17,8 @@ Keep reusable business facts in the [business profile](/settings/business-profil
 
 ## Test before going live
 
+Start with the test chat on the assistant page. Select **Talk to your assistant** and send a few sample customer questions. It works with no channel connected, so you can check the replies before connecting WhatsApp.
+
 New bots start in **Whitelist** mode and do not automatically answer ordinary customers. After [connecting WhatsApp](/getting-started/connect-whatsapp/), open **Settings**, then **General**, and add a second phone's number to **Whitelist numbers** in international format. Select **Save Changes** and message the business from that phone.
 
 Check factual answers, tone, and handoff behaviour in **Conversations**. Edit and save the instructions as needed. When ready, change **Reply mode** to **All** and save. Connection alone does not remove the testing restriction; see [General settings](/settings/general/).
