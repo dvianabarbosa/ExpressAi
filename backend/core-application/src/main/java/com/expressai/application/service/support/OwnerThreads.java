@@ -5,6 +5,7 @@ import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.enums.ConversationChannel;
 import com.expressai.domain.enums.ConversationKind;
 import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.valuetype.WhatsappJid;
@@ -28,6 +29,18 @@ public class OwnerThreads {
 
   public Optional<Conversation> find(Bot bot) {
     return conversations.findByBotIdAndJid(bot.id(), WhatsappJid.ofDashboard(bot.id().value()));
+  }
+
+  /** The WhatsApp thread of the phone linked NOW. The OWNER_ADMIN kind is sticky, so the newest
+   *  thread of that kind can belong to an unlinked or replaced phone. Never send there. */
+  public static Optional<Conversation> livePhone(ConversationRepository conversations, Bot bot) {
+    if (!bot.hasVerifiedAdminPhone()) {
+      return Optional.empty();
+    }
+    return conversations.findByBotIdAndJid(bot.id(),
+            WhatsappJid.of(bot.adminPhone().orElseThrow() + "@s.whatsapp.net"))
+        .filter(thread -> thread.isOwnerAdmin()
+            && thread.channel() == ConversationChannel.WHATSAPP);
   }
 
   /** On creation the owner memory is copied once from the live WhatsApp admin thread. Needed by

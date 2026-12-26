@@ -2,20 +2,20 @@
 title: O que o assistente do proprietário pode fazer
 description: Entenda as ferramentas, ações imediatas e limites de permissão do assistente do proprietário.
 translation: generated
-source_hash: e1c35652e307b2b4430d191e0156175d441fb84d0e3f572decf8b41efe5ae5af
+source_hash: 05e15c0ad8dfaa96478a71272601111d0d3de8d52f7f2814d97ebae13108436a
 ---
 
-O assistente do proprietário responde apenas no número do WhatsApp vinculado a este bot. Ele é separado do assistente do cliente e trabalha com os dados deste bot e as contas conectadas.
+O assistente do proprietário responde no painel, em **Ask about your business**, e no telefone que você [vincular a este bot](/pt-br/owner-assistant/link-number/), por texto ou mensagem de voz. Ele é separado do assistente do cliente e trabalha com os dados deste bot e as contas conectadas.
 
 ## Peça ajuda
 
 - Obtenha uma visão geral do negócio, métricas e as automações disponíveis do bot.
-- Leia e altere as configurações de automação compatíveis. As alterações ainda exigem o recurso relevante e configurações válidas.
+- Leia as configurações de automação compatíveis e altere-as com sua aprovação. As alterações ainda exigem o recurso relevante e configurações válidas.
 - Defina um lembrete único para você mesmo, mesmo quando os lembretes diários do cliente estiverem desativados. Se o horário agendado for mais de 24 horas após sua última mensagem no WhatsApp, o envio exige o modelo `owner_reminder` aprovado no idioma do assistente. Sem ele, você receberá o lembrete quando voltar a escrever para o assistente.
 - Crie um evento no Google Agenda usando o calendário selecionado para este bot.
 - Liste conversas recentes de clientes e leia uma conversa para entender o que aconteceu.
 - Leia o conhecimento salvo do site, pesquise na web e inspecione páginas públicas.
-- Pesquise e leia e-mails quando a leitura da caixa de entrada estiver habilitada; redija um novo e-mail ou uma resposta para confirmação.
+- Pesquise e leia e-mails quando a leitura da caixa de entrada estiver habilitada; redija um novo e-mail ou uma resposta para sua aprovação.
 
 Quando uma resposta depende de páginas da web, as fontes do assistente são verificadas automaticamente. Uma afirmação que a página citada não sustenta claramente é listada em **⚠️ Couldn't confirm from the source:** ao final da resposta; verifique essas afirmações antes de agir com base nelas.
 
@@ -39,7 +39,7 @@ Para algo maior do que uma única resposta — uma pesquisa longa de fornecedore
 
 ## Respeite os limites
 
-Ler informações, alterar automações compatíveis, agendar seu lembrete e criar um evento no calendário não exigem uma mensagem de SIM (YES). Envios e respostas de e-mail exigem. Há um limite de segurança de 200 interações de IA do proprietário por dia; pesquisas podem demorar mais do que uma conversa comum.
+Ler informações, agendar seu lembrete e criar um evento no calendário são executados diretamente. E-mails, alterações de automação, alterações e cancelamentos no calendário e novos conhecimentos aguardam sua aprovação. Cobrança, chaves de API, exclusão do bot e vinculação de um telefone ficam apenas no painel. Há um limite de segurança de 200 interações de IA do proprietário por dia; pesquisas podem demorar mais do que uma conversa comum.
 
 O assistente não pode usar um número de telefone pesquisado para contato frio pelo WhatsApp. O WhatsApp exige opt-in prévio, e as mensagens do Instagram só podem responder a conversas iniciadas pela outra pessoa. Um nome de usuário público não é permissão nem um destino de API para DMs não solicitadas.
 

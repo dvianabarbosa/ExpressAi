@@ -5,8 +5,7 @@ import com.expressai.domain.id.ConversationId;
 import java.time.Instant;
 import java.util.Optional;
 
-/** Persistence for gated owner-agent actions awaiting YES: one live row per conversation,
- *  replaced on each new gated tool call. */
+/** Legacy persistence retained for the existing table. Owner turns use AssistantProposalRepository. */
 public interface PendingOwnerActionRepository {
 
   /** Inserts or replaces the conversation's pending action. */

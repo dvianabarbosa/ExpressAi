@@ -14,6 +14,14 @@ class PlatformMailTest {
   }
 
   @Test
+  void securityMailAvailabilityTracksTheConfiguredSender() {
+    var sender = org.mockito.Mockito.mock(org.springframework.mail.javamail.JavaMailSender.class);
+    assertThat(new SmtpAccountSecurityNotifier(sender, "   ", "").available()).isFalse();
+    assertThat(new SmtpAccountSecurityNotifier(sender, "noreply@example.org", "").available()).isTrue();
+    org.mockito.Mockito.verifyNoInteractions(sender);
+  }
+
+  @Test
   void anUnsetSenderRefusesToSend() {
     assertThatThrownBy(() -> PlatformMail.requireFrom(""))
         .isInstanceOf(IllegalStateException.class)

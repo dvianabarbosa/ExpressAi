@@ -1,6 +1,7 @@
 package com.expressai.external.whatsapp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.AudioMedia;
+import com.expressai.application.port.out.WhatsappGateway.ReplyButton;
 import com.expressai.application.port.out.WhatsappGateway.ProductListMessage;
 import com.expressai.application.port.out.WhatsappGateway.ProductListSection;
 import com.expressai.application.port.out.WhatsappGateway.ProductMessage;
@@ -51,6 +53,44 @@ class WabaWhatsappGatewayTest {
         .build();
 
     gateway = new WabaWhatsappGateway(graphClient, mediaClient, API_VERSION);
+  }
+
+  @Test
+  void sendsNativeReplyButtonsWithTheirPayloadIds() {
+    graphServer.expect(requestTo("https://graph.facebook.test/v21.0/PN/messages"))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(content().json("""
+            {"messaging_product":"whatsapp","to":"5511999999999","type":"interactive",
+             "interactive":{"type":"button","body":{"text":"Proposal"},"action":{"buttons":[
+               {"type":"reply","reply":{"id":"OWNER_APPROVE:p1","title":"Approve"}},
+               {"type":"reply","reply":{"id":"OWNER_DECLINE:p1","title":"Decline"}}
+             ]}}}
+            """))
+        .andRespond(withSuccess("{\"messages\":[{\"id\":\"wamid.buttons\"}]}", MediaType.APPLICATION_JSON));
+
+    assertThat(gateway.sendReplyButtons("PN", WhatsappJid.of("5511999999999@s.whatsapp.net"),
+        "Proposal", List.of(new ReplyButton("OWNER_APPROVE:p1", "Approve"),
+            new ReplyButton("OWNER_DECLINE:p1", "Decline")))).isEqualTo("wamid.buttons");
+    graphServer.verify();
+  }
+
+  @Test
+  void rejectsInvalidButtonCountTitleAndBodyBeforeSending() {
+    WhatsappJid to = WhatsappJid.of("5511999999999@s.whatsapp.net");
+    ReplyButton button = new ReplyButton("id", "Approve");
+    assertThatThrownBy(() -> gateway.sendReplyButtons("PN", to, "body", List.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> gateway.sendReplyButtons("PN", to, "body",
+        List.of(button, button, button, button))).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> gateway.sendReplyButtons("PN", to, "body",
+        List.of(new ReplyButton("id", "x".repeat(21))))).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> gateway.sendReplyButtons("PN", to, "x".repeat(1025), List.of(button)))
+        .isInstanceOf(IllegalArgumentException.class);
+    graphServer.expect(requestTo("https://graph.facebook.test/v21.0/PN/messages"))
+        .andRespond(withSuccess("{\"messages\":[{\"id\":\"wamid.max\"}]}", MediaType.APPLICATION_JSON));
+    gateway.sendReplyButtons("PN", to, "x".repeat(1024), List.of(button,
+        new ReplyButton("b", "x".repeat(20)), new ReplyButton("c", "Decline")));
+    graphServer.verify();
   }
 
   @Test

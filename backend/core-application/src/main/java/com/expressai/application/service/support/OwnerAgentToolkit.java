@@ -570,10 +570,7 @@ public class OwnerAgentToolkit {
     return sb.toString().stripTrailing();
   }
 
-  /** The thread's settled gated actions. This is the agent's ONLY evidence about what ran: its
-   *  own earlier messages say "reply SÍ" whether or not the owner ever did, and reading them as
-   *  a record is what produced "email enviado" one turn and "no se ha enviado nada" the next
-   *  (prod, 2026-08-30). Rendered every turn, like the automations snapshot. */
+  /** Only the ledger proves an action ran. A draft can stay unanswered for seven days. */
   private String renderActionLog(Bot bot, Conversation conversation) {
     List<OwnerActionRecord> recent;
     try {

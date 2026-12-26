@@ -388,7 +388,10 @@ public class WabaWebhookController {
     } else if ("interactive".equals(message.type) && message.interactive != null) {
       catalogSelection = toCatalogSelection(message.interactive);
       flowResponse = toFlowResponse(message.interactive);
-      if (message.interactive.list_reply != null) {
+      if (message.interactive.button_reply != null) {
+        buttonReply = new ButtonReply(
+            message.interactive.button_reply.id, message.interactive.button_reply.title);
+      } else if (message.interactive.list_reply != null) {
         // Native interactive-list pick: surface the row id + title through the same channel as a
         // quick-reply button tap so the application layer dispatches by payload.
         buttonReply = new ButtonReply(
@@ -412,8 +415,7 @@ public class WabaWebhookController {
     if (text == null && audio == null && catalogSelection == null && order == null
         && buttonReply == null && flowResponse == null && media == null && location == null) {
       log.info(
-          "[WABA Webhook] unsupported message type '{}' from {} (id={})",
-          message.type, message.from, message.id);
+          "[WABA Webhook] unsupported message type '{}' (id={})", message.type, message.id);
       // Reactions and system events are non-substantive — answering them would be noise. Every
       // other unreadable type (live locations arrive as 'unsupported', stickers, contacts,
       // video…) is forwarded so the bot can reply with a fallback instead of going silent.
@@ -819,6 +821,7 @@ public class WabaWebhookController {
     public NfmReply nfm_reply;
     /** Sent when a customer picks a row from a native interactive list. */
     public ListReply list_reply;
+    public ListReply button_reply;
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)

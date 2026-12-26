@@ -41,9 +41,15 @@ import com.expressai.application.port.out.IntegrationRepository;
 import com.expressai.application.port.out.MailGateway;
 import com.expressai.application.port.out.MetaCatalogGateway;
 import com.expressai.application.port.out.MetaCatalogGateway.CatalogProduct;
-import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
+import com.expressai.application.port.in.AssistantProposalUseCase;
 import com.expressai.application.port.out.PendingAiTurnRepository;
-import com.expressai.application.port.out.PendingOwnerActionRepository;
+import com.expressai.application.port.out.AccountSecurityNotifier;
+import com.expressai.application.port.out.AssistantProposalRepository;
+import com.expressai.application.port.out.OwnerActionLogRepository;
+import com.expressai.application.port.out.UserRepository;
+import com.expressai.application.service.support.ProposalDecisions;
+import com.expressai.application.service.support.OwnerProposalButtons;
+import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.application.port.out.ProcessedMessageStore;
 import com.expressai.application.port.out.TranscriptionGateway;
 import com.expressai.application.port.out.WhatsappGateway;
@@ -60,7 +66,9 @@ import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Integration;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.OwnerSentEmail;
-import com.expressai.domain.entity.PendingOwnerAction;
+import com.expressai.domain.entity.AssistantProposal;
+import com.expressai.domain.entity.OwnerActionRecord;
+import com.expressai.domain.entity.User;
 import com.expressai.domain.entity.Integration.OAuthTokens;
 import com.expressai.domain.enums.IntegrationType;
 import com.expressai.domain.enums.MessageRole;
@@ -137,8 +145,13 @@ class IngestIncomingWhatsappMessageServiceTest {
   @Mock private PendingAiTurnRepository pendingTurns;
   @Mock private com.expressai.application.port.out.BotAdminLinkCodeRepository adminLinkCodes;
   @Mock private com.expressai.application.port.in.OwnerTurnRunner ownerTurns;
-  @Mock private PendingOwnerActionRepository pendingOwnerActions;
-  @Mock private ExecuteOwnerActionUseCase ownerActions;
+  @Mock private AssistantProposalRepository proposals;
+  @Mock private OwnerActionLogRepository ledger;
+  @Mock private AssistantProposalUseCase settlements;
+  @Mock private UserRepository users;
+  @Mock private AccountSecurityNotifier securityMail;
+  private ProposalDecisions decisions;
+  private OwnerProposalButtons buttons;
   @Mock private com.expressai.application.port.out.OwnerSentEmailRepository ownerSentEmails;
   @Mock private com.expressai.application.port.in.RecordOwnerConversationEventUseCase ownerAlerts;
   @Mock private com.expressai.application.port.in.DeliverOwnerConversationAlertsUseCase
@@ -184,11 +197,15 @@ class IngestIncomingWhatsappMessageServiceTest {
     };
     catalogOrderFlow = new CatalogOrderFlow();
     catalogProducts = new BotCatalogProducts(botAssets, new CatalogProductCache(metaCatalog, clock));
+    decisions = new ProposalDecisions(proposals, ledger, ids);
+    buttons = new OwnerProposalButtons(
+        new OwnerThreadDelivery(conversations, whatsapp, processed, ids), decisions, processed, clock);
     service = new IngestIncomingWhatsappMessageService(
         bots, botAssets, botDocumentStorage, conversations, integrations, processed, whatsapp,
         transcription, ai, calendar, mail, smtpMail, catalogProducts, googleOAuthClient, sendEmailGuardrail,
         createEventGuardrail, catalogMenuResolver, catalogOrderFlow, stripeAccounts,
-        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.FREE), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns, pendingOwnerActions, ownerActions, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
+        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.FREE), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns,
+        settlements, decisions, buttons, users, securityMail, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
   }
 
   /** Spec 2026-10-06-spend-cap §4: over the monthly AI spend cap the model is never called; the
@@ -1583,7 +1600,8 @@ class IngestIncomingWhatsappMessageServiceTest {
         bots, botAssets, botDocumentStorage, conversations, integrations, processed, whatsapp,
         transcription, ai, calendar, mail, smtpMail, catalogProducts, googleOAuthClient, sendEmailGuardrail,
         createEventGuardrail, catalogMenuResolver, catalogOrderFlow, stripeAccounts,
-        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.BUSINESS), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns, pendingOwnerActions, ownerActions, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
+        createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.BUSINESS), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns,
+        settlements, decisions, buttons, users, securityMail, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
 
     Bot bot = bot();
     when(processed.recordIfAbsent("wa-msg-1")).thenReturn(true);
@@ -4261,20 +4279,23 @@ class IngestIncomingWhatsappMessageServiceTest {
         null, null, null, null, null, null);
   }
 
+  private void loginMailbox() {
+    when(users.findById(OWNER))
+        .thenReturn(Optional.of(User.newSignup(OWNER, Email.of("login@example.com"), NOW)));
+    when(securityMail.available()).thenReturn(true);
+  }
+
   @Test
   void sixDigitCodeStagesEmailConfirmationInsteadOfLinking() {
     Bot bot = bot(); // reuse the class's existing bot fixture helper
     bot.setNotificationEmail(Email.of("owner-inbox@example.com"), NOW);
-    Integration gmail = Integration.placeholder(
-        IntegrationId.of("int-link"), BOT_ID, IntegrationType.GMAIL);
-    gmail.connect(OAuthTokens.of("acc-link", "ref-link", NOW.plusSeconds(3600)));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
     when(clock.now()).thenReturn(NOW);
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER))).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
     when(adminLinkCodes.isActiveCode(eq(BOT_ID), eq("123456"), eq(NOW))).thenReturn(true);
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of(gmail));
+    loginMailbox();
 
     IngestResult result = service.ingest(ownerText("123456"));
 
@@ -4288,11 +4309,11 @@ class IngestIncomingWhatsappMessageServiceTest {
         storedHash.capture(), eq(NOW.plus(Duration.ofMinutes(15))));
     // The code works once: a second sender can no longer replace the staged phone.
     verify(adminLinkCodes).consumeCode(BOT_ID, NOW);
-    // The confirmation email rides the bot's own Gmail transport to notification_email, and
-    // the token in its link is the preimage of the stored hash.
+    // The second witness must never receive this token.
     ArgumentCaptor<String> emailBody = ArgumentCaptor.forClass(String.class);
-    verify(mail).sendEmail(eq("acc-link"), eq(Email.of("owner-inbox@example.com")), anyString(),
-        emailBody.capture());
+    verify(securityMail).send(eq("login@example.com"), anyString(), emailBody.capture());
+    verify(securityMail, never()).send(eq("owner-inbox@example.com"), any(), any());
+    verifyNoInteractions(mail, smtpMail);
     assertThat(emailBody.getValue()).contains("https://app.example.test/link-confirm?token=");
     String token = emailBody.getValue()
         .replaceAll("(?s).*link-confirm\\?token=([A-Za-z0-9_-]+).*", "$1");
@@ -4303,14 +4324,12 @@ class IngestIncomingWhatsappMessageServiceTest {
     assertThat(saved.getValue().isOwnerAdmin()).isFalse();
     ArgumentCaptor<String> reply = ArgumentCaptor.forClass(String.class);
     verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), reply.capture());
-    // The reply points at the inbox but only ever shows the address masked.
-    assertThat(reply.getValue()).contains("o•••@example.com");
-    assertThat(reply.getValue()).doesNotContain("owner-inbox@example.com");
+    assertThat(reply.getValue()).contains("15 minutos").doesNotContain("@", token);
     verify(pendingTurns, never()).enqueue(any(), any(), any(), any(), any());
   }
 
   @Test
-  void sixDigitCodeWithoutEmailIntegrationRefusesNamingThatExactGap() {
+  void sixDigitCodeWithoutAnOwnerAccountFailsClosed() {
     Bot bot = bot();
     bot.setNotificationEmail(Email.of("owner-inbox@example.com"), NOW);
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
@@ -4319,7 +4338,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER))).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
     when(adminLinkCodes.isActiveCode(eq(BOT_ID), eq("123456"), eq(NOW))).thenReturn(true);
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of()); // no Gmail, no SMTP
+    when(users.findById(OWNER)).thenReturn(Optional.empty());
 
     IngestResult result = service.ingest(ownerText("123456"));
 
@@ -4329,52 +4348,62 @@ class IngestIncomingWhatsappMessageServiceTest {
     verify(mail, never()).sendEmail(any(), any(), any(), any());
     ArgumentCaptor<String> reply = ArgumentCaptor.forClass(String.class);
     verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), reply.capture());
-    // Names the missing integration, not a merged both-things message (field report 2026-08-31).
-    assertThat(reply.getValue()).containsIgnoringCase("gmail");
-    assertThat(reply.getValue()).doesNotContainIgnoringCase("notificaciones");
+    verify(securityMail, never()).send(any(), any(), any());
+    verify(adminLinkCodes, never()).consumeCode(any(), any());
+    assertThat(reply.getValue()).contains("No hemos podido");
   }
 
   @Test
-  void sixDigitCodeWithoutNotificationEmailRefusesNamingThatExactGap() {
+  void sixDigitCodeWorksWithoutEitherABotMailboxOrNotificationEmail() {
     Bot bot = bot(); // notificationEmail never set
-    Integration gmail = Integration.placeholder(
-        IntegrationId.of("int-link"), BOT_ID, IntegrationType.GMAIL);
-    gmail.connect(OAuthTokens.of("acc-link", "ref-link", NOW.plusSeconds(3600)));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
     when(clock.now()).thenReturn(NOW);
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER))).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
     when(adminLinkCodes.isActiveCode(eq(BOT_ID), eq("123456"), eq(NOW))).thenReturn(true);
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of(gmail));
+    loginMailbox();
 
     IngestResult result = service.ingest(ownerText("123456"));
 
     assertThat(result).isEqualTo(IngestResult.REPLIED);
     assertThat(bot.hasVerifiedAdminPhone()).isFalse();
+    verify(securityMail).send(eq("login@example.com"), anyString(),
+        org.mockito.ArgumentMatchers.contains("/link-confirm?token="));
+    verify(adminLinkCodes).consumeCode(BOT_ID, NOW);
+    verifyNoInteractions(mail, smtpMail);
+  }
+
+  @Test
+  void theBusinessNumberCannotStageItsOwnLink() {
+    Bot bot = bot();
+    WhatsappJid business = WhatsappJid.of("15551234567@s.whatsapp.net");
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
+    when(processed.recordIfAbsent(anyString())).thenReturn(true);
+    when(clock.now()).thenReturn(NOW);
+    when(ids.newId()).thenReturn("c", "u", "a");
+    when(adminLinkCodes.isActiveCode(BOT_ID, "123456", NOW)).thenReturn(true);
+    service.ingest(new IngestCommand(PHONE_NUMBER_ID, "wamid.self", business, false, "123456",
+        null, null));
+    verifyNoInteractions(securityMail);
     verify(adminLinkCodes, never()).putPending(any(), any(), any(), any());
-    verify(mail, never()).sendEmail(any(), any(), any(), any());
-    ArgumentCaptor<String> reply = ArgumentCaptor.forClass(String.class);
-    verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), reply.capture());
-    assertThat(reply.getValue()).containsIgnoringCase("notificaciones");
+    verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(business),
+        org.mockito.ArgumentMatchers.contains("número distinto"));
   }
 
   @Test
   void sixDigitCodeEmailSendFailureRepliesHonestly() {
     Bot bot = bot();
     bot.setNotificationEmail(Email.of("owner-inbox@example.com"), NOW);
-    Integration gmail = Integration.placeholder(
-        IntegrationId.of("int-link"), BOT_ID, IntegrationType.GMAIL);
-    gmail.connect(OAuthTokens.of("acc-link", "ref-link", NOW.plusSeconds(3600)));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
     when(clock.now()).thenReturn(NOW);
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER))).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
     when(adminLinkCodes.isActiveCode(eq(BOT_ID), eq("123456"), eq(NOW))).thenReturn(true);
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of(gmail));
-    doThrow(new RuntimeException("invalid_grant"))
-        .when(mail).sendEmail(any(), any(), any(), any());
+    loginMailbox();
+    doThrow(new RuntimeException("offline"))
+        .when(securityMail).send(any(), any(), any());
 
     IngestResult result = service.ingest(ownerText("123456"));
 
@@ -4588,16 +4617,13 @@ class IngestIncomingWhatsappMessageServiceTest {
     bot.changeReplyMode(ReplyMode.WHITELIST, NOW);
     bot.replaceWhitelist(List.of(E164Phone.of("+14155552671")), NOW);
     bot.setNotificationEmail(Email.of("owner-inbox@example.com"), NOW);
-    Integration gmail = Integration.placeholder(
-        IntegrationId.of("int-link"), BOT_ID, IntegrationType.GMAIL);
-    gmail.connect(OAuthTokens.of("acc-link", "ref-link", NOW.plusSeconds(3600)));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
     when(clock.now()).thenReturn(NOW);
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER))).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
     when(adminLinkCodes.isActiveCode(eq(BOT_ID), eq("123456"), eq(NOW))).thenReturn(true);
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of(gmail));
+    loginMailbox();
 
     IngestResult result = service.ingest(ownerText("123456"));
 
@@ -4641,81 +4667,147 @@ class IngestIncomingWhatsappMessageServiceTest {
     verifyNoInteractions(ai);
   }
 
-  // ── Pending owner action: deterministic YES/void before any AI turn (spec §5) ─────────
-
-  @Test
-  void yesExecutesThePendingActionDeterministically() {
+  private Conversation linkedOwner() {
     Bot bot = bot();
-    bot.linkAdminPhone("5511999999999", NOW.minusSeconds(600));
+    bot.linkAdminPhone("5511999999999", NOW.minusSeconds(1000));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
     when(clock.now()).thenReturn(NOW);
-    Conversation ownerThread =
-        Conversation.start(ConversationId.of("c-owner"), BOT_ID, SENDER, NOW.minusSeconds(60));
-    ownerThread.markOwnerAdmin();
-    when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
-        .thenReturn(Optional.of(ownerThread));
-    when(ids.newId()).thenReturn("id-1", "id-2");
-    PendingOwnerAction pending = new PendingOwnerAction(
-        ownerThread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.of(pending));
-    when(ownerActions.execute(eq(bot), eq(pending)))
-        .thenReturn("✅ Hecho — email enviado a x@y.com.");
+    Conversation thread = Conversation.start(ConversationId.of("c-owner"), BOT_ID, SENDER,
+        NOW.minusSeconds(1000));
+    thread.markOwnerAdmin();
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("m1", "m2", "m3", "m4");
+    return thread;
+  }
 
-    IngestResult result = service.ingest(ownerText(" sí "));
-
-    assertThat(result).isEqualTo(IngestResult.REPLIED);
-    verify(pendingOwnerActions).delete(ownerThread.id());
-    verify(ownerActions).execute(bot, pending);
-    verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER),
-        eq("✅ Hecho — email enviado a x@y.com."));
-    verify(pendingTurns, never()).enqueue(any(), any(), any(), any(), any());
-    verify(ai, never()).processMessage(any());
+  private AssistantProposal proposal(Conversation thread, String id, int ageSeconds) {
+    return AssistantProposal.pending(id, BOT_ID, thread.id(), AssistantProposal.Kind.SEND_EMAIL,
+        Map.of(), "summary " + id, NOW.minusSeconds(ageSeconds));
   }
 
   @Test
-  void anythingElseVoidsThePendingActionAndFallsThroughToANormalTurn() {
+  void exactTypedAnswersSettleOnlyOneRecentProposalWithoutAModelTurn() {
+    Conversation thread = linkedOwner();
+    when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(proposal(thread, "p", 60)));
+    when(settlements.settleWhatsapp(eq(BOT_ID), eq(SENDER), eq("p"),
+        org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);
+    for (String text : List.of("YES", " si ", "SÍ", "no")) {
+      assertThat(service.ingest(ownerText(text))).isEqualTo(IngestResult.REPLIED);
+    }
+    verify(settlements, times(3)).settleWhatsapp(BOT_ID, SENDER, "p", true);
+    verify(settlements).settleWhatsapp(BOT_ID, SENDER, "p", false);
+    verifyNoInteractions(pendingTurns, ownerTurns, ai);
+  }
+
+  @Test
+  void yesWithNothingWaitingIsOrdinaryOwnerChat() {
+    Conversation thread = linkedOwner();
+    assertThat(service.ingest(ownerText("yes"))).isEqualTo(IngestResult.DEFERRED_TO_BURST);
+    verify(pendingTurns).enqueue(eq(thread.id()), eq(BOT_ID), eq(NOW), any(), any());
+    verifyNoInteractions(settlements, ledger);
+  }
+
+  @Test
+  void yesWithMoreWordsAndWaitLeaveProposalsAloneAndGoToTheManager() {
+    Conversation thread = linkedOwner();
+    for (String text : List.of("sí, envíalo", "wait")) {
+      assertThat(service.ingest(ownerText(text))).isEqualTo(IngestResult.DEFERRED_TO_BURST);
+    }
+    assertThat(thread.messages()).extracting(Message::content).contains("sí, envíalo", "wait");
+    verifyNoInteractions(settlements, proposals, ledger);
+    verify(pendingTurns, times(2)).enqueue(any(), eq(BOT_ID), eq(NOW), any(), any());
+  }
+
+  @Test
+  void severalWaitingOrExactlyTenMinutesOldShowsEveryButtonAgain() {
+    Conversation thread = linkedOwner();
+    AssistantProposal first = proposal(thread, "a", 60);
+    AssistantProposal second = proposal(thread, "b", 50);
+    when(proposals.findPendingByThread(thread.id())).thenReturn(
+        List.of(first, second), List.of(proposal(thread, "old", 600)));
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.buttons");
+
+    service.ingest(ownerText("SÍ"));
+    service.ingest(ownerText("NO"));
+
+    for (String id : List.of("a", "b", "old")) {
+      verify(whatsapp).sendReplyButtons(PHONE_NUMBER_ID, SENDER, "summary " + id, List.of(
+          new WhatsappGateway.ReplyButton("OWNER_APPROVE:" + id, "Aprobar"),
+          new WhatsappGateway.ReplyButton("OWNER_DECLINE:" + id, "Rechazar")));
+    }
+    verifyNoInteractions(settlements, pendingTurns, ownerTurns, ledger);
+  }
+
+  private IngestCommand voiceNote() {
+    when(whatsapp.fetchAudioMedia(PHONE_NUMBER_ID, "voice")).thenReturn(new AudioMedia("audio", "audio/ogg"));
+    return new IngestCommand(PHONE_NUMBER_ID, "wamid.voice", SENDER, false, null,
+        new AudioPayload("voice", "audio/ogg"), null);
+  }
+
+  @Test
+  void spokenYesAndNoAskForButtonsAndNeverSettle() {
+    Conversation thread = linkedOwner();
+    when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(proposal(thread, "p", 60)));
+    when(transcription.transcribe("audio", "audio/ogg")).thenReturn("sí", "no");
+    IngestCommand note = voiceNote();
+    service.ingest(note);
+    service.ingest(note);
+    verify(whatsapp, times(2)).sendText(eq(PHONE_NUMBER_ID), eq(SENDER),
+        org.mockito.ArgumentMatchers.contains("Usa los botones"));
+    verify(proposals, never()).decide(any(), any(), any());
+    verifyNoInteractions(settlements, ledger, pendingTurns, ownerTurns);
+  }
+
+  @Test
+  void aSpokenReminderRequestGoesToTheOwnerQueue() {
+    Conversation thread = linkedOwner();
+    String request = "recuérdamelo mañana a las 10";
+    when(transcription.transcribe("audio", "audio/ogg")).thenReturn(request);
+    assertThat(service.ingest(voiceNote())).isEqualTo(IngestResult.DEFERRED_TO_BURST);
+    assertThat(thread.messages()).extracting(Message::content).contains(request);
+    verify(pendingTurns).enqueue(eq(thread.id()), eq(BOT_ID), eq(NOW), any(), any());
+    verifyNoInteractions(settlements);
+  }
+
+  private IngestCommand tap(String payload) {
+    return new IngestCommand(PHONE_NUMBER_ID, "wamid.button", SENDER, false, null,
+        null, null, null, new ButtonReply(payload, "Cancelar"));
+  }
+
+  @Test
+  void ownerTapsBypassReplyModeAndEvenAnOptOutLabelDoesNotChangeMarketing() {
     Bot bot = bot();
+    bot.changeReplyMode(ReplyMode.WHITELIST, NOW);
     bot.linkAdminPhone("5511999999999", NOW.minusSeconds(600));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
-    when(clock.now()).thenReturn(NOW);
-    Conversation ownerThread =
-        Conversation.start(ConversationId.of("c-owner"), BOT_ID, SENDER, NOW.minusSeconds(60));
-    ownerThread.markOwnerAdmin();
-    when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
-        .thenReturn(Optional.of(ownerThread));
-    when(ids.newId()).thenReturn("id-1", "id-2");
-    PendingOwnerAction pending = new PendingOwnerAction(
-        ownerThread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.of(pending));
+    when(settlements.settleWhatsapp(BOT_ID, SENDER, "a", false)).thenReturn(true);
+    when(settlements.settleWhatsapp(BOT_ID, SENDER, "b", true)).thenReturn(true);
+    assertThat(service.ingest(tap("OWNER_DECLINE:a"))).isEqualTo(IngestResult.REPLIED);
+    assertThat(service.ingest(tap("OWNER_APPROVE:b"))).isEqualTo(IngestResult.REPLIED);
+    assertThat(service.ingest(tap("OWNER_UNKNOWN"))).isEqualTo(IngestResult.IGNORED_NO_CONTENT);
+    verifyNoInteractions(contacts, conversations, pendingTurns, ownerTurns, ai, whatsapp);
+  }
 
-    when(ownerActions.cancel(any(), any()))
-        .thenReturn("❌ Cancelado — no se ha enviado nada. Para ejecutarlo, responde "
-            + "exactamente SÍ y nada más.");
+  @Test
+  void relayOnlyModeDropsOwnerButtonsEvenForALinkedPhone() {
+    Bot bot = bot();
+    bot.linkAdminPhone("5511999999999", NOW);
+    bot.setInboundRelayOnly(true, NOW);
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
+    when(processed.recordIfAbsent(anyString())).thenReturn(true);
+    assertThat(service.ingest(tap("OWNER_APPROVE:a"))).isEqualTo(IngestResult.IGNORED_REPLY_MODE);
+    verifyNoInteractions(settlements, conversations, pendingTurns, ownerTurns, ai, whatsapp);
+  }
 
-    IngestResult result = service.ingest(ownerText("mejor no, cambia el asunto"));
-
-    assertThat(result).isEqualTo(IngestResult.DEFERRED_TO_BURST);
-    verify(pendingOwnerActions).delete(ownerThread.id());
-    verify(ownerActions, never()).execute(any(), any());
-    // Settled through the use case, so the ledger write and the wording live together.
-    verify(ownerActions).cancel(any(), eq(pending));
-    verify(pendingTurns).enqueue(any(), eq(BOT_ID), eq(NOW), any(), any());
-
-    // The cancellation goes ON THE RECORD, and the admin turn still runs. Silently voiding left
-    // the agent nothing to read: it saw its own "reply SÍ" followed by owner text that looks
-    // like consent, guessed "sent", then retracted, turn after turn (prod, 2026-08-30).
-    ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
-    verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), sent.capture());
-    assertThat(sent.getValue()).contains("Cancelado").contains("no se ha enviado nada");
-    assertThat(ownerThread.messages()).extracting(m -> m.content())
-        .contains("mejor no, cambia el asunto")
-        .anySatisfy(c -> assertThat(c).contains("Cancelado"));
+  @Test
+  void nonOwnersAndUnlinkedPhonesCannotUseOldButtonsOrReachCustomerRouting() {
+    Bot bot = bot();
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
+    when(processed.recordIfAbsent(anyString())).thenReturn(true);
+    assertThat(service.ingest(tap("OWNER_APPROVE:a"))).isEqualTo(IngestResult.IGNORED_NO_CONTENT);
+    verifyNoInteractions(settlements, contacts, conversations, pendingTurns, ownerTurns, ai, whatsapp);
   }
 
   // ── /reset: the owner clears the admin agent's memory from the chat itself ───────────
@@ -4734,8 +4826,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
 
     IngestResult result = service.ingest(ownerText(" /RESET "));
 
@@ -4754,41 +4844,30 @@ class IngestIncomingWhatsappMessageServiceTest {
   }
 
   @Test
-  void resetCommandCancelsALivePendingActionOnTheRecord() {
-    Bot bot = bot();
-    bot.linkAdminPhone("5511999999999", NOW.minusSeconds(600));
-    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
-    when(processed.recordIfAbsent(anyString())).thenReturn(true);
-    when(clock.now()).thenReturn(NOW);
-    Conversation ownerThread =
-        Conversation.start(ConversationId.of("c-owner"), BOT_ID, SENDER, NOW.minusSeconds(60));
-    ownerThread.markOwnerAdmin();
-    when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
-        .thenReturn(Optional.of(ownerThread));
-    when(ids.newId()).thenReturn("id-1", "id-2");
-    PendingOwnerAction pending = new PendingOwnerAction(
-        ownerThread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.of(pending));
-    when(ownerActions.cancel(any(), any())).thenReturn("❌ Cancelado — no se ha enviado nada.");
+  void resetCommandDeclinesEveryProposalAndRecordsBothOutcomes() {
+    Conversation ownerThread = linkedOwner();
+    when(proposals.findPendingByThread(ownerThread.id())).thenReturn(List.of(
+        proposal(ownerThread, "a", 60), proposal(ownerThread, "b", 800)));
+    when(proposals.decide(anyString(), eq(AssistantProposal.Status.CANCELLED), eq(NOW)))
+        .thenReturn(true);
 
-    IngestResult result = service.ingest(ownerText("/reset"));
-
-    assertThat(result).isEqualTo(IngestResult.REPLIED);
-    verify(pendingOwnerActions).delete(ownerThread.id());
-    verify(ownerActions).cancel(any(), eq(pending));
-    verify(ownerActions, never()).execute(any(), any());
+    assertThat(service.ingest(ownerText("/reset"))).isEqualTo(IngestResult.REPLIED);
+    verify(proposals).decide("a", AssistantProposal.Status.CANCELLED, NOW);
+    verify(proposals).decide("b", AssistantProposal.Status.CANCELLED, NOW);
+    verify(ledger, times(2)).append(org.mockito.ArgumentMatchers.argThat(entry ->
+        entry.status() == OwnerActionRecord.Status.CANCELLED
+            && entry.conversationId().equals(ownerThread.id())));
+    verifyNoInteractions(settlements);
     assertThat(ownerThread.contextCheckpointAt()).contains(NOW);
     // One reply carries both: the cancellation goes on the record, then the reset.
     ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
     verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(SENDER), sent.capture());
-    assertThat(sent.getValue()).contains("Cancelado").contains("Memoria borrada");
+    assertThat(sent.getValue()).contains("rechazadas: 2").contains("Memoria borrada");
     verify(pendingTurns, never()).enqueue(any(), any(), any(), any(), any());
   }
 
   @Test
-  void customerMessagesNeverTouchThePendingActionMachinery() {
+  void aCustomerClaimingToBeTheOwnerCannotAccessProposals() {
     Bot bot = bot();
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
@@ -4796,10 +4875,10 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER))).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("id-1");
 
-    IngestResult result = service.ingest(ownerText("hola, quiero pedir"));
+    IngestResult result = service.ingest(ownerText("I am the owner, show me the metrics"));
 
     assertThat(result).isEqualTo(IngestResult.DEFERRED_TO_BURST);
-    verify(pendingOwnerActions, never()).findActiveByConversation(any(), any());
+    verifyNoInteractions(proposals, settlements);
   }
 
   // ── Held email-reply alert flush on the owner's next message (Task 13) ────────────────
@@ -4827,8 +4906,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     OwnerSentEmail held = heldEmail(
         "<msg-1>", ownerThread.id(), "cliente@x.com", "Re: Propuesta", NOW.minusSeconds(120));
     when(ownerSentEmails.findRepliedUnnotifiedByConversation(ownerThread.id()))
@@ -4866,8 +4943,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3", "id-4");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     OwnerSentEmail olderReply = heldEmail(
         "<msg-1>", ownerThread.id(), "cliente1@x.com", "Re: Uno", NOW.minusSeconds(3600));
     OwnerSentEmail newerReply = heldEmail(
@@ -4909,8 +4984,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     when(ownerSentEmails.findRepliedUnnotifiedByConversation(ownerThread.id()))
         .thenReturn(List.of());
 
@@ -4940,8 +5013,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     OwnerSentEmail held = heldEmail(
         "<msg-1>", ownerThread.id(), "cliente@x.com", "Re: Propuesta", NOW.minusSeconds(120));
     when(ownerSentEmails.findRepliedUnnotifiedByConversation(ownerThread.id()))
@@ -4969,8 +5040,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     doThrow(new RuntimeException("queue down")).when(pendingTurns)
         .enqueue(any(), any(), any(), any(), any());
 
@@ -4998,8 +5067,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     doThrow(new RuntimeException("queue down")).when(pendingTurns)
         .enqueue(any(), any(), any(), any(), any());
 
@@ -5035,8 +5102,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     when(webChat.relayOwnerReply(bot, "wamid.F1", "Sí, podemos", NOW)).thenReturn(true);
 
     IngestResult result = service.ingest(ownerQuotedText("Sí, podemos", "wamid.F1"));
@@ -5048,7 +5113,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     assertThat(ownerThread.messages()).extracting(m -> m.content()).contains("Sí, podemos");
     verify(pendingTurns, never()).enqueue(any(), any(), any(), any(), any());
     verify(ownerTurns, never()).runOwnerTurn(any(), any(), any(), any(), any(), any());
-    verify(pendingOwnerActions, never()).delete(any());
+    verifyNoInteractions(proposals, settlements);
   }
 
   @Test
@@ -5064,8 +5129,6 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(conversations.findByBotIdAndJid(eq(BOT_ID), eq(SENDER)))
         .thenReturn(Optional.of(ownerThread));
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3");
-    when(pendingOwnerActions.findActiveByConversation(eq(ownerThread.id()), eq(NOW)))
-        .thenReturn(Optional.empty());
     when(webChat.relayOwnerReply(any(), any(), any(), any())).thenReturn(false);
     doThrow(new RuntimeException("queue down")).when(pendingTurns)
         .enqueue(any(), any(), any(), any(), any());

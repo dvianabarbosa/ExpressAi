@@ -370,6 +370,32 @@ class WabaWebhookControllerTest {
   }
 
   @Test
+  void interactiveReplyButtonForwardsIdAndTitle() throws Exception {
+    when(ingest.ingest(any())).thenReturn(IngestResult.REPLIED);
+    String payload = """
+        {"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{
+          "messaging_product":"whatsapp","metadata":{"phone_number_id":"PNID_6"},
+          "messages":[{"context":{"from":"34611111111","id":"wamid.original"},
+            "id":"wamid.tap","from":"5511999999999","type":"interactive",
+            "interactive":{"type":"button_reply","button_reply":{
+              "id":"OWNER_DECLINE:p1","title":"Rechazar"}}}]
+        }}]}]}
+        """;
+    mvc.perform(post("/api/webhooks/whatsapp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .header("X-Hub-Signature-256", "sha256=" + hmacHex("app-secret-bytes", payload))
+            .content(payload))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<IngestCommand> captor = ArgumentCaptor.forClass(IngestCommand.class);
+    verify(ingest).ingest(captor.capture());
+    org.assertj.core.api.Assertions.assertThat(captor.getValue().buttonReply().payload())
+        .isEqualTo("OWNER_DECLINE:p1");
+    org.assertj.core.api.Assertions.assertThat(captor.getValue().buttonReply().text())
+        .isEqualTo("Rechazar");
+  }
+
+  @Test
   void interactiveProductSelectionForwardsCatalogSelection() throws Exception {
     when(ingest.ingest(any())).thenReturn(IngestResult.REPLIED);
 

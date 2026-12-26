@@ -23,6 +23,8 @@ import com.expressai.application.port.out.UserRepository;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.OwnerPhoneTeardown;
+import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.application.service.support.LinkTokens;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
@@ -62,6 +64,10 @@ class ConfirmOwnerLinkServiceTest {
   @Mock private WhatsappTemplateGateway templates;
   @Mock private UserRepository users;
   @Mock private AccountSecurityNotifier notifier;
+  @Mock private com.expressai.application.port.out.OneShotReminderRepository reminders;
+  @Mock private com.expressai.application.port.out.AssistantProposalRepository proposals;
+  @Mock private com.expressai.application.port.out.OwnerActionLogRepository ledger;
+  @Mock private com.expressai.application.port.out.OwnerTaskRepository tasks;
 
   private ConfirmOwnerLinkService service;
 
@@ -71,7 +77,9 @@ class ConfirmOwnerLinkServiceTest {
         .thenReturn(Optional.of(User.newSignup(OWNER, Email.of("login@example.com"), NOW)));
     service = new ConfirmOwnerLinkService(
         codes, bots, conversations, whatsapp, ids, clock, templates,
-        new AdminLinkAlerts(users, notifier, "https://app.example.test"));
+        new AdminLinkAlerts(users, notifier, "https://app.example.test"),
+        new OwnerPhoneTeardown(conversations, reminders,
+            new ProposalDecisions(proposals, ledger, () -> "log"), tasks));
   }
 
   private Bot bot() {
@@ -111,6 +119,7 @@ class ConfirmOwnerLinkServiceTest {
     // The account's LOGIN address hears about it, never only the bot's own mailbox.
     ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
     verify(notifier).send(eq("login@example.com"), anyString(), body.capture());
+    org.mockito.Mockito.verifyNoMoreInteractions(notifier);
     assertThat(body.getValue()).contains("999").doesNotContain("5511999")
         .contains("https://app.example.test/dashboard/bots/bot-1/settings")
         .doesNotContain("Sustituye");
@@ -123,13 +132,15 @@ class ConfirmOwnerLinkServiceTest {
         .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
     Bot bot = bot();
     bot.linkAdminPhone("34670111222", NOW.minusSeconds(86400));
+    bot.setNotificationEmail(Email.of("alerts@example.com"), NOW);
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
 
     service.confirm(TOKEN);
 
     ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
     verify(notifier).send(eq("login@example.com"), anyString(), body.capture());
-    assertThat(body.getValue()).contains("Sustituye a ••••••••222");
+    assertThat(body.getValue()).contains("Sustituye a ••••••••222").doesNotContain("token=");
+    verify(notifier).send(eq("alerts@example.com"), anyString(), eq(body.getValue()));
   }
 
   @Test
@@ -139,10 +150,15 @@ class ConfirmOwnerLinkServiceTest {
         .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
     Bot bot = bot();
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
-    doThrow(new RuntimeException("smtp down")).when(notifier).send(any(), any(), any());
+    bot.setNotificationEmail(Email.of("alerts@example.com"), NOW);
+    doThrow(new RuntimeException("smtp down")).when(notifier)
+        .send(eq("login@example.com"), any(), any());
 
     assertThat(service.confirm(TOKEN)).isPresent();
     assertThat(bot.hasVerifiedAdminPhone()).isTrue();
+    ArgumentCaptor<String> alert = ArgumentCaptor.forClass(String.class);
+    verify(notifier).send(eq("alerts@example.com"), anyString(), alert.capture());
+    assertThat(alert.getValue()).doesNotContain("token=", "se confirmó desde ese buzón");
   }
 
   @Test
@@ -285,5 +301,43 @@ class ConfirmOwnerLinkServiceTest {
     assertThat(bot.hasVerifiedAdminPhone()).isTrue();
     verify(bots).save(bot);
     verify(codes).delete(BOT_ID);
+  }
+
+  @Test
+  void replacingAPhoneEndsWhatTheOldOneLeftRunningBeforeTheNewOneIsBound() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.linkAdminPhone("34670111222", NOW.minusSeconds(86400));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    Conversation old = Conversation.start(ConversationId.of("c-old"), BOT_ID,
+        WhatsappJid.of("34670111222@s.whatsapp.net"), NOW.minusSeconds(86400));
+    old.markOwnerAdmin();
+    when(conversations.findAllByBotIdAndKind(BOT_ID,
+        com.expressai.domain.enums.ConversationKind.OWNER_ADMIN)).thenReturn(List.of(old));
+
+    service.confirm(TOKEN);
+
+    org.mockito.InOrder order = org.mockito.Mockito.inOrder(reminders, conversations, proposals, tasks, bots);
+    order.verify(reminders).deletePendingByConversation(old.id());
+    order.verify(conversations).checkpointAndMarkRead(old.id(), NOW);
+    order.verify(proposals).findPendingByThread(old.id());
+    order.verify(tasks).findActiveByConversation(old.id());
+    order.verify(bots).save(bot);
+  }
+
+  @Test
+  void confirmingTheSamePhoneAgainKeepsItsRemindersAndProposals() {
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    Bot bot = bot();
+    bot.linkAdminPhone("5511999999999", NOW.minusSeconds(86400));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+
+    service.confirm(TOKEN);
+
+    org.mockito.Mockito.verifyNoInteractions(reminders, proposals, tasks);
   }
 }

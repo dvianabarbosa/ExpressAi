@@ -11,6 +11,7 @@ import com.expressai.application.port.out.OwnerSentEmailRepository;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
+import com.expressai.application.service.support.OwnerThreads;
 import com.expressai.application.service.support.BotEmailSender;
 import com.expressai.application.service.support.EmailReplyAlerts;
 import com.expressai.domain.entity.Bot;
@@ -18,7 +19,6 @@ import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Integration;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.OwnerSentEmail;
-import com.expressai.domain.enums.ConversationKind;
 import com.expressai.domain.id.BotId;
 import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.domain.enums.MessageOrigin;
@@ -158,7 +158,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     // An email is alerted on the thread it was sent from: the owner's phone thread, the dashboard
     // thread, or both.
     List<Conversation> threads = new ArrayList<>();
-    conversations.findByBotIdAndKind(bot.id(), ConversationKind.OWNER_ADMIN)
+    OwnerThreads.livePhone(conversations, bot)
         .ifPresent(threads::add);
     conversations.findByBotIdAndJid(bot.id(), WhatsappJid.ofDashboard(bot.id().value()))
         .ifPresent(threads::add);

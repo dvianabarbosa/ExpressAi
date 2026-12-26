@@ -4,7 +4,7 @@ import static com.expressai.application.service.support.OwnerAgentToolkit.LOCAL_
 import static com.expressai.application.service.support.OwnerAgentToolkit.businessZone;
 import static com.expressai.application.service.support.OwnerAgentToolkit.isEnglish;
 
-import com.expressai.application.port.in.ConfigureAutomationUseCase;
+import com.expressai.application.policy.OwnerActionPolicy;
 import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
 import com.expressai.application.port.in.OwnerTaskUseCase;
 import com.expressai.application.port.in.OwnerTurnRunner;
@@ -13,7 +13,6 @@ import com.expressai.application.policy.CreateEventGuardrail;
 import com.expressai.application.policy.GuardrailResult;
 import com.expressai.application.port.out.CalendarGateway;
 import com.expressai.application.port.out.Clock;
-import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.GoogleOAuthClient;
 import com.expressai.application.port.out.IntegrationRepository;
 import com.expressai.application.port.out.IdGenerator;
@@ -29,10 +28,8 @@ import com.expressai.application.port.out.OwnerAiGateway.ToolCall;
 import com.expressai.application.port.out.OwnerAiGateway.ToolOutcome;
 import com.expressai.application.port.out.OwnerSentEmailRepository;
 import com.expressai.application.port.out.OwnerThreadMessenger;
-import com.expressai.application.port.out.PendingOwnerActionRepository;
-import com.expressai.application.port.out.ProcessedMessageStore;
+import com.expressai.application.service.support.OwnerProposalButtons;
 import com.expressai.application.port.out.RateLimitCounter;
-import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.service.support.BotEmailSender;
 import com.expressai.application.service.support.ClaimAnnotator;
 import com.expressai.application.service.support.OwnerAgentToolkit;
@@ -63,13 +60,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** One turn of the owner admin agent: bounded tool loop over the owner-scoped use cases, reply
- *  persisted on the owner thread and sent over WhatsApp. Every dispatch passes the REAL owner
+ *  delivered on the acting owner thread. Every dispatch passes the REAL owner
  *  UserId (bot.ownerId(), resolved by the router from the verified phone) so the services'
  *  assertOwnedBy/capability checks keep enforcing authorization — this class adds none of its
  *  own (spec 2026-08-29-owner-admin-agent). */
@@ -92,21 +90,14 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
    *  still get several, while a web-search round spends the whole budget and ends the turn —
    *  which is what a search turn wants anyway, since the model answers in the same response. */
   static final Duration TURN_BUDGET = Duration.ofSeconds(50);
-  static final Duration PENDING_ACTION_TTL = Duration.ofMinutes(10);
-  private static final Set<String> GATED_TOOLS = Set.of(
-      "send_email", "reply_email", "update_calendar_event", "cancel_calendar_event");
 
   private final OwnerAiGateway ai;
   private final OwnerAgentToolkit toolkit;
   private final ClaimAnnotator claimAnnotator;
   private final OwnerTaskUseCase ownerTasks;
-  private final ConfigureAutomationUseCase configureAutomation;
-  private final ConversationRepository conversations;
-  private final WhatsappGateway whatsapp;
-  private final ProcessedMessageStore processedMessages;
   private final RateLimitCounter rateLimits;
   private final IdGenerator ids;
-  private final PendingOwnerActionRepository pendingActions;
+  private final OwnerProposalButtons proposalButtons;
   private final SendOwnerEmailUseCase ownerEmail;
   private final OwnerActionLogRepository actionLog;
   private final OneShotReminderRepository reminders;
@@ -131,13 +122,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       OwnerAgentToolkit toolkit,
       ClaimAnnotator claimAnnotator,
       OwnerTaskUseCase ownerTasks,
-      ConfigureAutomationUseCase configureAutomation,
-      ConversationRepository conversations,
-      WhatsappGateway whatsapp,
-      ProcessedMessageStore processedMessages,
+      OwnerThreadMessenger messenger,
       RateLimitCounter rateLimits,
       IdGenerator ids,
-      PendingOwnerActionRepository pendingActions,
+      OwnerProposalButtons proposalButtons,
       SendOwnerEmailUseCase ownerEmail,
       OwnerActionLogRepository actionLog,
       OneShotReminderRepository reminders,
@@ -157,13 +145,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     this.toolkit = Objects.requireNonNull(toolkit);
     this.claimAnnotator = Objects.requireNonNull(claimAnnotator);
     this.ownerTasks = Objects.requireNonNull(ownerTasks);
-    this.configureAutomation = Objects.requireNonNull(configureAutomation);
-    this.conversations = Objects.requireNonNull(conversations);
-    this.whatsapp = Objects.requireNonNull(whatsapp);
-    this.processedMessages = Objects.requireNonNull(processedMessages);
+    this.messenger = Objects.requireNonNull(messenger);
     this.rateLimits = Objects.requireNonNull(rateLimits);
     this.ids = Objects.requireNonNull(ids);
-    this.pendingActions = Objects.requireNonNull(pendingActions);
+    this.proposalButtons = Objects.requireNonNull(proposalButtons);
     this.ownerEmail = Objects.requireNonNull(ownerEmail);
     this.actionLog = Objects.requireNonNull(actionLog);
     this.reminders = Objects.requireNonNull(reminders);
@@ -179,7 +164,6 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     this.levers = Objects.requireNonNull(levers);
     this.drafts = Objects.requireNonNull(drafts);
     this.ownerThreads = Objects.requireNonNull(ownerThreads);
-    this.messenger = new OwnerThreadDelivery(conversations, whatsapp, processedMessages, ids);
   }
 
   /** Setter-injected so hand-built tests keep the spend cap off. */
@@ -206,6 +190,18 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       return;
     }
 
+    Map<String, AssistantProposal> staged = new LinkedHashMap<>();
+    try {
+      answer(bot, conversation, historyForAi, text, now, consumedThrough,
+          proposal -> staged.put(proposal.id(), proposal));
+    } finally {
+      // Even if a later tool, annotation or the reply itself fails, expose every staged action.
+      proposalButtons.show(bot, conversation, staged.values());
+    }
+  }
+
+  private void answer(Bot bot, Conversation conversation, List<Message> historyForAi, String text,
+      Instant now, Instant consumedThrough, Consumer<AssistantProposal> staged) {
     String botContext = toolkit.buildBotContext(bot, conversation, now);
     String reply = null;
     // The turn's state lives in the gateway's own continuation, not in anything this service
@@ -264,10 +260,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       for (ToolCall call : result.toolCalls()) {
         String outcome = readGuard.refuse(call);
         if (outcome == null) {
-          outcome = GATED_TOOLS.contains(call.name())
-              ? stage(bot, conversation, call, now)
-              : dispatch(bot, conversation, call, now,
-                  TURN_BUDGET.minus(Duration.between(startedAt, clock.now())), offeredCard);
+          outcome = dispatch(bot, conversation, call, now,
+              TURN_BUDGET.minus(Duration.between(startedAt, clock.now())), offeredCard, staged);
           readGuard.ran(call, outcome);
         }
         settled.add(new ToolOutcome(call.id(), outcome, outcome.startsWith("Error")));
@@ -282,7 +276,14 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private String dispatch(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Duration remaining, ActionCard[] offeredCard) {
+      Duration remaining, ActionCard[] offeredCard, Consumer<AssistantProposal> staged) {
+    var level = OwnerActionPolicy.level(call.name());
+    if (level.isEmpty() || "propose_automation_change".equals(call.name())) {
+      return "Error: action not available in chat. Direct the owner to the dashboard.";
+    }
+    if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
+      return stage(bot, conversation, call, now, staged);
+    }
     if (toolkit.handlesRead(call.name())) {
       return toolkit.dispatchRead(bot, conversation, call, now, remaining);
     }
@@ -291,11 +292,6 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         return levers.apply(bot, conversation, call, now, null);
       }
       return switch (call.name()) {
-        case "configure_automation" -> applyAutomation(bot, call.args());
-        case "propose_knowledge_entry" ->
-            drafts.knowledgeEntry(bot, dashboardThread(bot, conversation), call.args(), now);
-        case "propose_automation_change" ->
-            drafts.automationChange(bot, dashboardThread(bot, conversation), call.args(), now);
         case "set_owner_reminder" -> scheduleOwnerReminder(bot, conversation, call.args(), now);
         case "create_calendar_event" -> createCalendarEvent(bot, call.args());
         // Pure relays (spec 2026-09-09-owner-background-tasks): the chat turn never runs the
@@ -464,7 +460,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   /** Ungated write to the OWNER'S own connected calendar — inward-facing (an unwanted event is
-   *  one tap to delete), so no YES gate. Validated by the same {@link CreateEventGuardrail} as
+   *  one tap to delete), so no approval. Validated by the same {@link CreateEventGuardrail} as
    *  the customer booking path: format, no past dates, 2-year horizon, 50/day. Times are in the
    *  business zone; a missing end_time defaults to one hour after start. */
   private String createCalendarEvent(Bot bot, Map<String, Object> args) {
@@ -515,7 +511,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     return new GoogleAccessTokens(integrations, googleOAuthClient, clock).accessToken(integration);
   }
 
-  /** Resolves the reply target NOW, while the mailbox is in front of us: execution on YES must
+  /** Resolves the reply target NOW, while the mailbox is in front of us: execution on approval must
    *  be deterministic and IMAP-free. Mutates {@code args} in place with {@code to}, {@code
    *  subject}, {@code in_reply_to} and {@code references}. Returns an error string, or null on
    *  success. */
@@ -585,8 +581,6 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     };
   }
 
-  /** Stages a gated action for the router's deterministic YES (spec §5). The tool result tells
-   *  the model to relay the summary — the model cannot execute anything from here. */
   private static final Set<String> WAKE_READS = Set.of("get_bot_overview", "get_bot_metrics",
       "query_activity", "list_automations", "search_email", "read_email", "list_conversations",
       "read_conversation", "delegate_read", "read_website_knowledge");
@@ -594,7 +588,17 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   @Override
   public String dispatchInWake(Bot bot, Conversation ownerThread, ToolCall call, Instant now,
       Duration remaining, Set<ConversationId> eventConversations) {
+    var level = OwnerActionPolicy.level(call.name());
+    String refused = "Error: not available during a wake. Propose it or tell the owner.";
+    if (level.isEmpty()) return refused;
     try {
+      if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
+        return switch (call.name()) {
+          case "send_email", "reply_email", "propose_knowledge_entry", "propose_automation_change" ->
+              stage(bot, dashboardThread(bot, ownerThread), call, now, ignored -> {});
+          default -> refused;
+        };
+      }
       if (SupervisorLevers.TOOLS.contains(call.name())) {
         return levers.apply(bot, ownerThread, call, now,
             Objects.requireNonNull(eventConversations));
@@ -602,31 +606,49 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       if (WAKE_READS.contains(call.name())) {
         return toolkit.dispatchRead(bot, ownerThread, call, now, remaining);
       }
-      if (GATED_TOOLS.contains(call.name())) {
-        // A wake runs on the dashboard thread, so this stages a card and sends nothing.
-        return stage(bot, dashboardThread(bot, ownerThread), call, now);
-      }
-      return switch (call.name()) {
-        case "propose_knowledge_entry" ->
-            drafts.knowledgeEntry(bot, ownerThread, call.args(), now);
-        case "propose_automation_change" ->
-            drafts.automationChange(bot, ownerThread, call.args(), now);
-        default -> "Error: not available during a wake. Propose it or tell the owner.";
-      };
+      return refused;
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[supervisor] tool " + call.name() + " failed", ex);
       return "Error: " + ex.getMessage();
     }
   }
 
-  /** Proposal cards live on the dashboard thread, whichever thread asked for them. */
+  /** Proactive proposals always belong to the dashboard. */
   private Conversation dashboardThread(Bot bot, Conversation acting) {
     return OwnerThreadDelivery.isDashboard(acting) ? acting : ownerThreads.open(bot);
   }
 
-  private String stage(Bot bot, Conversation conversation, ToolCall call, Instant now) {
+  private String stage(Bot bot, Conversation conversation, ToolCall call, Instant now,
+      Consumer<AssistantProposal> staged) {
+    try {
+      return switch (call.name()) {
+        case "configure_automation", "propose_automation_change" ->
+            drafts.automationChange(bot, conversation, call.args(), now, staged);
+        case "propose_knowledge_entry" ->
+            drafts.knowledgeEntry(bot, conversation, call.args(), now, staged);
+        default -> stageEmailOrCalendar(bot, conversation, call, now, staged);
+      };
+    } catch (RuntimeException ex) {
+      log.log(Level.WARNING, "[owner-agent] staging failed bot=" + bot.id().value(), ex);
+      return "Error: could not stage the action.";
+    }
+  }
+
+  private String stageEmailOrCalendar(Bot bot, Conversation conversation, ToolCall call, Instant now,
+      Consumer<AssistantProposal> staged) {
     Map<String, String> args = new LinkedHashMap<>();
-    call.args().forEach((k, v) -> args.put(k, v == null ? "" : String.valueOf(v)));
+    // Only the resolver may supply threading headers, event ids and computed event changes.
+    List<String> fields = switch (call.name()) {
+      case "send_email" -> List.of("to", "subject", "body");
+      case "reply_email" -> List.of("ref", "body");
+      case "update_calendar_event" -> List.of("ref", "title", "date", "start_time", "end_time");
+      case "cancel_calendar_event" -> List.of("ref");
+      default -> throw new IllegalArgumentException("unsupported proposal");
+    };
+    for (String field : fields) {
+      Object value = call.args().get(field);
+      if (value != null) args.put(field, String.valueOf(value));
+    }
     if (call.name().equals("reply_email")) {
       String resolveError = resolveReplyTarget(bot, args);
       if (resolveError != null) return resolveError;
@@ -638,26 +660,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       if (resolveError != null) return resolveError;
     }
     String summary = summarize(bot, call.name(), args);
-    // On the dashboard the gate is a button on a card, several can wait, and there is no YES.
-    if (OwnerThreadDelivery.isDashboard(conversation)) {
-      return drafts.stage(bot, conversation, proposalKind(call.name()),
-          new LinkedHashMap<>(args), summary, now);
-    }
-    // A new gate overwrites whatever sat here. Record what it displaced first, or the ledger
-    // would show the replacement and pretend the earlier draft never existed.
-    pendingActions.findAnyByConversation(conversation.id()).ifPresent(displaced ->
-        record(displaced, displaced.expiresAt().isAfter(now)
-            ? OwnerActionRecord.Status.SUPERSEDED
-            : OwnerActionRecord.Status.EXPIRED, null, now));
-    try {
-      pendingActions.put(new PendingOwnerAction(
-          conversation.id(), call.name(), args, summary, now.plus(PENDING_ACTION_TTL)));
-    } catch (RuntimeException ex) {
-      log.log(Level.WARNING, "[owner-agent] staging " + call.name() + " failed", ex);
-      return "Error: could not stage the action — " + ex.getMessage();
-    }
-    return "CONFIRMATION_REQUIRED — relay this summary to the owner verbatim and ask them to "
-        + "reply YES (or SÍ) to execute it. It expires in 10 minutes.\n" + summary;
+    return drafts.stage(bot, conversation, proposalKind(call.name()),
+        new LinkedHashMap<>(args), summary, now, staged);
   }
 
   private static boolean isCalendarChange(String tool) {
@@ -669,7 +673,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       case "reply_email" -> AssistantProposal.Kind.REPLY_EMAIL;
       case "update_calendar_event" -> AssistantProposal.Kind.UPDATE_CALENDAR_EVENT;
       case "cancel_calendar_event" -> AssistantProposal.Kind.CANCEL_CALENDAR_EVENT;
-      default -> AssistantProposal.Kind.SEND_EMAIL;
+      case "send_email" -> AssistantProposal.Kind.SEND_EMAIL;
+      default -> throw new IllegalArgumentException("unsupported proposal");
     };
   }
 
@@ -694,9 +699,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       event = calendar
           .getEvent(accessToken(cal), CalendarGateway.calendarIdOf(cal), ref.strip()).orElse(null);
     } catch (RuntimeException ex) {
-      // The gated path has no catch of its own: an escaping refresh failure (revoked grant) or a
-      // Google 4xx/5xx would end the turn with no reply. Ids and the exception class only — a
-      // provider error body never reaches the log or the model.
+      // Keep provider response bodies out of the log and the model context.
       log.log(Level.WARNING, "[owner-agent] calendar target lookup failed for bot "
           + bot.id().value() + ": " + ex.getClass().getSimpleName());
       return "Error: could not reach the owner's Google Calendar to find that event. Tell the "
@@ -801,13 +804,12 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     }
     if (tool.equals("send_email") || tool.equals("reply_email")) {
       String body = args.getOrDefault("body", "");
-      String preview = body.length() > 400 ? body.substring(0, 400) + "…" : body;
       String prefix = tool.equals("reply_email")
           ? (isEnglish(bot) ? "↩️ Reply to: " : "↩️ Respuesta a: ")
           : (isEnglish(bot) ? "📧 Email to: " : "📧 Email para: ");
       return prefix + args.get("to")
           + (isEnglish(bot) ? "\nSubject: " : "\nAsunto: ") + args.get("subject")
-          + "\n\n" + preview;
+          + "\n\n" + body;
     }
     return tool + " " + args;
   }
@@ -904,24 +906,6 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         : "Esa acción pendiente ya no está soportada.");
   }
 
-  @Override
-  public String cancel(Bot bot, PendingOwnerAction action) {
-    record(action, OwnerActionRecord.Status.CANCELLED, null, clock.now());
-    if (isCalendarChange(action.tool())) {
-      return isEnglish(bot)
-          ? "❌ Cancelled — the event was not changed. To run it, reply with exactly YES and "
-              + "nothing else."
-          : "❌ Cancelado — el evento no se ha cambiado. Para ejecutarlo, responde exactamente "
-              + "SÍ y nada más.";
-    }
-    if (isEnglish(bot)) {
-      return "❌ Cancelled — nothing was sent. To run it, reply with exactly YES and nothing "
-          + "else.";
-    }
-    return "❌ Cancelado — no se ha enviado nada. Para ejecutarlo, responde exactamente SÍ y "
-        + "nada más.";
-  }
-
   /** Writes the ledger entry. Best-effort on purpose: a ledger write that fails must not undo a
    *  send that already happened, nor swallow the owner's cancellation. */
   private void record(
@@ -934,17 +918,6 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       log.log(Level.WARNING, "[owner-agent] could not record " + status + " for "
           + action.tool(), ex);
     }
-  }
-
-  @SuppressWarnings("unchecked")
-  private String applyAutomation(Bot bot, Map<String, Object> args) {
-    String key = String.valueOf(args.get("key"));
-    Object rawValues = args.get("values");
-    Map<String, Object> values =
-        rawValues instanceof Map ? (Map<String, Object>) rawValues : Map.of();
-    configureAutomation.configure(
-        new ConfigureAutomationUseCase.Command(bot.ownerId(), bot.id(), key, values));
-    return "Applied. New state:\n" + toolkit.renderAutomations(bot);
   }
 
   /** The WhatsApp thread sends the owner to the dashboard; the dashboard thread is already

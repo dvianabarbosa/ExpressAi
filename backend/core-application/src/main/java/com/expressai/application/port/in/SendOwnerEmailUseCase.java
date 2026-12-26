@@ -4,7 +4,7 @@ import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
 import java.util.Objects;
 
-/** Sends an email on the owner's explicit, YES-confirmed instruction, through the bot's
+/** Sends an email on the owner's approval, through the bot's
  *  connected transport (Gmail or SMTP). Owner-initiated: skips the recipient allowlist, keeps
  *  the 20/day cap (spec 2026-08-29 §4). */
 public interface SendOwnerEmailUseCase {

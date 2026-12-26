@@ -9,7 +9,7 @@ The owner assistant uses the email connection on this bot, not a shared ExpressA
 
 Ask for a narrow search, then ask to read or reply to a result. Searches return at most 15 message headers, and message text is limited to 4,000 characters, so a result may not represent a whole long email or attachment.
 
-Email sends and replies both need an exact next-message confirmation and share a 20-email-per-day cap for the bot. Owner sends are not restricted by the customer email recipient allowlist; verify recipients yourself. With IMAP reading enabled on the Email account, that account takes precedence over legacy Gmail OAuth for sending, keeping replies in the same mailbox.
+Email sends and replies both need your [approval](/owner-assistant/confirmations-and-commands/) and share a 20-email-per-day cap for the bot. Owner sends are not restricted by the customer email recipient allowlist; verify recipients yourself. With IMAP reading enabled on the Email account, that account takes precedence over legacy Gmail OAuth for sending, keeping replies in the same mailbox.
 
 ## Understand alerts
 

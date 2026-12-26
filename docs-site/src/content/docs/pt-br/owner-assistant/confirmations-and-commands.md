@@ -1,30 +1,30 @@
 ---
 title: Confirmações e comandos
-description: Confirme ações de email com exatidão, cancele com segurança e use os comandos de chat do proprietário.
+description: Aprove ou recuse o que o assistente propõe e use os comandos de chat do proprietário.
 translation: generated
-source_hash: a4c88e30577017cd316be0b157b7b09381c0a3a38837b534138570a98bea1081
+source_hash: 5b2816bcfc92c17685938aafa8c75a7173a900b02b6724a2a81c6eade201ab57
 ---
 
-Envios e respostas de email ficam pendentes de aprovação em vez de serem enviados imediatamente. Só pode haver uma ação pendente em uma conversa do proprietário, e ela expira após 10 minutos. Um novo rascunho substitui a ação anterior.
+Algumas ações só são executadas depois que você as aprova: enviar ou responder e-mails, alterar ou cancelar um evento do calendário, alterar uma automação e adicionar algo ao conhecimento do assistente. A regra é a mesma no WhatsApp e no painel, e não é possível desativá-la pedindo ao assistente.
 
-Uma tarefa em segundo plano nunca envia nada por conta própria: ela relata rascunhos e descobertas quando retorna uma resposta, e o envio — de email ou de outro tipo — ainda passa por esse mesmo fluxo de ação confirmada no chat.
+Uma tarefa em segundo plano nunca envia nada por conta própria: ela relata rascunhos e descobertas quando retorna uma resposta, e o envio ainda precisa dessa mesma aprovação.
 
-## Confirmar ou cancelar
+## Aprovar ou recusar
 
-Para executar uma ação pendente ativa, sua próxima mensagem deve conter exatamente `YES`, `SI` ou `SÍ`. A comparação ignora maiúsculas/minúsculas e espaços em branco ao redor. Palavras, pontuação ou emojis adicionais não contam. Por exemplo, `sí, mándalo` cancela; o português `SIM` não é aceito.
+O assistente mostra exatamente o que vai acontecer, com dois botões: **Approve** e **Decline**. Cada par pertence a uma única ação, então várias podem aguardar ao mesmo tempo. Uma ação é executada no máximo uma vez e expira após 7 dias.
 
-Qualquer outra coisa cancela a ação pendente. O assistente informa o cancelamento e pode então responder à nova mensagem, mas o rascunho antigo não é enviado. Se a ação expirou, peça um novo rascunho e aprove esse. Um YES sem uma ação pendente ativa não pode autorizar um rascunho antigo.
+No WhatsApp, você também pode digitar a resposta quando há uma única ação aguardando e ela foi mostrada há menos de 10 minutos: exatamente `YES`, `SI` ou `SÍ` aprova, e exatamente `NO` recusa. Caso contrário, o assistente mostra os botões novamente. Qualquer outra mensagem, como `sí, mándalo`, é tratada como uma mensagem normal: nada é executado e a ação continua aguardando.
 
-Verifique a resposta de execução, não apenas o email proposto anteriormente. O assistente mantém evidências de ações executadas, canceladas, substituídas e expiradas, mesmo após uma redefinição da memória do chat.
+Uma mensagem de voz pode pedir algo, mas nunca aprova nem recusa.
+
+Verifique a mensagem de resultado, não apenas a proposta. O assistente mantém um registro do que foi executado, do que você recusou e do que expirou, mesmo após uma redefinição da memória do chat.
 
 ## Comandos do proprietário
 
 - `/bot`: retoma conversas pausadas elegíveis para este bot. Ele ignora contatos pausados pela lista de contatos silenciados.
 - `/bot <number>`: retoma a conversa desse número e remove o silenciamento da entrada de contato correspondente. Substitua o espaço reservado pelo número completo, incluindo o código do país.
-- `/reset`: cancela uma ação pendente e redefine a memória conversacional do assistente do proprietário, incluindo fatos salvos. As mensagens e o histórico de ações permanecem; isso não desfaz um email ou evento de calendário.
+- `/reset`: recusa todas as ações aguardando neste chat e redefine a memória conversacional do assistente do proprietário, incluindo fatos salvos. As mensagens e o histórico de ações permanecem; isso não desfaz um email ou evento de calendário.
 
-Esses comandos exigem o número do proprietário vinculado. **Redefinir memória do chat** em **Acesso administrativo do WhatsApp** fornece a alternativa de redefinição pelo painel. Alterações comuns de automação, eventos de calendário e lembretes do proprietário não exigem confirmação por YES; formule os pedidos com cuidado.
+Esses comandos exigem o número do proprietário vinculado. **Redefinir memória do chat** em **Acesso administrativo do WhatsApp** fornece a alternativa de redefinição pelo painel. Novos eventos de calendário e lembretes para você são executados sem aprovação; formule esses pedidos com cuidado.
 
 Consulte [pausar e retomar](/pt-br/conversations/pause-and-resume/) para o comportamento de controle manual e de contatos silenciados.
-
-translation: generated

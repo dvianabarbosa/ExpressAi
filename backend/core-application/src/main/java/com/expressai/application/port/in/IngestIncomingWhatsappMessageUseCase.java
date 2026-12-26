@@ -170,7 +170,8 @@ public interface IngestIncomingWhatsappMessageUseCase {
     }
   }
 
-  /** Optional inbound quick-reply button tap. WABA delivers a template's quick-reply button press
+  /** Native list and button replies map id/title to payload/text.
+   *  WABA delivers a template's quick-reply button press
    *  as {@code type: "button"} with a static {@code payload} (set at template-approval time) and
    *  the visible {@code text}. The batch pre-order broadcast uses payloads like {@code PLEDGE_1} /
    *  {@code PLEDGE_2}. */

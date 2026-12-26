@@ -10,13 +10,12 @@ import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.EmailReplyAlerts;
-import com.expressai.application.service.support.PhoneNumbers;
+import com.expressai.application.service.support.OwnerThreads;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.WebChatMessage;
 import com.expressai.domain.entity.WebChatSession;
-import com.expressai.domain.enums.ConversationKind;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.exception.CapabilityNotProvisionedException;
 import com.expressai.domain.exception.WebChatException;
@@ -330,11 +329,7 @@ public class WebChatRelayService implements WebChatRelayUseCase {
       return Optional.empty();
     }
     try {
-      return conversations.findByBotIdAndKind(bot.id(), ConversationKind.OWNER_ADMIN)
-          .filter(thread -> {
-            String digits = PhoneNumbers.digitsOnly(thread.jid().toE164().value());
-            return digits != null && digits.equals(bot.adminPhone().orElse(null));
-          });
+      return OwnerThreads.livePhone(conversations, bot);
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[web-chat] admin thread lookup failed bot=" + bot.id().value(), ex);
       return Optional.empty();

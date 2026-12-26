@@ -12,6 +12,7 @@ import com.expressai.domain.enums.ConversationChannel;
 import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.id.MessageId;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 
@@ -55,6 +56,16 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
   @Override
   public String send(Bot bot, Conversation ownerThread, String text) {
     return send(whatsapp, bot, ownerThread, text);
+  }
+
+  @Override
+  public String sendButtons(Bot bot, Conversation thread, String body,
+      List<WhatsappGateway.ReplyButton> buttons) {
+    if (thread.channel() != ConversationChannel.WHATSAPP || !thread.isOwnerAdmin()) {
+      throw new IllegalArgumentException("WhatsApp owner thread required");
+    }
+    return whatsapp.sendReplyButtons(
+        bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(), body, buttons);
   }
 
   @Override

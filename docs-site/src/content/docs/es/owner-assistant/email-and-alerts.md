@@ -2,7 +2,7 @@
 title: Correo electrónico y alertas al propietario
 description: Habilite la lectura de correo, apruebe el envío de correos y comprenda los tiempos de las alertas de WhatsApp.
 translation: generated
-source_hash: a5268aa03e143382896f51c810b1537d29882010d4e44895e589f7778f6882fe
+source_hash: 60b5317b90131f2b1fd1695921f67f30bfa1c49c3a688c5b7aa7f7861cdbc66a
 ---
 
 El asistente del propietario utiliza la conexión de correo electrónico de este bot, no una bandeja de entrada compartida de ExpressAi. Conecte Gmail o SMTP en **Configuración**, **Integraciones** para el envío. Para buscar y leer correo, habilite la lectura de la bandeja de entrada en la tarjeta **Email** utilizando el método de contraseña de aplicación y la configuración IMAP del proveedor.
@@ -11,7 +11,7 @@ El asistente del propietario utiliza la conexión de correo electrónico de este
 
 Solicite una búsqueda acotada y luego pida leer o responder a un resultado. Las búsquedas devuelven como máximo 15 encabezados de mensajes, y el texto de los mensajes está limitado a 4.000 caracteres, por lo que un resultado puede no representar un correo largo completo o un adjunto.
 
-Tanto el envío de correos como las respuestas necesitan una confirmación exacta en el siguiente mensaje y comparten un límite de 20 correos por día para el bot. Los envíos del propietario no están restringidos por la lista de destinatarios permitidos de correo del cliente; verifique los destinatarios usted mismo. Con la lectura IMAP habilitada en la cuenta de Email, esa cuenta tiene prioridad sobre el antiguo OAuth de Gmail para el envío, manteniendo las respuestas en la misma bandeja de entrada.
+Tanto el envío de correos como las respuestas necesitan su [aprobación](/es/owner-assistant/confirmations-and-commands/) y comparten un límite de 20 correos por día para el bot. Los envíos del propietario no están restringidos por la lista de destinatarios permitidos de correo del cliente; verifique los destinatarios usted mismo. Con la lectura IMAP habilitada en la cuenta de Email, esa cuenta tiene prioridad sobre el antiguo OAuth de Gmail para el envío, manteniendo las respuestas en la misma bandeja de entrada.
 
 ## Comprender las alertas
 

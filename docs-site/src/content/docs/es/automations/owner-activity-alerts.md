@@ -2,7 +2,7 @@
 title: Recibir alertas de actividad de clientes
 description: Reciba un resumen de WhatsApp cuando los clientes visiten o necesiten su atención personal.
 translation: generated
-source_hash: bc0f9d17e6cb388bad27b2b2f7cd2dc9dacf10c1e2662797f30e8f3a8a1f72ba
+source_hash: 93fdc6235fc8efce63607fcb8d102bc671406f2725bd20b0253a674173d2ac18
 ---
 
 translation: generated
@@ -11,7 +11,7 @@ translation: generated
 
 ## Antes de empezar
 
-Vincule el número de administrador de WhatsApp de este asistente en **Configuración**, **Integraciones**, **Acceso de administrador de WhatsApp**. La vinculación necesita la integración de correo de envío del asistente y el correo de notificación, seguidos de la confirmación mediante el enlace enviado por correo. El interruptor de alerta por sí solo no es suficiente.
+Vincule el número de administrador de WhatsApp de este asistente en **Configuración**, **Integraciones**, **Acceso de administrador de WhatsApp**. La vinculación termina con un enlace de confirmación enviado por correo a la dirección con la que inicia sesión. El interruptor de alerta por sí solo no es suficiente.
 
 ## Pasos
 

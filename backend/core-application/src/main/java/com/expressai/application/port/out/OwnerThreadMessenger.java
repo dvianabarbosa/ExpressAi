@@ -4,6 +4,7 @@ import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.enums.ActionCard;
 import java.time.Instant;
+import java.util.List;
 
 /** The one way anything reaches an owner thread. A WhatsApp admin thread is sent a message; the
  *  dashboard owner thread only gains a bubble. Nothing may call the WhatsApp gateway for an owner
@@ -26,6 +27,10 @@ public interface OwnerThreadMessenger {
    *
    *  @return the provider message id, or null on the dashboard thread */
   String send(Bot bot, Conversation ownerThread, String text);
+
+  /** WhatsApp only. Returns the provider id of the interactive message. */
+  String sendButtons(Bot bot, Conversation thread, String body,
+      List<WhatsappGateway.ReplyButton> buttons);
 
   /** Whether free-form text can reach the thread now: always on the dashboard, and on WhatsApp
    *  only with a number and inside the 24h window. */
