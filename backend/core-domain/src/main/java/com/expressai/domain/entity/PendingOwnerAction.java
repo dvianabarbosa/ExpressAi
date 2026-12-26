@@ -7,10 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** One gated owner-agent action awaiting the owner's deterministic YES (spec
- *  2026-08-29-owner-admin-agent §5). At most one lives per conversation — a new one replaces
- *  the old — and it expires 10 minutes after creation (expiry is data; "active" is decided at
- *  lookup). The LLM can only CREATE these; only the router's exact-match YES executes one. */
+/** Execution arguments for approved email and calendar proposals. */
 public record PendingOwnerAction(
     ConversationId conversationId,
     String tool,

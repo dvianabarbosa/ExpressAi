@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useLanguage } from "@/lib/language-context";
 import { translations } from "@/lib/translations";
 import type { PetLook } from "@/lib/assistant-pets";
@@ -185,6 +186,12 @@ export default function OwnerThreadPanel({
             {t.assistantModeOwner}
           </h2>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{t.ownerThreadNotice}</p>
+          <Link
+            href={`/bots/${botId}/settings?tab=integrations`}
+            className="mt-1 inline-block rounded text-xs font-medium text-green-700 hover:underline dark:text-[#25D366] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]"
+          >
+            {t.ownerThreadLinkPhone}
+          </Link>
         </div>
         {messageCount > 0 && (
           <button

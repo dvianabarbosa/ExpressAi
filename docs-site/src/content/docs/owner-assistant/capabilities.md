@@ -3,17 +3,17 @@ title: What the owner assistant can do
 description: Understand the owner assistant's tools, immediate actions and permission boundaries.
 ---
 
-The owner assistant answers only on the WhatsApp number linked to this bot. It is separate from the customer assistant and works with this bot's data and connected accounts.
+The owner assistant answers in the dashboard, under **Ask about your business**, and on the phone you [link to this bot](/owner-assistant/link-number/), by text or voice note. It is separate from the customer assistant and works with this bot's data and connected accounts.
 
 ## Ask for help
 
 - Get a business overview, metrics and the bot's available automations.
-- Read and change supported automation settings. Changes still require the relevant feature and valid settings.
+- Read supported automation settings and change them with your approval. Changes still require the relevant feature and valid settings.
 - Set a one-time reminder for yourself, even when customer daily reminders are off. If it’s due more than 24 hours after your last WhatsApp message, delivery requires the approved `owner_reminder` template in your assistant’s language. Without it, you’ll get the reminder when you next message the assistant.
 - Create a Google Calendar event using the calendar selected for this bot.
 - List recent customer conversations and read a thread to understand what happened.
 - Read the saved website knowledge, search the web and inspect public pages.
-- Search and read email when inbox reading is enabled; draft a new email or a reply for confirmation.
+- Search and read email when inbox reading is enabled; draft a new email or a reply for your approval.
 
 When a reply relies on web pages, the assistant's sources are checked automatically. A claim the cited page does not clearly support is listed under **⚠️ Couldn't confirm from the source:** at the end of the reply; check those before acting on them.
 
@@ -37,7 +37,7 @@ For something bigger than one answer — a long supplier search, reading a week 
 
 ## Respect the boundaries
 
-Reading information, changing supported automations, scheduling your reminder and creating a calendar event do not require a YES message. Email sends and replies do. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
+Reading information, scheduling your reminder and creating a calendar event run directly. Emails, automation changes, calendar changes and cancellations, and new knowledge wait for your approval. Billing, API keys, deleting the bot and linking a phone are only in the dashboard. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
 
 The assistant cannot use a searched phone number for cold WhatsApp outreach. WhatsApp requires prior opt-in, and Instagram messaging can only reply to conversations the other person started. A public handle is not permission or an API destination for unsolicited DMs.
 

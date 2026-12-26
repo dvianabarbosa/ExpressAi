@@ -70,16 +70,26 @@ class BotOwnerLinkControllerTest {
   }
 
   @Test
+  void unavailablePlatformMailIsAConflictWithThePrerequisiteCode() throws Exception {
+    when(adminLink.mint(USER, BOT)).thenThrow(new com.expressai.domain.exception.AssistantConflictException(
+        "confirmation_email_unavailable", "The operator must enable platform email first."));
+    mvc.perform(post("/api/bots/b_1/owner-link/code").with(csrf()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("confirmation_email_unavailable"));
+  }
+
+  @Test
   void statusReportsLinkAndEmailPrerequisites() throws Exception {
     when(adminLink.status(USER, BOT)).thenReturn(new LinkStatus(
-        true, "••••••••222", Instant.parse("2026-08-30T09:00:00Z"), true, false));
+        true, "••••••••222", Instant.parse("2026-08-30T09:00:00Z"), true, false, true));
 
     mvc.perform(get("/api/bots/b_1/owner-link"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.linked").value(true))
         .andExpect(jsonPath("$.maskedPhone").value("••••••••222"))
-        .andExpect(jsonPath("$.emailTransportConnected").value(true))
-        .andExpect(jsonPath("$.notificationEmailSet").value(false));
+        .andExpect(jsonPath("$.whatsappConnected").value(true))
+        .andExpect(jsonPath("$.relayOnly").value(false))
+        .andExpect(jsonPath("$.confirmationEmailAvailable").value(true));
   }
 
   @Test

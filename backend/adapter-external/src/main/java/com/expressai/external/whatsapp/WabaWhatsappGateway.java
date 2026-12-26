@@ -90,6 +90,32 @@ public class WabaWhatsappGateway implements WhatsappGateway {
   }
 
   @Override
+  public String sendReplyButtons(String phoneNumberId, WhatsappJid to, String body,
+      List<ReplyButton> buttons) {
+    requireNonBlank(body, "body");
+    if (body.codePointCount(0, body.length()) > BUTTON_BODY_LIMIT) {
+      throw new IllegalArgumentException("button body exceeds 1024 characters");
+    }
+    if (buttons == null || buttons.isEmpty() || buttons.size() > 3) {
+      throw new IllegalArgumentException("expected one to three reply buttons");
+    }
+    List<Map<String, Object>> replies = new ArrayList<>();
+    for (ReplyButton button : buttons) {
+      requireNonBlank(button.id(), "id");
+      String title = button.title();
+      requireNonBlank(title, "title");
+      if (title.codePointCount(0, title.length()) > 20) {
+        throw new IllegalArgumentException("button title exceeds 20 characters");
+      }
+      replies.add(Map.of("type", "reply", "reply", Map.of("id", button.id(), "title", title)));
+    }
+    return send(phoneNumberId, Map.of(
+        "messaging_product", "whatsapp", "to", recipientWaId(to), "type", "interactive",
+        "interactive", Map.of("type", "button", "body", Map.of("text", body),
+            "action", Map.of("buttons", replies))));
+  }
+
+  @Override
   public String sendInteractiveList(String phoneNumberId, WhatsappJid to, ListMessage message) {
     Objects.requireNonNull(message, "message");
     requireNonBlank(message.bodyText(), "bodyText");

@@ -20,9 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
  * <ul>
  *   <li>{@code POST /api/bots/{id}/owner-link/code} — mint a 6-digit code (10-min TTL) the
  *       owner texts to THIS bot.
- *   <li>{@code GET /api/bots/{id}/owner-link} — link state (masked number only) plus the two
- *       email prerequisites the confirmation depends on, so the UI can explain what is missing
- *       before a code is texted.
+ *   <li>{@code GET /api/bots/{id}/owner-link} — link state (masked number only) plus WhatsApp,
+ *       relay-only and platform email status for the code prerequisites.
  *   <li>{@code DELETE /api/bots/{id}/owner-link} — unlink; the number reverts to a customer of
  *       this bot (links to other bots are untouched).
  *   <li>{@code POST /api/bots/{id}/owner-link/reset-context} — the admin agent forgets the

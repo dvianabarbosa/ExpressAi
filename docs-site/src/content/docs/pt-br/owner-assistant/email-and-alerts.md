@@ -2,7 +2,7 @@
 title: Alertas de e-mail e do proprietário
 description: Habilite a leitura de caixa de entrada, aprove envios de e-mail e entenda o momento dos alertas do WhatsApp.
 translation: generated
-source_hash: 962cedd53268abeb67c1ed5bb14810431a471fecf024581acd022627d588b06c
+source_hash: 50c5d37fd54d198bc335b0c23a9b25a4dc7adfe579ce17e75a3b551e9602d225
 ---
 
 O owner assistant usa a conexão de e-mail deste bot, não uma caixa de entrada compartilhada do ExpressAi. Conecte o Gmail ou SMTP em **Settings**, **Integrations** para envio. Para pesquisar e ler e-mails, habilite a leitura da caixa de entrada no cartão **Email** usando o método de senha de aplicativo e as configurações IMAP do provedor.
@@ -11,7 +11,7 @@ O owner assistant usa a conexão de e-mail deste bot, não uma caixa de entrada 
 
 Peça uma pesquisa restrita e depois peça para ler ou responder a um resultado. As pesquisas retornam no máximo 15 cabeçalhos de mensagem, e o texto da mensagem é limitado a 4.000 caracteres, então um resultado pode não representar um e-mail longo ou anexo por completo.
 
-Envios e respostas de e-mail exigem uma confirmação exata na próxima mensagem e compartilham um limite de 20 e-mails por dia para o bot. Os envios do proprietário não são restringidos pela lista de permissões de destinatários de e-mail do cliente; verifique os destinatários você mesmo. Com a leitura via IMAP habilitada na conta de Email, essa conta tem precedência sobre o OAuth legado do Gmail para envio, mantendo as respostas na mesma caixa de entrada.
+Envios e respostas de e-mail exigem sua [aprovação](/pt-br/owner-assistant/confirmations-and-commands/) e compartilham um limite de 20 e-mails por dia para o bot. Os envios do proprietário não são restringidos pela lista de permissões de destinatários de e-mail do cliente; verifique os destinatários você mesmo. Com a leitura via IMAP habilitada na conta de Email, essa conta tem precedência sobre o OAuth legado do Gmail para envio, mantendo as respostas na mesma caixa de entrada.
 
 ## Entendendo os alertas
 

@@ -72,6 +72,7 @@ class DeliverOwnerConversationAlertsServiceTest {
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW.minusSeconds(1_000_000));
     bot.attachWhatsappPhoneNumber(PHONE_NUMBER_ID, "+34999999999", NOW.minusSeconds(1_000_000));
     bot.setWhatsappBusinessAccountId(WABA_ID, NOW.minusSeconds(1_000_000));
+    bot.linkAdminPhone("34600111222", NOW.minusSeconds(1_000_000));
     lenient().when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
     lenient().when(events.botIdsWithPending()).thenReturn(List.of(BOT_ID));
   }
@@ -84,7 +85,7 @@ class DeliverOwnerConversationAlertsServiceTest {
     t.appendUserMessage(MessageId.of("u-owner"), "hola", NOW.minusSeconds(secondsAgo));
     // lenient: the flush-focused test below passes the thread in directly and never triggers
     // this lookup, unlike every run()-focused test that does.
-    lenient().when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    lenient().when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(t));
     return t;
   }
@@ -226,7 +227,7 @@ class DeliverOwnerConversationAlertsServiceTest {
 
   @Test
   void aBotWithoutAnAdminThreadIsSkipped() {
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.empty());
     when(events.findPendingByBot(BOT_ID)).thenReturn(List.of());
 
@@ -238,7 +239,7 @@ class DeliverOwnerConversationAlertsServiceTest {
 
   @Test
   void aBotWithoutAnAdminThreadStillExpiresStaleEvents() {
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.empty());
     when(events.findPendingByBot(BOT_ID)).thenReturn(List.of(
         event("old", Kind.NEW_CUSTOMER, NOW.minusSeconds(25 * 3600)),
@@ -267,5 +268,43 @@ class DeliverOwnerConversationAlertsServiceTest {
     verify(events).setOutcome(List.of("e1"), Outcome.SENT);
     verify(whatsapp).sendText(eq(PHONE_NUMBER_ID), eq(OWNER_JID), anyString());
     verify(templates, never()).listTemplates(any());
+  }
+
+  /** A phone that was replaced or unlinked keeps its OWNER_ADMIN kind and can be the newest. */
+  private Conversation formerOwnerThread() {
+    Conversation t = Conversation.start(ConversationId.of("c-former"), BOT_ID,
+        WhatsappJid.of("34999000111@s.whatsapp.net"), NOW.minusSeconds(100_000));
+    t.markOwnerAdmin();
+    t.appendUserMessage(MessageId.of("u-former"), "hola", NOW.minusSeconds(60));
+    lenient().when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+        .thenReturn(Optional.of(t));
+    return t;
+  }
+
+  @Test
+  void customerAlertsGoToTheReplacementPhoneNeverToTheFormerOne() {
+    ownerThread(60);
+    Conversation former = formerOwnerThread();
+    when(events.findPendingByBot(BOT_ID)).thenReturn(List.of(
+        event("e1", Kind.HANDOFF, NOW.minusSeconds(5))));
+    when(whatsapp.sendText(eq(PHONE_NUMBER_ID), eq(OWNER_JID), anyString())).thenReturn("wamid.1");
+
+    assertThat(service.run().digestsSent()).isEqualTo(1);
+
+    verify(whatsapp, never()).sendText(any(), eq(former.jid()), any());
+    assertThat(former.messages()).hasSize(1);
+  }
+
+  @Test
+  void alertsStillWaitingWhenThePhoneIsUnlinkedAreNotSentToIt() {
+    bot.unlinkAdminPhone(NOW);
+    Conversation former = formerOwnerThread();
+    when(events.findPendingByBot(BOT_ID)).thenReturn(List.of(
+        event("e1", Kind.HANDOFF, NOW.minusSeconds(5))));
+
+    assertThat(service.run().digestsSent()).isZero();
+
+    org.mockito.Mockito.verifyNoInteractions(whatsapp);
+    assertThat(former.messages()).hasSize(1);
   }
 }

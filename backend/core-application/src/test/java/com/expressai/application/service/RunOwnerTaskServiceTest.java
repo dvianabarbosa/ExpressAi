@@ -183,6 +183,23 @@ class RunOwnerTaskServiceTest {
   }
 
   @Test
+  void aTaskCannotStageActionsOrRunAnUnclassifiedTool() {
+    claimed();
+    when(ai.process(any()))
+        .thenReturn(new Result("", List.of(
+            new ToolCall("send_email", Map.of()), new ToolCall("configure_automation", Map.of()),
+            new ToolCall("delete_assistant", Map.of()))))
+        .thenReturn(new Result("Sin cambios.", List.of()));
+    service.run(TASK_ID);
+
+    ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
+    verify(ai, org.mockito.Mockito.times(2)).process(requests.capture());
+    assertThat(requests.getValue().outcomes()).hasSize(3)
+        .allMatch(outcome -> outcome.result().startsWith("Error: action not available"));
+    verify(actionLog, never()).append(any());
+  }
+
+  @Test
   void happyPathRunsToolRoundsThenDeliversTheReport() {
     claimed();
     when(ai.process(any()))

@@ -102,8 +102,7 @@ class WebChatRelayServiceTest {
         NOW.minusSeconds(200_000));
     t.markOwnerAdmin();
     t.appendUserMessage(MessageId.of("u-owner"), "hola", NOW.minusSeconds(secondsAgo));
-    lenient().when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
-        .thenReturn(Optional.of(t));
+    lenient().when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID)).thenReturn(Optional.of(t));
     return t;
   }
 
@@ -155,7 +154,7 @@ class WebChatRelayServiceTest {
     OpenedSession opened = service.open(BOT_ID, null, null);
 
     assertThat(opened.code()).hasSize(4);
-    verify(conversations, never()).findByBotIdAndKind(any(), any());
+    verify(conversations, never()).findByBotIdAndJid(any(), any());
   }
 
   @Test
@@ -182,7 +181,7 @@ class WebChatRelayServiceTest {
         WhatsappJid.of("34999000111@s.whatsapp.net"), NOW.minusSeconds(200_000));
     stale.markOwnerAdmin();
     stale.appendUserMessage(MessageId.of("u-old"), "hola", NOW.minusSeconds(60));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    lenient().when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
         .thenReturn(Optional.of(stale));
 
     PostedMessage posted = service.post(BOT_ID, SESSION_ID, "hi");

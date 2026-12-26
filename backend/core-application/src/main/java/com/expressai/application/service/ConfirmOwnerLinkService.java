@@ -10,6 +10,7 @@ import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.OwnerPhoneTeardown;
 import com.expressai.application.service.support.EmailReplyAlerts;
 import com.expressai.application.service.support.LinkTokens;
 import com.expressai.application.service.support.OwnerConversationAlerts;
@@ -45,6 +46,7 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
   private final Clock clock;
   private final WhatsappTemplateGateway templates;
   private final AdminLinkAlerts alerts;
+  private final OwnerPhoneTeardown teardown;
 
   public ConfirmOwnerLinkService(
       BotAdminLinkCodeRepository codes,
@@ -54,7 +56,8 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
       IdGenerator ids,
       Clock clock,
       WhatsappTemplateGateway templates,
-      AdminLinkAlerts alerts) {
+      AdminLinkAlerts alerts,
+      OwnerPhoneTeardown teardown) {
     this.codes = Objects.requireNonNull(codes, "codes");
     this.bots = Objects.requireNonNull(bots, "bots");
     this.conversations = Objects.requireNonNull(conversations, "conversations");
@@ -63,6 +66,7 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
     this.clock = Objects.requireNonNull(clock, "clock");
     this.templates = Objects.requireNonNull(templates, "templates");
     this.alerts = Objects.requireNonNull(alerts, "alerts");
+    this.teardown = Objects.requireNonNull(teardown, "teardown");
   }
 
   @Override
@@ -90,6 +94,9 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
     Optional<String> replaced = bot.hasVerifiedAdminPhone()
         ? bot.adminPhone().filter(previous -> !previous.equals(pending.phoneDigits()))
         : Optional.empty();
+    // A replaced phone loses everything an unlinked one does. Before the bind, so that a failure
+    // leaves the emailed link usable for another try.
+    if (replaced.isPresent()) teardown.run(bot, now);
     bot.linkAdminPhone(pending.phoneDigits(), now);
     bots.save(bot);
     codes.delete(bot.id());

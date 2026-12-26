@@ -9,6 +9,7 @@ import com.expressai.application.port.out.OwnerConversationEventRepository;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
+import com.expressai.application.service.support.OwnerThreads;
 import com.expressai.application.service.support.EmailReplyAlerts;
 import com.expressai.application.service.support.OwnerConversationAlerts;
 import com.expressai.domain.entity.Bot;
@@ -17,7 +18,6 @@ import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.OwnerConversationEvent;
 import com.expressai.domain.entity.OwnerConversationEvent.Kind;
 import com.expressai.domain.entity.OwnerConversationEvent.Outcome;
-import com.expressai.domain.enums.ConversationKind;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.MessageId;
 import java.time.Duration;
@@ -88,7 +88,7 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
         List<OwnerConversationEvent> pending = new ArrayList<>(events.findPendingByBot(botId));
         expired += expireStale(pending, now);
         Optional<Conversation> thread =
-            conversations.findByBotIdAndKind(botId, ConversationKind.OWNER_ADMIN);
+            OwnerThreads.livePhone(conversations, bot);
         if (thread.isEmpty()) {
           continue; // nowhere to deliver; stale rows were just expired above, fresh ones wait for a thread
         }

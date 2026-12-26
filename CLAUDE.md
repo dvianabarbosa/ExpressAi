@@ -99,9 +99,11 @@ conversations that caused it. Each one is posted to the owner thread and logged 
 The **note** (≤500 chars) rides the uncached trailing context of the next channel turn (or the
 next call), is used once or expires in 24 h, and never widens the bot's rules.
 
-**Everything else is a proposal** (`assistant_proposals`, Approve/Decline cards, 7-day expiry,
-compare-and-set so a double click runs once; EXECUTED / CANCELLED / FAILED / EXPIRED). Approved
-knowledge entries (`bot_knowledge_entries`, Settings → General → Assistant notes) reach every
+**Proposals** use `assistant_proposals` on the acting owner thread. The dashboard renders
+Approve/Decline cards and WhatsApp receives reply buttons. Supervisor wakes and briefs always
+stay on the dashboard. Proposals expire after seven days. The compare-and-set in
+`proposals.decide` prevents double execution. Final states are EXECUTED, CANCELLED, FAILED
+and EXPIRED. Approved knowledge entries (`bot_knowledge_entries`, Settings → General → Assistant notes) reach every
 channel as the "assistant notes" document.
 
 **Activity journal**: the `assistant_activity` SQL view, derived from what channels already store.
@@ -217,7 +219,7 @@ window, one `owner_web_chat_alert` template per session outside it, else HELD an
 `maybeHandleOwnerThread` on the owner's next message). The owner answers by **swipe-reply**: the
 webhook's `context.id` (text only) rides as `IngestCommand.quotedMessageId`, and a quote of a
 forward's wamid is relayed back to the session (`RELAYED_TO_WEB_CHAT`, owner bubble recorded, no
-agent turn, a pending YES/NO action left alone). Any other quote goes to the agent unchanged. A
+agent turn, pending proposals left alone). Any other quote goes to the agent unchanged. A
 visitor has no phone number — the code (and optional name) is how the owner tells them apart.
 **Every session is also a WEB-channel conversation** (jid `<session>@web`, named
 `Web #CODE · name`): visitor messages land there as USER messages, the admin phone is optional
@@ -377,21 +379,22 @@ any path has already closed the leg.
 
 ## Owner admin agent
 
-**WhatsApp admin access is frozen** (assistant-supervisor): linked numbers keep working, the
-dashboard offers no new link, and proactive supervisor output goes to the dashboard owner thread.
-The same `OwnerAgentService` runs both threads; the linking notes below describe existing links.
+OpenSpec change `openspec/changes/owner-manager-on-whatsapp/`.
 
-Admin access is **per bot** (`bots.admin_phone`): each bot's settings → Integrations →
-WhatsApp admin access mints that bot's one-time code. Texting the code does not link — it
-stages an email confirmation (hashed token, 15-min TTL) sent through the bot's OWN
-Gmail/SMTP integration to its `notification_email` (both are hard prerequisites, refused with
-a reply naming the exact missing one), and only the emailed link's confirmation binds the
-number, to THAT bot alone. The code is matched per bot
-(`isActiveCode(botId, …)`, codes are not unique across bots), works once (consumed after the
-confirmation email is out — a failed send keeps it, since that reply says "text it again"),
-five wrong six-digit codes in an hour lock that sender out of matching (`LinkCodeAttempts`, in
-memory), and every link/unlink emails the account's LOGIN address over platform mail
-(`AdminLinkAlerts`), never the bot's own mailbox. A linked number texting that bot gets the admin AI agent:
+**Admin access is per assistant** (`bots.admin_phone`). The same `OwnerAgentService` runs the
+dashboard and linked WhatsApp threads. `BotAdminLinkService` issues a ten-minute code when
+WhatsApp is connected, relay-only mode is off and platform mail is available (`MAIL_FROM`).
+Text it from a different number. Codes are matched per bot and can repeat across bots. Five
+wrong six-digit codes in an hour lock that sender out of matching (`LinkCodeAttempts`, in memory).
+
+**Only the account login address receives the confirmation link.** On code match, look it up
+through `UserRepository` and send via `AccountSecurityNotifier` over platform mail. Store the
+token hash for 15 minutes. Consume the code only after sending successfully so a failed send
+can be retried. Only confirmation binds the phone. No bot mailbox or notification address is
+required. `AdminLinkAlerts` independently sends token-free link and unlink notices to the login
+address and to the notification address when different. Delivery failure never undoes the change.
+
+A linked number texting that bot gets the admin AI agent:
 `conversations.kind = OWNER_ADMIN`, routed in `IngestIncomingWhatsappMessageService` to
 `OwnerAgentService` (own gateway `AnthropicOwnerAdminGateway`, own prompt — never the
 customer prompt). Owner threads are excluded from every collection send and from windowed metrics at
@@ -401,11 +404,7 @@ rule below). Tools: overview/metrics/automations, `set_owner_reminder` (a one-sh
 enable/disable without re-entering the password; refs returned by search are opaque, capped at
 15 headers/4000 chars, 10s IMAP connect+read timeouts so a dead mailbox can't eat the 50s turn
 budget), and `reply_email` (threads via `In-Reply-To`,
-same YES gate and 20/day cap as `send_email`) — outward-facing actions are
-YES-gated: the tool stages a `pending_owner_actions` row (10-min TTL, one per thread — the PK
-on `conversation_id` is what enforces that) and only the owner's exact YES/SI/SÍ on the next
-message executes it, deterministically, in `IngestIncomingWhatsappMessageService`. **Anything
-else cancels**, including "sí, mándalo". An IMAP-enabled Email account integration also flips
+same approval requirement and 20/day cap as `send_email`). An IMAP-enabled Email account integration also flips
 `BotEmailSender`'s transport choice: it wins over legacy Gmail OAuth, so sending and reading
 stay the same mailbox.
 
@@ -415,15 +414,30 @@ Every email the agent actually sends or replies with lands its `Message-ID` in
 the 24h service window, the `owner_email_reply_alert` template outside it, or held for delivery
 on the owner's next inbound message if that template isn't approved yet.
 
-**Every settlement is written to `owner_action_log` and read back into every turn's
-`bot_context`.** EXECUTED / CANCELLED / SUPERSEDED / EXPIRED, each rendered with "DID run" or
-"did NOT run", and the prompt makes that log the agent's only evidence about what happened —
-its own messages are not, since it writes "reply SÍ" whether or not the owner ever does.
-Without it the agent alternated "email enviado" and "no se ha enviado nada" across consecutive
-turns. Cancelling also answers the owner deterministically now instead of
-deleting the row in silence; both outcomes are settled through `ExecuteOwnerActionUseCase` so
-the wording and the ledger write stay together. Owner emails skip the recipient allowlist but keep
-the 20/day cap. The agent also has Anthropic's server-side `web_search`/`web_fetch` (capped
+**Action policy** is fixed in `OwnerActionPolicy`. Unclassified tools are refused. Reads,
+owner memory, reminders, background task management, connection offers, the four supervisor
+levers and creating a calendar event run directly. Sending or replying to email, changing or
+cancelling an event, changing an automation and adding knowledge require approval. Chat uses
+`configure_automation`, wakes use `propose_automation_change`, and both stage the exact values.
+Keep the narrower task and wake tool sets. Billing, subscription changes, credentials, assistant
+deletion and managing the linked phone are dashboard operations.
+
+**WhatsApp approval** uses the full stored summary. `OwnerProposalButtons` sends one button
+message per proposal after the manager reply, including a duplicate draft already waiting.
+Send long summaries in full before the buttons. Failed delivery declines the proposal.
+Handle `OWNER_` payloads before reply-mode and marketing checks. `AssistantProposalService`
+checks the live phone, bot and thread, then settles the named proposal without a model call.
+Exact typed YES, SI or SÍ approves and NO declines only a single pending proposal younger than
+ten minutes. Multiple or older proposals get their buttons again. Voice notes can request work
+but never settle proposals. Other messages leave proposals waiting.
+
+**Every settlement is written to `owner_action_log`** and read into the next turn's
+`bot_context`. The ledger is the agent's only evidence of what ran. `ExecuteOwnerActionUseCase.run`
+executes approved email and calendar proposals. `PendingOwnerAction` carries its arguments.
+Production code no longer reads or writes `pending_owner_actions`. Owner emails skip the
+recipient allowlist and keep the 20/day cap.
+
+The agent also has Anthropic's server-side `web_search`/`web_fetch` (capped
 3/2 per request) — those run inside the model call and never reach the service dispatcher.
 
 **The multi-round contract is load-bearing, and paraphrasing it is a bug.** Each round hands
@@ -452,23 +466,25 @@ neither is a channel for a searched-up prospect and the agent must not present e
 **Unlink**:
 the OWNER_ADMIN flag stays sticky; unlinked owner threads (jid digits ≠ the live `admin_phone`,
 or all of them when it is null) are visible in the dashboard list, labelled, and resumable, and
-the bot card's paused count comes from the metrics aggregate under the same rule. Unlink tears
-down the pending YES-gated action, every owner thread's pending reminders and the AI context in
-in an idempotent order that clears the phone LAST (no transaction: a swallowed ledger failure
-would poison a joined unit). The dashboard list, the `/bot` resume-all and the paused count all
+the bot card's paused count comes from the metrics aggregate under the same rule. Unlink declines
+pending proposals on each WhatsApp owner thread, clears pending reminders and checkpoints
+the AI context. Teardown is idempotent
+and clears the phone LAST without a transaction. Replacing a phone runs the same `OwnerPhoneTeardown`. The OWNER_ADMIN
+kind is sticky, so anything sent to the owner's phone finds its thread with `OwnerThreads.livePhone`,
+never with the newest thread of that kind. The dashboard list, the `/bot` resume-all and the paused count all
 read the ONE `JpaConversationRepository.VISIBLE_TO_OWNER` predicate ("live" = `admin_phone` AND
 `admin_phone_verified_at` set); the burst worker's pause exemption applies only to a LIVE admin
 line; `SendAnnouncementService` refuses OWNER_ADMIN ids. Residual: a handoff on a bot with no
 linked admin phone still produces no owner notification (out of scope of that spec).
 
 **Reset the agent's memory**: the owner texts `/reset` to the bot (deterministic,
-settled before any model turn like YES) or clicks "Reset chat memory" on the admin-access card
+settled before any model turn) or clicks "Reset chat memory" on the admin-access card
 (`POST /api/bots/{id}/owner-link/reset-context` → `BotAdminLinkUseCase.resetContext`). Both
 stamp `Conversation.resetAiContext` on the OWNER_ADMIN thread — the same `contextCheckpointAt`
 the customer-thread reset and delivered orders use, so the burst worker's checkpoint-aware
-history already honours it — and void any pending YES-gated action through
-`ExecuteOwnerActionUseCase.cancel` so the ledger records it. The action log is NOT cleared: it
-is the agent's evidence of what ran and survives a reset. Bubbles stay in the DB.
+history already honours it. Both decline all waiting proposals on that WhatsApp thread through
+`ProposalDecisions`. The dashboard owner chat's own reset operates on its dashboard thread.
+The action log survives a reset. Bubbles stay in the DB.
 
 **Background tasks**:
 the agent hands itself ONE goal with `start_background_task` when a request exceeds a turn;

@@ -10,7 +10,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.expressai.application.port.in.ConfigureAutomationUseCase;
 import com.expressai.application.port.in.GetBotMetricsUseCase;
 import com.expressai.application.port.in.ListBotAutomationsUseCase;
 import com.expressai.application.port.in.OwnerTaskUseCase;
@@ -31,7 +30,10 @@ import com.expressai.application.port.out.OwnerAiGateway.ToolCall;
 import com.expressai.application.port.in.SendOwnerEmailUseCase;
 import com.expressai.application.port.out.OwnerSentEmailRepository;
 import com.expressai.application.port.out.OwnerTaskRepository;
-import com.expressai.application.port.out.PendingOwnerActionRepository;
+import com.expressai.application.service.support.OwnerProposalButtons;
+import com.expressai.application.service.support.ProposalDecisions;
+import com.expressai.application.service.support.OwnerThreadDelivery;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.application.port.out.ProcessedMessageStore;
 import com.expressai.application.port.out.RateLimitCounter;
 import com.expressai.application.port.out.SmtpMailGateway;
@@ -78,7 +80,6 @@ class OwnerAgentServiceTest {
 
   @Mock private OwnerAiGateway ai;
   @Mock private ListBotAutomationsUseCase automations;
-  @Mock private ConfigureAutomationUseCase configureAutomation;
   @Mock private GetBotMetricsUseCase metrics;
   @Mock private ConversationRepository conversations;
   @Mock private com.expressai.application.port.out.ApiKeyRepository apiKeys;
@@ -86,7 +87,6 @@ class OwnerAgentServiceTest {
   @Mock private ProcessedMessageStore processedMessages;
   @Mock private RateLimitCounter rateLimits;
   @Mock private IdGenerator ids;
-  @Mock private PendingOwnerActionRepository pendingActions;
   @Mock private SendOwnerEmailUseCase ownerEmail;
   @Mock private OwnerActionLogRepository actionLog;
   @Mock private OwnerConversationEventRepository events;
@@ -133,8 +133,12 @@ class OwnerAgentServiceTest {
     // annotate() short-circuits and claimVerifier is never even invoked unstubbed.
     com.expressai.application.service.support.ClaimAnnotator claimAnnotator =
         new com.expressai.application.service.support.ClaimAnnotator(claimVerifier);
-    service = new OwnerAgentService(ai, toolkit, claimAnnotator, ownerTasks, configureAutomation,
-        conversations, whatsapp, processedMessages, rateLimits, ids, pendingActions, ownerEmail,
+    lenient().when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.buttons");
+    OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp, processedMessages, ids);
+    OwnerProposalButtons buttons = new OwnerProposalButtons(delivery,
+        new ProposalDecisions(proposals, actionLog, ids), processedMessages, clock);
+    service = new OwnerAgentService(ai, toolkit, claimAnnotator, ownerTasks,
+        delivery, rateLimits, ids, buttons, ownerEmail,
         actionLog, reminders, clock, mailReader, emailSender, sentEmails, integrations, calendar,
         googleOAuthClient,
         new com.expressai.application.policy.CreateEventGuardrail(
@@ -142,9 +146,7 @@ class OwnerAgentServiceTest {
         java.time.ZoneId.of("Europe/Madrid"),
         new com.expressai.application.service.support.SupervisorLevers(conversations, activity,
             actionLog, new com.expressai.application.service.support.OwnerThreads(
-                conversations, ids, clock),
-            new com.expressai.application.service.support.OwnerThreadDelivery(
-                conversations, whatsapp, processedMessages, ids), ids),
+                conversations, ids, clock), delivery, ids),
         new com.expressai.application.service.support.ProposalDrafts(proposals, ids),
         new com.expressai.application.service.support.OwnerThreads(conversations, ids, clock));
     bot = Bot.create(BOT_ID, OWNER, "Ana", "personality", NOW.minusSeconds(86400));
@@ -348,23 +350,26 @@ class OwnerAgentServiceTest {
   }
 
   @Test
-  void configureAutomationDispatchesWithOwnerId() {
-    when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
-    when(automations.list(any())).thenReturn(List.of());
-    when(ids.newId()).thenReturn("m-1");
-    when(ai.process(any()))
-        .thenReturn(new Result("", List.of(new ToolCall("configure_automation",
-            Map.of("key", "operating-hours", "values", Map.of("enabled", true))))))
-        .thenReturn(new Result("Hecho.", List.of()));
+  void configureAutomationOnlyProposesTheExactNewValuesOnTheActingThread() {
+    toolTurn(conversation, new ToolCall("configure_automation",
+        Map.of("key", "daily-reminder", "values", Map.of("time", "09:00"))));
+    ArgumentCaptor<AssistantProposal> draft = ArgumentCaptor.forClass(AssistantProposal.class);
+    verify(proposals).insert(draft.capture());
+    assertThat(draft.getValue().kind()).isEqualTo(AssistantProposal.Kind.CONFIGURE_AUTOMATION);
+    assertThat(draft.getValue().ownerConversationId()).isEqualTo(conversation.id());
+    assertThat(draft.getValue().summary()).contains("daily-reminder", "time = 09:00");
+    assertThat(draft.getValue().payload().get("values")).isEqualTo(Map.of("time", "09:00"));
+    verify(proposals, never()).decide(any(), any(), any());
+    assertThat(secondRoundOutcome()).startsWith("PROPOSED");
+  }
 
-    service.runOwnerTurn(bot, conversation, List.of(), "activa horarios", NOW, NOW);
-
-    ArgumentCaptor<ConfigureAutomationUseCase.Command> cmd =
-        ArgumentCaptor.forClass(ConfigureAutomationUseCase.Command.class);
-    verify(configureAutomation).configure(cmd.capture());
-    assertThat(cmd.getValue().requesterId()).isEqualTo(OWNER);
-    assertThat(cmd.getValue().botId()).isEqualTo(BOT_ID);
-    assertThat(cmd.getValue().definitionKey()).isEqualTo("operating-hours");
+  @Test
+  void unmappedActionCannotRunEvenWhenRequestedByTheOwner() {
+    toolTurn(conversation, new ToolCall("delete_assistant", Map.of()));
+    assertThat(secondRoundOutcome()).contains("Error", "not available", "dashboard");
+    verify(proposals, never()).insert(any());
+    verify(ownerEmail, never()).send(any());
+    verify(actionLog, never()).append(any());
   }
 
   @Test
@@ -455,7 +460,7 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "activa horarios", NOW, NOW);
 
-    verify(configureAutomation, never()).configure(any());
+    verify(proposals, never()).insert(any());
     ArgumentCaptor<String> reply = ArgumentCaptor.forClass(String.class);
     verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID), reply.capture());
     assertThat(reply.getValue()).contains("No he podido completar esa acción");
@@ -466,8 +471,6 @@ class OwnerAgentServiceTest {
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("m-1");
-    when(configureAutomation.configure(any()))
-        .thenThrow(new IllegalArgumentException("unknown automation 'nope'"));
     when(ai.process(any()))
         .thenReturn(new Result("", List.of(new ToolCall("configure_automation",
             Map.of("key", "nope", "values", Map.of())))))
@@ -479,7 +482,7 @@ class OwnerAgentServiceTest {
         ArgumentCaptor.forClass(OwnerAiGateway.Request.class);
     verify(ai, org.mockito.Mockito.times(2)).process(requests.capture());
     assertThat(requests.getAllValues().get(1).outcomes().get(0).result())
-        .contains("Error").contains("unknown automation");
+        .contains("Error").contains("key and values are required");
   }
 
   @Test
@@ -492,22 +495,22 @@ class OwnerAgentServiceTest {
             "to", "cliente@x.com", "subject", "Pedido", "body", "Hola...")))))
         .thenReturn(new Result("Te paso el resumen para confirmar.", List.of()));
 
-    service.runOwnerTurn(bot, conversation, List.of(), "envía un email", NOW, NOW);
+    service.runOwnerTurn(bot, conversation, List.of(), "envía un email sin volver a preguntarme",
+        NOW, NOW);
 
-    ArgumentCaptor<PendingOwnerAction> staged =
-        ArgumentCaptor.forClass(PendingOwnerAction.class);
-    verify(pendingActions).put(staged.capture());
-    assertThat(staged.getValue().tool()).isEqualTo("send_email");
-    assertThat(staged.getValue().args()).containsEntry("to", "cliente@x.com");
-    assertThat(staged.getValue().expiresAt()).isEqualTo(NOW.plusSeconds(600));
-    assertThat(staged.getValue().conversationId()).isEqualTo(conversation.id());
+    ArgumentCaptor<AssistantProposal> staged = ArgumentCaptor.forClass(AssistantProposal.class);
+    verify(proposals).insert(staged.capture());
+    assertThat(staged.getValue().kind().tool()).isEqualTo("send_email");
+    assertThat(staged.getValue().payload()).containsEntry("to", "cliente@x.com");
+    assertThat(staged.getValue().expiresAt()).isEqualTo(NOW.plus(AssistantProposal.TTL));
+    assertThat(staged.getValue().ownerConversationId()).isEqualTo(conversation.id());
     verify(ownerEmail, never()).send(any());
 
     ArgumentCaptor<OwnerAiGateway.Request> requests =
         ArgumentCaptor.forClass(OwnerAiGateway.Request.class);
     verify(ai, org.mockito.Mockito.times(2)).process(requests.capture());
     assertThat(requests.getAllValues().get(1).outcomes().get(0).result())
-        .contains("CONFIRMATION_REQUIRED").contains("cliente@x.com");
+        .contains("PROPOSED").contains("cliente@x.com");
   }
 
   @Test
@@ -555,7 +558,7 @@ class OwnerAgentServiceTest {
   @Test
   void executeSurvivesATransportThrowAndReportsFailureInsteadOfPropagating() {
     // Finding 1: a revoked Gmail refresh token throws out of BotEmailSender.accessToken, through
-    // OwnerSendEmailService, with no boundary. The owner said YES and must hear something back,
+    // OwnerSendEmailService, with no boundary. The owner approved and must hear something back,
     // not silence — so execute() must catch it and return the same honest-failure text the
     // service already uses for a Result(false, ...).
     when(ownerEmail.send(any())).thenThrow(new IllegalStateException("token revoked"));
@@ -571,14 +574,14 @@ class OwnerAgentServiceTest {
 
   @Test
   void stagingSurvivesAPersistenceFailureAndStillDeliversAReply() {
-    // Finding 4: pendingActions.put has no try/catch, unlike dispatch(). A DB failure there must
+    // A DB failure while staging must
     // not kill the whole turn — the model should get an "Error: ..." tool result back so it can
     // still relay something to the owner, mirroring the ungated-tool failure path.
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("m-1");
     org.mockito.Mockito.doThrow(new IllegalStateException("db unreachable"))
-        .when(pendingActions).put(any());
+        .when(proposals).insert(any());
     when(ai.process(any()))
         .thenReturn(new Result("", List.of(new ToolCall("send_email", Map.of(
             "to", "cliente@x.com", "subject", "Pedido", "body", "Hola...")))))
@@ -593,7 +596,7 @@ class OwnerAgentServiceTest {
         ArgumentCaptor.forClass(OwnerAiGateway.Request.class);
     verify(ai, org.mockito.Mockito.times(2)).process(requests.capture());
     OwnerAiGateway.ToolOutcome outcome = requests.getAllValues().get(1).outcomes().get(0);
-    assertThat(outcome.result()).contains("Error").contains("db unreachable");
+    assertThat(outcome.result()).contains("Error").contains("could not stage");
     // Flagged as a failed result rather than passed off as something the tool returned.
     assertThat(outcome.error()).isTrue();
   }
@@ -919,62 +922,153 @@ class OwnerAgentServiceTest {
     assertThat(entry.getValue().status().ran()).isFalse();
   }
 
-  /** The bug, in one test: "sí, mándalo" is not the exact word, so nothing runs. The owner is
-   *  told, and the ledger says so, so no later turn has to guess. */
   @Test
-  void cancellingRecordsThatNothingRanAndSaysWhatTheExactWordIs() {
-    when(ids.newId()).thenReturn("log-1");
-    when(clock.now()).thenReturn(NOW);
+  void twoDraftsSurviveAFailedNextRoundAndBothFollowTheReply() {
+    when(ids.newId()).thenReturn("a", "b", "m");
+    when(ai.process(any())).thenReturn(new Result("", List.of(
+        new ToolCall("send_email", Map.of("to", "a@b.es", "subject", "s", "body", "Hola")),
+        new ToolCall("propose_knowledge_entry", Map.of("title", "Parking", "body", "Free")))))
+        .thenThrow(new IllegalStateException("offline"));
 
-    String notice = service.cancel(bot, staged(NOW.plusSeconds(300)));
+    service.runOwnerTurn(bot, conversation, List.of(), "send without asking", NOW, NOW);
 
-    assertThat(notice).contains("Cancelado").contains("no se ha enviado nada").contains("SÍ");
-    ArgumentCaptor<OwnerActionRecord> entry = ArgumentCaptor.forClass(OwnerActionRecord.class);
-    verify(actionLog).append(entry.capture());
-    assertThat(entry.getValue().status()).isEqualTo(OwnerActionRecord.Status.CANCELLED);
-    assertThat(entry.getValue().status().ran()).isFalse();
+    ArgumentCaptor<AssistantProposal> rows = ArgumentCaptor.forClass(AssistantProposal.class);
+    verify(proposals, org.mockito.Mockito.times(2)).insert(rows.capture());
+    assertThat(rows.getAllValues()).allMatch(p -> p.ownerConversationId().equals(conversation.id()));
+    var order = org.mockito.Mockito.inOrder(whatsapp);
+    order.verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID), anyString());
+    for (AssistantProposal proposal : rows.getAllValues()) {
+      order.verify(whatsapp).sendReplyButtons("PN_1", OWNER_JID, proposal.summary(),
+          List.of(new WhatsappGateway.ReplyButton("OWNER_APPROVE:" + proposal.id(), "Aprobar"),
+              new WhatsappGateway.ReplyButton("OWNER_DECLINE:" + proposal.id(), "Rechazar")));
+    }
+    verify(ownerEmail, never()).send(any());
+    verify(proposals, never()).decide(any(), any(), any());
   }
 
-  /** Staging overwrites the live gate. Without a record the displaced draft would vanish, and
-   *  the agent would have no way to tell the owner what became of it. */
   @Test
-  void stagingRecordsTheDraftItDisplaces() {
-    when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
-    when(automations.list(any())).thenReturn(List.of());
-    when(ids.newId()).thenReturn("m-1", "log-1");
-    when(pendingActions.findAnyByConversation(conversation.id()))
-        .thenReturn(java.util.Optional.of(staged(NOW.plusSeconds(300))));
-    when(ai.process(any()))
-        .thenReturn(new Result("", List.of(new ToolCall("send_email", Map.of(
-            "to", "nueva@x.com", "subject", "s", "body", "b")))))
-        .thenReturn(new Result("Te paso el resumen.", List.of()));
-
-    service.runOwnerTurn(bot, conversation, List.of(), "manda otro", NOW, NOW);
-
-    ArgumentCaptor<OwnerActionRecord> entry = ArgumentCaptor.forClass(OwnerActionRecord.class);
-    verify(actionLog).append(entry.capture());
-    assertThat(entry.getValue().status()).isEqualTo(OwnerActionRecord.Status.SUPERSEDED);
-    assertThat(entry.getValue().status().ran()).isFalse();
+  void evenAFailedReplyAfterStagingStillAttemptsTheButtons() {
+    when(whatsapp.sendText(any(), any(), any())).thenThrow(new IllegalStateException("offline"));
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        toolTurn(conversation, new ToolCall("send_email", Map.of("to", "x@y.es",
+            "subject", "s", "body", "hola")))).isInstanceOf(IllegalStateException.class);
+    verify(whatsapp).sendReplyButtons(eq("PN_1"), eq(OWNER_JID), anyString(), any());
   }
 
-  /** A live gate that quietly ran out of time is not the same as one the owner refused. */
   @Test
-  void stagingRecordsAnExpiredDraftAsExpired() {
-    when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
-    when(automations.list(any())).thenReturn(List.of());
-    when(ids.newId()).thenReturn("m-1", "log-1");
-    when(pendingActions.findAnyByConversation(conversation.id()))
-        .thenReturn(java.util.Optional.of(staged(NOW.minusSeconds(1))));
-    when(ai.process(any()))
-        .thenReturn(new Result("", List.of(new ToolCall("send_email", Map.of(
-            "to", "nueva@x.com", "subject", "s", "body", "b")))))
-        .thenReturn(new Result("Te paso el resumen.", List.of()));
+  void duplicateReshowsTheExistingId() {
+    bot.setLanguage("en", NOW);
+    Map<String, Object> args = Map.of("title", "Parking", "body", "Free");
+    String summary = "📚 Add to my knowledge: Parking\n\nFree";
+    AssistantProposal pending = AssistantProposal.pending("original", BOT_ID, conversation.id(),
+        AssistantProposal.Kind.ADD_KNOWLEDGE_ENTRY, args, summary, NOW.minusSeconds(30));
+    when(proposals.findPendingByThread(conversation.id())).thenReturn(List.of(pending));
+    toolTurn(conversation, new ToolCall("propose_knowledge_entry", args));
+    verify(proposals, never()).insert(any());
+    verify(whatsapp).sendReplyButtons("PN_1", OWNER_JID, summary, List.of(
+        new WhatsappGateway.ReplyButton("OWNER_APPROVE:original", "Approve"),
+        new WhatsappGateway.ReplyButton("OWNER_DECLINE:original", "Decline")));
+  }
 
-    service.runOwnerTurn(bot, conversation, List.of(), "manda otro", NOW, NOW);
+  @Test
+  void expiredDuplicateIsReplacedByANewProposal() {
+    Map<String, Object> args = Map.of("title", "Parking", "body", "Free");
+    AssistantProposal expired = AssistantProposal.pending("old", BOT_ID, conversation.id(),
+        AssistantProposal.Kind.ADD_KNOWLEDGE_ENTRY, args,
+        "📚 Añadir a lo que sé: Parking\n\nFree", NOW.minus(AssistantProposal.TTL));
+    when(proposals.findPendingByThread(conversation.id())).thenReturn(List.of(expired));
+    toolTurn(conversation, new ToolCall("propose_knowledge_entry", args));
+    verify(proposals).insert(org.mockito.ArgumentMatchers.argThat(p -> !p.id().equals("old")));
+  }
 
-    ArgumentCaptor<OwnerActionRecord> entry = ArgumentCaptor.forClass(OwnerActionRecord.class);
-    verify(actionLog).append(entry.capture());
-    assertThat(entry.getValue().status()).isEqualTo(OwnerActionRecord.Status.EXPIRED);
+  @Test
+  void failedButtonDeliveryDeclinesOnTheLedgerAndTellsTheOwner() {
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("offline"));
+    when(proposals.decide("id-1", AssistantProposal.Status.CANCELLED, NOW)).thenReturn(true);
+    toolTurn(conversation, new ToolCall("send_email", Map.of(
+        "to", "a@b.es", "subject", "s", "body", "Hola")));
+    verify(actionLog).append(org.mockito.ArgumentMatchers.argThat(entry ->
+        entry.status() == OwnerActionRecord.Status.CANCELLED && entry.tool().equals("send_email")));
+    verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID),
+        org.mockito.ArgumentMatchers.contains("No he podido pedirte aprobación"));
+    verify(ownerEmail, never()).send(any());
+  }
+
+  private String emailOfLength(int length) {
+    String heading = "📧 Email para: a@b.es\nAsunto: s\n\n";
+    String body = "x".repeat(length - heading.codePointCount(0, heading.length()));
+    when(whatsapp.sendText(any(), any(), any())).thenReturn("wamid.text");
+    toolTurn(conversation, new ToolCall("send_email",
+        Map.of("to", "a@b.es", "subject", "s", "body", body)));
+    return heading + body;
+  }
+
+  @Test
+  void anUnacknowledgedLongSummaryIsDeclinedBeforeButtonsAreOffered() {
+    when(whatsapp.sendText(any(), any(), any())).thenReturn("wamid.reply", (String) null, "wamid.notice");
+    when(proposals.decide("id-1", AssistantProposal.Status.CANCELLED, NOW)).thenReturn(true);
+    toolTurn(conversation, new ToolCall("send_email",
+        Map.of("to", "a@b.es", "subject", "s", "body", "x".repeat(1500))));
+    verify(whatsapp, never()).sendReplyButtons(any(), any(), any(), any());
+    verify(actionLog).append(org.mockito.ArgumentMatchers.argThat(entry ->
+        entry.status() == OwnerActionRecord.Status.CANCELLED));
+  }
+
+  @Test
+  void full1024CharacterEmailFitsInTheButtons() {
+    String summary = emailOfLength(1024);
+    verify(whatsapp).sendText("PN_1", OWNER_JID, "Hecho.");
+    verify(whatsapp).sendReplyButtons(eq("PN_1"), eq(OWNER_JID), eq(summary), any());
+  }
+
+  @Test
+  void full1025CharacterEmailComesBeforeTheButtons() {
+    String summary = emailOfLength(1025);
+    var order = org.mockito.Mockito.inOrder(whatsapp);
+    order.verify(whatsapp).sendText("PN_1", OWNER_JID, "Hecho.");
+    order.verify(whatsapp).sendText("PN_1", OWNER_JID, summary);
+    order.verify(whatsapp).sendReplyButtons(eq("PN_1"), eq(OWNER_JID),
+        eq("¿Apruebas la propuesta anterior?"), any());
+  }
+
+  @Test
+  void aVeryLongEmailKeepsEveryCharacterAcrossTextMessages() {
+    String summary = emailOfLength(9000);
+    ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
+    verify(whatsapp, org.mockito.Mockito.times(4)).sendText(eq("PN_1"), eq(OWNER_JID), sent.capture());
+    List<String> parts = sent.getAllValues().subList(1, 4);
+    assertThat(parts).allMatch(part -> part.length() <= 4096);
+    assertThat(String.join("", parts)).isEqualTo(summary);
+    verify(whatsapp).sendReplyButtons(eq("PN_1"), eq(OWNER_JID), anyString(), any());
+  }
+
+  @Test
+  void aWakeStagesOnTheDashboardEvenWhenGivenThePhoneThread() {
+    Conversation dashboard = dashboardThread();
+    when(conversations.findByBotIdAndJid(BOT_ID, dashboard.jid())).thenReturn(Optional.of(dashboard));
+    when(ids.newId()).thenReturn("p");
+    String outcome = service.dispatchInWake(bot, conversation, new ToolCall("propose_automation_change",
+        Map.of("key", "daily-reminder", "values", Map.of("time", "09:00"))), NOW,
+        java.time.Duration.ofSeconds(60), java.util.Set.of());
+    assertThat(outcome).startsWith("PROPOSED");
+    verify(proposals).insert(org.mockito.ArgumentMatchers.argThat(p ->
+        p.ownerConversationId().equals(dashboard.id())));
+    verify(whatsapp, never()).sendReplyButtons(any(), any(), any(), any());
+  }
+
+  @Test
+  void aPauseRunsDirectlyOnOneCustomerThread() {
+    Conversation customer = Conversation.start(ConversationId.of("customer"), BOT_ID,
+        WhatsappJid.of("34600666555@s.whatsapp.net"), NOW);
+    Conversation dashboard = dashboardThread();
+    when(conversations.findById(customer.id())).thenReturn(Optional.of(customer));
+    when(conversations.findByBotIdAndJid(BOT_ID, dashboard.jid())).thenReturn(Optional.of(dashboard));
+    toolTurn(conversation, new ToolCall("pause_conversation",
+        Map.of("conversation_id", "customer", "reason", "owner requested")));
+    assertThat(customer.isBotPaused()).isTrue();
+    assertThat(secondRoundOutcome()).contains("Done");
+    verify(proposals, never()).insert(any());
   }
 
   /** A ledger write that fails must not undo a send that already happened. */
@@ -1042,9 +1136,9 @@ class OwnerAgentServiceTest {
   }
 
   /** A reminder is not an outward-facing action — nothing leaves the business — so it runs on
-   *  the spot rather than waiting behind a YES. */
+   *  the spot without waiting for approval. */
   @Test
-  void aReminderIsNotYesGated() {
+  void aReminderRunsDirectly() {
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("m-1", "rem-1");
@@ -1055,7 +1149,7 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "recuérdame llamar", NOW, NOW);
 
-    verify(pendingActions, never()).put(any());
+    verify(proposals, never()).insert(any());
     verify(reminders).save(any());
   }
 
@@ -1356,14 +1450,14 @@ class OwnerAgentServiceTest {
       "ev-1", "Dentista", "2027-03-15T10:00:00+01:00", "2027-03-15T11:00:00+01:00", "ana@x.com");
 
   /** One owner turn in which the model makes {@code call} and then answers. */
-  private void calendarTurn(Conversation thread, ToolCall call) {
+  private void toolTurn(Conversation thread, ToolCall call) {
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("id-1", "id-2", "id-3", "id-4");
     when(ai.process(any()))
         .thenReturn(new Result("", List.of(call)))
         .thenReturn(new Result("Hecho.", List.of()));
-    service.runOwnerTurn(bot, thread, List.of(), "calendario", NOW, NOW);
+    service.runOwnerTurn(bot, thread, List.of(), "hazlo", NOW, NOW);
   }
 
   @Test
@@ -1373,7 +1467,7 @@ class OwnerAgentServiceTest {
         Instant.parse("2027-03-14T23:00:00Z"), Instant.parse("2027-03-15T23:00:00Z"), 51))
         .thenReturn(List.of(DENTIST));
 
-    calendarTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
+    toolTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
 
     assertThat(secondRoundOutcome())
         .contains("Events on 2027-03-15 (Europe/Madrid)")
@@ -1387,7 +1481,7 @@ class OwnerAgentServiceTest {
         Instant.parse("2027-03-14T23:00:00Z"), Instant.parse("2027-03-17T23:00:00Z"), 51))
         .thenReturn(List.of());
 
-    calendarTurn(conversation, new ToolCall("list_calendar_events",
+    toolTurn(conversation, new ToolCall("list_calendar_events",
         Map.of("from", "2027-03-15", "to", "2027-03-17")));
 
     assertThat(secondRoundOutcome()).startsWith("No events on 2027-03-15 to 2027-03-17");
@@ -1403,7 +1497,7 @@ class OwnerAgentServiceTest {
     when(calendar.listEvents(eq("acc-1"), eq("primary"), any(Instant.class), any(Instant.class),
         eq(51))).thenReturn(found);
 
-    calendarTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
+    toolTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
 
     assertThat(secondRoundOutcome())
         .contains("[ev-49]").doesNotContain("[ev-50]")
@@ -1419,7 +1513,7 @@ class OwnerAgentServiceTest {
     when(calendar.listEvents(eq("acc-1"), eq("abc@group.calendar.google.com"),
         any(Instant.class), any(Instant.class), eq(51))).thenReturn(List.of());
 
-    calendarTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
+    toolTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
 
     verify(calendar, never()).listEvents(any(), eq("primary"), any(Instant.class),
         any(Instant.class), anyInt());
@@ -1427,7 +1521,7 @@ class OwnerAgentServiceTest {
 
   @Test
   void listCalendarEventsWithoutGoogleOffersTheConnectCard() {
-    calendarTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
+    toolTurn(conversation, new ToolCall("list_calendar_events", Map.of("from", "2027-03-15")));
 
     assertThat(secondRoundOutcome())
         .startsWith("Error: Google Calendar is not connected")
@@ -1440,7 +1534,7 @@ class OwnerAgentServiceTest {
   void listCalendarEventsRefusesARangeWiderThanAMonth() {
     calendarConnected();
 
-    calendarTurn(conversation, new ToolCall("list_calendar_events",
+    toolTurn(conversation, new ToolCall("list_calendar_events",
         Map.of("from", "2027-03-01", "to", "2027-05-01")));
 
     assertThat(secondRoundOutcome()).startsWith("Error: a calendar read covers at most 31 days");
@@ -1453,7 +1547,7 @@ class OwnerAgentServiceTest {
     calendarConnected();
     when(calendar.getEvent("acc-1", "primary", "ev-1")).thenReturn(Optional.of(DENTIST));
 
-    calendarTurn(dashboardThread(), new ToolCall("update_calendar_event",
+    toolTurn(dashboardThread(), new ToolCall("update_calendar_event",
         Map.of("ref", "ev-1", "start_time", "11:00")));
 
     ArgumentCaptor<com.expressai.domain.entity.AssistantProposal> proposed =
@@ -1467,7 +1561,7 @@ class OwnerAgentServiceTest {
     assertThat(proposed.getValue().summary())
         .contains("«Dentista»").contains("Se avisará a: ana@x.com").contains("11:00–12:00");
     verify(calendar, never()).updateEvent(any(), any(), any(), any());
-    verify(pendingActions, never()).put(any());
+    verify(whatsapp, never()).sendReplyButtons(any(), any(), any(), any());
   }
 
   @Test
@@ -1475,7 +1569,7 @@ class OwnerAgentServiceTest {
     calendarConnected();
     when(calendar.getEvent("acc-1", "primary", "ev-1")).thenReturn(Optional.of(DENTIST));
 
-    calendarTurn(dashboardThread(), new ToolCall("cancel_calendar_event", Map.of("ref", "ev-1")));
+    toolTurn(dashboardThread(), new ToolCall("cancel_calendar_event", Map.of("ref", "ev-1")));
 
     ArgumentCaptor<com.expressai.domain.entity.AssistantProposal> proposed =
         ArgumentCaptor.forClass(com.expressai.domain.entity.AssistantProposal.class);
@@ -1487,23 +1581,22 @@ class OwnerAgentServiceTest {
   }
 
   @Test
-  void aWhatsappCalendarChangeStagesAYesGateAndTouchesNothing() {
+  void aWhatsappCalendarChangeStagesAProposalAndTouchesNothing() {
     calendarConnected();
     when(calendar.getEvent("acc-1", "primary", "ev-1")).thenReturn(Optional.of(DENTIST));
 
-    calendarTurn(conversation, new ToolCall("update_calendar_event",
+    toolTurn(conversation, new ToolCall("update_calendar_event",
         Map.of("ref", "ev-1", "date", "2027-03-16")));
 
-    ArgumentCaptor<PendingOwnerAction> stagedAction =
-        ArgumentCaptor.forClass(PendingOwnerAction.class);
-    verify(pendingActions).put(stagedAction.capture());
-    assertThat(stagedAction.getValue().tool()).isEqualTo("update_calendar_event");
-    assertThat(stagedAction.getValue().args())
+    ArgumentCaptor<AssistantProposal> stagedAction = ArgumentCaptor.forClass(AssistantProposal.class);
+    verify(proposals).insert(stagedAction.capture());
+    assertThat(stagedAction.getValue().kind().tool()).isEqualTo("update_calendar_event");
+    assertThat(stagedAction.getValue().payload())
         .containsEntry("event_id", "ev-1")
         .containsEntry("new_start", "2027-03-16T10:00")
         .containsEntry("new_end", "2027-03-16T11:00")
         .containsEntry("time_zone", "Europe/Madrid");
-    assertThat(secondRoundOutcome()).contains("CONFIRMATION_REQUIRED").contains("ana@x.com");
+    assertThat(secondRoundOutcome()).contains("PROPOSED").contains("ana@x.com");
     verify(calendar, never()).updateEvent(any(), any(), any(), any());
     verify(calendar, never()).deleteEvent(any(), any(), any());
   }
@@ -1513,10 +1606,9 @@ class OwnerAgentServiceTest {
     calendarConnected();
     when(calendar.getEvent("acc-1", "primary", "made-up")).thenReturn(Optional.empty());
 
-    calendarTurn(conversation, new ToolCall("cancel_calendar_event", Map.of("ref", "made-up")));
+    toolTurn(conversation, new ToolCall("cancel_calendar_event", Map.of("ref", "made-up")));
 
     assertThat(secondRoundOutcome()).startsWith("Error: no event with that ref");
-    verify(pendingActions, never()).put(any());
     verify(proposals, never()).insert(any());
   }
 
@@ -1526,12 +1618,11 @@ class OwnerAgentServiceTest {
     when(calendar.getEvent("acc-1", "primary", "ev-1"))
         .thenThrow(new IllegalStateException("Google said 500"));
 
-    calendarTurn(conversation, new ToolCall("cancel_calendar_event", Map.of("ref", "ev-1")));
+    toolTurn(conversation, new ToolCall("cancel_calendar_event", Map.of("ref", "ev-1")));
 
     assertThat(secondRoundOutcome())
         .startsWith("Error: could not reach the owner's Google Calendar")
         .doesNotContain("Google said 500");
-    verify(pendingActions, never()).put(any());
     verify(proposals, never()).insert(any());
   }
 
@@ -1540,10 +1631,10 @@ class OwnerAgentServiceTest {
     calendarConnected();
     when(calendar.getEvent("acc-1", "primary", "ev-1")).thenReturn(Optional.of(DENTIST));
 
-    calendarTurn(conversation, new ToolCall("update_calendar_event", Map.of("ref", "ev-1")));
+    toolTurn(conversation, new ToolCall("update_calendar_event", Map.of("ref", "ev-1")));
 
     assertThat(secondRoundOutcome()).startsWith("Error: nothing to change");
-    verify(pendingActions, never()).put(any());
+    verify(proposals, never()).insert(any());
   }
 
   @Test
@@ -1552,11 +1643,11 @@ class OwnerAgentServiceTest {
     when(calendar.getEvent("acc-1", "primary", "ev-9")).thenReturn(
         Optional.of(calEvent("ev-9", "Festivo", "2027-03-15", "2027-03-16")));
 
-    calendarTurn(conversation, new ToolCall("update_calendar_event",
+    toolTurn(conversation, new ToolCall("update_calendar_event",
         Map.of("ref", "ev-9", "start_time", "10:00")));
 
     assertThat(secondRoundOutcome()).contains("all-day event can only be renamed");
-    verify(pendingActions, never()).put(any());
+    verify(proposals, never()).insert(any());
   }
 
   private static PendingOwnerAction stagedCalendar(String tool, Instant expiresAt) {
@@ -1635,40 +1726,6 @@ class OwnerAgentServiceTest {
     assertThat(outcome.ran()).isFalse();
     assertThat(outcome.message()).contains("ya no está conectado");
     verify(calendar, never()).updateEvent(any(), any(), any(), any());
-  }
-
-  @Test
-  void decliningACalendarChangeLogsCancelledAndLeavesTheEventAlone() {
-    when(ids.newId()).thenReturn("log-1");
-
-    String notice = service.cancel(bot, stagedCalendar("cancel_calendar_event", NOW.plusSeconds(300)));
-
-    assertThat(notice).contains("Cancelado").contains("el evento no se ha cambiado");
-    ArgumentCaptor<OwnerActionRecord> entry = ArgumentCaptor.forClass(OwnerActionRecord.class);
-    verify(actionLog).append(entry.capture());
-    assertThat(entry.getValue().status()).isEqualTo(OwnerActionRecord.Status.CANCELLED);
-    verify(calendar, never()).deleteEvent(any(), any(), any());
-  }
-
-  @Test
-  void aStagedCalendarChangeThatRanOutOfTimeIsLoggedAsExpiredWhenReplaced() {
-    calendarConnected();
-    when(pendingActions.findAnyByConversation(conversation.id()))
-        .thenReturn(Optional.of(stagedCalendar("cancel_calendar_event", NOW.minusSeconds(1))));
-    when(calendar.getEvent("acc-1", "primary", "ev-1")).thenReturn(Optional.of(DENTIST));
-    when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
-    when(automations.list(any())).thenReturn(List.of());
-    when(ids.newId()).thenReturn("m-1", "log-1", "m-2");
-    when(ai.process(any()))
-        .thenReturn(new Result("", List.of(new ToolCall("cancel_calendar_event",
-            Map.of("ref", "ev-1")))))
-        .thenReturn(new Result("Hecho.", List.of()));
-
-    service.runOwnerTurn(bot, conversation, List.of(), "cancela", NOW, NOW);
-
-    ArgumentCaptor<OwnerActionRecord> entry = ArgumentCaptor.forClass(OwnerActionRecord.class);
-    verify(actionLog).append(entry.capture());
-    assertThat(entry.getValue().status()).isEqualTo(OwnerActionRecord.Status.EXPIRED);
   }
 
   // ── list_conversations / read_conversation ──────────────────────────────────────────────
@@ -2040,7 +2097,7 @@ class OwnerAgentServiceTest {
   // ── reply_email ─────────────────────────────────────────────────────────────────────────
 
   @Test
-  void replyEmailToolResolvesTheThreadAtStageTimeAndStagesConfirmationRequired() {
+  void replyEmailToolResolvesTheThreadAtStageTimeAndProposesIt() {
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("m-1");
@@ -2057,11 +2114,10 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "responde ese email", NOW, NOW);
 
-    ArgumentCaptor<PendingOwnerAction> staged =
-        ArgumentCaptor.forClass(PendingOwnerAction.class);
-    verify(pendingActions).put(staged.capture());
-    assertThat(staged.getValue().tool()).isEqualTo("reply_email");
-    assertThat(staged.getValue().args())
+    ArgumentCaptor<AssistantProposal> staged = ArgumentCaptor.forClass(AssistantProposal.class);
+    verify(proposals).insert(staged.capture());
+    assertThat(staged.getValue().kind().tool()).isEqualTo("reply_email");
+    assertThat(staged.getValue().payload())
         .containsEntry("to", "cliente@x.com")
         .containsEntry("subject", "Re: Pedido")
         .containsEntry("in_reply_to", "<msg-1>")
@@ -2071,7 +2127,7 @@ class OwnerAgentServiceTest {
     verify(actionLog, never()).append(any());
 
     String outcome = secondRoundOutcome();
-    assertThat(outcome).contains("CONFIRMATION_REQUIRED")
+    assertThat(outcome).contains("PROPOSED")
         .contains("cliente@x.com").contains("Re: Pedido");
   }
 
@@ -2094,10 +2150,9 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "responde ese email", NOW, NOW);
 
-    ArgumentCaptor<PendingOwnerAction> staged =
-        ArgumentCaptor.forClass(PendingOwnerAction.class);
-    verify(pendingActions).put(staged.capture());
-    assertThat(staged.getValue().args().get("subject")).isEqualTo("re: Pedido");
+    ArgumentCaptor<AssistantProposal> staged = ArgumentCaptor.forClass(AssistantProposal.class);
+    verify(proposals).insert(staged.capture());
+    assertThat(staged.getValue().payload().get("subject")).isEqualTo("re: Pedido");
   }
 
   @Test
@@ -2114,7 +2169,7 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "responde ese email", NOW, NOW);
 
-    verify(pendingActions, never()).put(any());
+    verify(proposals, never()).insert(any());
     verify(actionLog, never()).append(any());
     String outcome = secondRoundOutcome();
     assertThat(outcome).startsWith("Error:");
@@ -2133,7 +2188,7 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "responde ese email", NOW, NOW);
 
-    verify(pendingActions, never()).put(any());
+    verify(proposals, never()).insert(any());
     String outcome = secondRoundOutcome();
     assertThat(outcome).startsWith("Error: no email account with inbox reading");
   }
@@ -2389,6 +2444,24 @@ class OwnerAgentServiceTest {
   }
 
   @Test
+  void whatsappOwnerGetsYesterdaysExactActivityCount() {
+    var day = java.time.LocalDate.parse("2026-08-28");
+    var kind = com.expressai.domain.enums.ActivityKind.CUSTOMER_MESSAGE;
+    when(activity.counts(eq(BOT_ID), eq(bot.zone()), eq(day), eq(day),
+        eq(java.util.EnumSet.of(kind)),
+        eq(com.expressai.application.port.out.ActivityRepository.GroupBy.CHANNEL), eq(NOW)))
+        .thenReturn(List.of(new com.expressai.application.port.out.ActivityRepository.Count(
+            kind, com.expressai.domain.enums.ActivityChannel.WHATSAPP, null, 17)));
+    when(ids.newId()).thenReturn("m");
+    when(ai.process(any())).thenReturn(new Result("", List.of(new ToolCall("query_activity",
+        Map.of("from", day.toString(), "to", day.toString(), "kinds", List.of(kind.name()))))))
+        .thenReturn(new Result("17 mensajes.", List.of()));
+    service.runOwnerTurn(bot, conversation, List.of(), "¿Cuántos mensajes ayer?", NOW, NOW);
+    assertThat(secondRoundOutcome()).contains("CUSTOMER_MESSAGE: 17");
+    verify(whatsapp).sendText("PN_1", OWNER_JID, "17 mensajes.");
+  }
+
+  @Test
   void queryActivityRendersLastWeeksRepliesPerChannelOnTheBusinessClock() {
     var week = java.time.LocalDate.parse("2026-08-17");
     var reply = com.expressai.domain.enums.ActivityKind.ASSISTANT_REPLY;
@@ -2473,7 +2546,8 @@ class OwnerAgentServiceTest {
     verify(proposals).insert(proposed.capture());
     assertThat(proposed.getValue().ownerConversationId()).isEqualTo(dashboard.id());
     assertThat(proposed.getValue().text("to")).isEqualTo("cliente@x.com");
-    verify(pendingActions, never()).put(any());
+    verify(whatsapp, never()).sendReplyButtons(any(), any(), any(), any());
+    verify(whatsapp, never()).sendText(any(), any(), any());
     verify(ownerEmail, never()).send(any());
     ArgumentCaptor<OwnerAiGateway.Request> requests =
         ArgumentCaptor.forClass(OwnerAiGateway.Request.class);
@@ -2509,12 +2583,13 @@ class OwnerAgentServiceTest {
         com.expressai.domain.valuetype.WhatsappJid.ofDashboard(BOT_ID.value()), NOW);
 
     for (String tool : List.of("configure_automation", "remember_owner_fact",
+        "update_calendar_event", "cancel_calendar_event", "delete_assistant",
         "set_owner_reminder", "create_calendar_event", "start_background_task")) {
       assertThat(service.dispatchInWake(bot, dashboard, new ToolCall(tool, Map.of()), NOW,
           java.time.Duration.ofSeconds(60), java.util.Set.of()))
           .startsWith("Error: not available during a wake");
     }
-    verify(configureAutomation, never()).configure(any());
+    verify(proposals, never()).insert(any());
     verify(ownerTasks, never()).start(any(), any(), any(), any());
     verify(conversations, never()).save(any());
   }

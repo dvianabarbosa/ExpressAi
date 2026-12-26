@@ -103,6 +103,7 @@ class DetectEmailRepliesServiceTest {
     Bot bot = Bot.create(BOT_ID, OWNER, "Ana", "personality", NOW.minusSeconds(1_000_000));
     bot.attachWhatsappPhoneNumber(PHONE_NUMBER_ID, "+34999999999", NOW.minusSeconds(1_000_000));
     bot.setWhatsappBusinessAccountId(WABA_ID, NOW.minusSeconds(1_000_000));
+    bot.linkAdminPhone("34600111222", NOW.minusSeconds(1_000_000));
     if (!"es".equals(language)) {
       bot.setLanguage(language, NOW.minusSeconds(1_000_000));
     }
@@ -153,7 +154,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(eq(integration.imapCredentials().orElseThrow()), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(1, ChronoUnit.HOURS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(whatsapp.sendText(eq(PHONE_NUMBER_ID), eq(OWNER_JID), anyString())).thenReturn("wamid.1");
@@ -198,7 +199,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(1, ChronoUnit.HOURS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(whatsapp.sendText(any(), any(), anyString()))
@@ -229,7 +230,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(3, ChronoUnit.DAYS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
@@ -266,7 +267,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(1, ChronoUnit.HOURS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     // Overrides the lenient default stub from setUp — this is the ONLY conversations.save call on
@@ -300,7 +301,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(1, ChronoUnit.HOURS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(whatsapp.sendText(any(), any(), anyString())).thenReturn("wamid.1");
@@ -323,7 +324,7 @@ class DetectEmailRepliesServiceTest {
         "uid:1", "<reply-1>", "cliente@x.com", "Otra cosa", NOW, List.of("<unknown-msg-id>"));
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConversation(null)));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of());
 
@@ -351,7 +352,7 @@ class DetectEmailRepliesServiceTest {
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     // Window closed: last inbound contact 3 days ago.
     Conversation ownerConvo = ownerConversation(NOW.minus(3, ChronoUnit.DAYS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
@@ -390,7 +391,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(3, ChronoUnit.DAYS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
@@ -426,7 +427,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(1, ChronoUnit.HOURS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     // Someone else — the ingest-side flush — already won the claim on this row.
@@ -454,7 +455,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(3, ChronoUnit.DAYS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
@@ -484,7 +485,7 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), eq(null), eq(200)))
         .thenReturn(new SinceResult(List.of(reply), "new-watermark"));
     Conversation ownerConvo = ownerConversation(NOW.minus(3, ChronoUnit.DAYS));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
         .thenReturn(Optional.of(ownerConvo));
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of());
@@ -527,8 +528,6 @@ class DetectEmailRepliesServiceTest {
         .thenThrow(new MailReadException("imap connection refused", null));
     when(mailReader.since(eq(integrationB.imapCredentials().orElseThrow()), any(), eq(200)))
         .thenReturn(new SinceResult(List.of(), "wm-b"));
-    when(conversations.findByBotIdAndKind(botB, ConversationKind.OWNER_ADMIN))
-        .thenReturn(Optional.empty());
 
     Result result = service.run();
 
@@ -570,8 +569,6 @@ class DetectEmailRepliesServiceTest {
     when(mailReader.since(any(), any(), org.mockito.ArgumentMatchers.anyInt()))
         .thenReturn(new SinceResult(List.of(new ReplyHeader("uid:1", "<r-9>", "cliente@x.com",
             "Re: Propuesta", NOW, List.of("<msg-9>"))), "w2"));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
-        .thenReturn(Optional.empty());
     when(conversations.findByBotIdAndJid(BOT_ID, WhatsappJid.ofDashboard(BOT_ID.value())))
         .thenReturn(Optional.of(dashboard));
     when(sentEmails.findRepliedUnnotifiedByConversation(dashId)).thenReturn(List.of(sent));
@@ -581,6 +578,27 @@ class DetectEmailRepliesServiceTest {
     assertThat(result.alertsSent()).isEqualTo(1);
     assertThat(dashboard.messages()).singleElement()
         .satisfies(m -> assertThat(m.content()).contains("cliente@x.com"));
+    org.mockito.Mockito.verifyNoInteractions(whatsapp, templates);
+  }
+
+  @Test
+  void aReplyIsNeverAnnouncedToAnUnlinkedPhone() {
+    Bot bot = bot("es");
+    bot.unlinkAdminPhone(NOW);
+    Integration integration = imapIntegration();
+    primeBotWithIntegration(bot, integration, NOW.minus(30, ChronoUnit.DAYS));
+    OwnerSentEmail sent = unrepliedEmail("<msg-1>", NOW.minusSeconds(3600));
+    when(sentEmails.findUnrepliedByBotSince(eq(BOT_ID), any())).thenReturn(List.of(sent));
+    when(mailReader.since(any(), any(), anyInt())).thenReturn(new SinceResult(List.of(
+        new ReplyHeader("uid:1", "<reply-1>", "cliente@x.com", "Re: Propuesta", NOW,
+            List.of("<msg-1>"))), "w2"));
+    lenient().when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+        .thenReturn(Optional.of(ownerConversation(NOW.minusSeconds(60))));
+    lenient().when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID))
+        .thenReturn(List.of(sent));
+
+    assertThat(service.run().alertsSent()).isZero();
+
     org.mockito.Mockito.verifyNoInteractions(whatsapp, templates);
   }
 }

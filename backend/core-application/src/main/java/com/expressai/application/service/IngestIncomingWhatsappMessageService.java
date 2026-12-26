@@ -27,7 +27,7 @@ import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.Or
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.OrderPayload;
 import com.expressai.application.port.in.CreateOrderCheckoutUseCase;
 import com.expressai.application.port.in.DeliverOwnerConversationAlertsUseCase;
-import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
+import com.expressai.application.port.in.AssistantProposalUseCase;
 import com.expressai.application.port.in.MarkReferralOrderCompletedUseCase;
 import com.expressai.application.port.in.QualifyReferralReminderUseCase;
 import com.expressai.application.port.in.RecordOwnerConversationEventUseCase;
@@ -81,7 +81,11 @@ import com.expressai.application.port.out.ParkingSessionRepository;
 import com.expressai.application.port.out.ParkingZoneLookup;
 import com.expressai.application.port.out.ParkingZoneLookup.ZoneMatch;
 import com.expressai.application.port.out.PendingAiTurnRepository;
-import com.expressai.application.port.out.PendingOwnerActionRepository;
+import com.expressai.application.port.out.AccountSecurityNotifier;
+import com.expressai.application.port.out.UserRepository;
+import com.expressai.application.service.support.OwnerProposalButtons;
+import com.expressai.application.service.support.OwnerThreadDelivery;
+import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.application.port.out.ProcessedMessageStore;
 import com.expressai.application.port.out.ReferralDiscountRepository;
 import com.expressai.application.port.out.ReferralRepository;
@@ -102,7 +106,7 @@ import com.expressai.domain.entity.Integration;
 import com.expressai.domain.entity.Appointment;
 import com.expressai.domain.entity.OneShotReminder;
 import com.expressai.domain.entity.OwnerSentEmail;
-import com.expressai.domain.entity.PendingOwnerAction;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.StripeConnectedAccount;
 import com.expressai.domain.entity.User;
 import com.expressai.domain.enums.BotAssetType;
@@ -214,8 +218,11 @@ public final class IngestIncomingWhatsappMessageService
   private final Duration burstMax;
   private final BotAdminLinkCodeRepository adminLinkCodes;
   private final OwnerTurnRunner ownerTurns;
-  private final PendingOwnerActionRepository pendingOwnerActions;
-  private final ExecuteOwnerActionUseCase ownerActions;
+  private final AssistantProposalUseCase proposals;
+  private final ProposalDecisions decisions;
+  private final OwnerProposalButtons proposalButtons;
+  private final UserRepository users;
+  private final AccountSecurityNotifier securityMail;
   private final OwnerSentEmailRepository ownerSentEmails;
   private final RecordOwnerConversationEventUseCase ownerAlerts;
   private final DeliverOwnerConversationAlertsUseCase ownerAlertDelivery;
@@ -268,8 +275,11 @@ public final class IngestIncomingWhatsappMessageService
       @Value("${expressai.text.burst-max-seconds:12}") long burstMaxSeconds,
       BotAdminLinkCodeRepository adminLinkCodes,
       OwnerTurnRunner ownerTurns,
-      PendingOwnerActionRepository pendingOwnerActions,
-      ExecuteOwnerActionUseCase ownerActions,
+      AssistantProposalUseCase proposals,
+      ProposalDecisions decisions,
+      OwnerProposalButtons proposalButtons,
+      UserRepository users,
+      AccountSecurityNotifier securityMail,
       OwnerSentEmailRepository ownerSentEmails,
       RecordOwnerConversationEventUseCase ownerAlerts,
       DeliverOwnerConversationAlertsUseCase ownerAlertDelivery,
@@ -320,8 +330,11 @@ public final class IngestIncomingWhatsappMessageService
     this.burstMax = Duration.ofSeconds(burstMaxSeconds);
     this.adminLinkCodes = Objects.requireNonNull(adminLinkCodes);
     this.ownerTurns = Objects.requireNonNull(ownerTurns);
-    this.pendingOwnerActions = Objects.requireNonNull(pendingOwnerActions);
-    this.ownerActions = Objects.requireNonNull(ownerActions);
+    this.proposals = Objects.requireNonNull(proposals);
+    this.decisions = Objects.requireNonNull(decisions);
+    this.proposalButtons = Objects.requireNonNull(proposalButtons);
+    this.users = Objects.requireNonNull(users);
+    this.securityMail = Objects.requireNonNull(securityMail);
     this.ownerSentEmails = Objects.requireNonNull(ownerSentEmails);
     this.ownerAlerts = Objects.requireNonNull(ownerAlerts);
     this.ownerAlertDelivery = Objects.requireNonNull(ownerAlertDelivery);
@@ -372,6 +385,23 @@ public final class IngestIncomingWhatsappMessageService
     // the adapter; nothing here — AI, commands, buttons, catalog — may answer.
     if (bot.inboundRelayOnly() && !command.fromMe()) {
       return IngestResult.IGNORED_REPLY_MODE;
+    }
+
+    // Reserve the entire namespace, including malformed payloads. A label must never reach
+    // marketing opt-out, reply-mode checks or the customer assistant.
+    if (command.buttonReply() != null && command.buttonReply().payload().startsWith("OWNER_")) {
+      String payload = command.buttonReply().payload();
+      boolean approve = payload.startsWith(OwnerProposalButtons.APPROVE);
+      String prefix = approve ? OwnerProposalButtons.APPROVE : OwnerProposalButtons.DECLINE;
+      if (!command.fromMe() && isLiveAdminLine(bot, command.remoteJid())
+          && payload.startsWith(prefix) && payload.length() > prefix.length()
+          && proposals.settleWhatsapp(bot.id(), command.remoteJid(), payload.substring(prefix.length()),
+              approve)) {
+        return IngestResult.REPLIED;
+      }
+      System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
+          "[proposals] dropped button bot=" + bot.id().value());
+      return IngestResult.IGNORED_NO_CONTENT;
     }
 
     E164Phone sender = command.remoteJid().toE164();
@@ -784,7 +814,9 @@ public final class IngestIncomingWhatsappMessageService
       return Optional.empty();
     }
 
-    if (presentsLiveLinkCode(bot, senderDigits, text, now)) {
+    boolean typed = command.text() != null && command.audio() == null && command.media() == null
+        && command.buttonReply() == null && !command.fromMe();
+    if (typed && presentsLiveLinkCode(bot, senderDigits, text, now)) {
       // A matched code does not link: it stages an email confirmation. Only the token from
       // that email (ConfirmOwnerLinkService) binds the number, so the thread is NOT claimed as
       // the admin line here — the sender is still unproven.
@@ -794,17 +826,7 @@ public final class IngestIncomingWhatsappMessageService
     }
 
     if (bot.hasVerifiedAdminPhone() && senderDigits.equals(bot.adminPhone().orElse(null))) {
-      // Spec §5: a live pending action is settled BEFORE any model turn. YES executes it;
-      // anything else voids it — either way the model never decides whether it fires.
-      Optional<PendingOwnerAction> pending =
-          pendingOwnerActions.findActiveByConversation(conversation.id(), now);
-      // Held email-reply alerts (Task 13): the owner just texted, so the 24h WhatsApp service
-      // window is open by definition. Flush them now, before the pending action is settled or any
-      // turn is queued/run, so the news never depends on the model mentioning it or on
-      // DetectEmailRepliesService's worker ever revisiting this conversation. This single call
-      // site sits above every branch below (YES-execute, void-and-fall-through, and the plain
-      // no-pending-action path), so it runs exactly once per inbound owner message regardless of
-      // which of those three the message takes.
+      // Flush held reports before appending the inbound message or settling a proposal.
       flushHeldEmailReplyAlerts(bot, conversation, now);
       // Same reasoning for pending conversation alerts (spec 2026-09-01): the owner is here,
       // the window is open, deliver now rather than wait for the worker's next tick.
@@ -817,8 +839,7 @@ public final class IngestIncomingWhatsappMessageService
       webChat.flushHeld(bot, conversation, now);
       // A swipe-reply to a web chat forward is the owner answering a website visitor, not
       // talking to the agent (§4): record it on the thread — it keeps the 24h window honest —
-      // relay it, and run no turn. A pending YES/NO action is left alone; this was not an answer
-      // to it. Anything else, including a quote of a non-forward, flows on unchanged.
+      // relay it, and leave all proposals waiting. Other quotes flow on unchanged.
       if (command.quotedMessageId() != null
           && webChat.relayOwnerReply(bot, command.quotedMessageId(), text, now)) {
         claimAsOwnerThread(conversation, now);
@@ -826,27 +847,28 @@ public final class IngestIncomingWhatsappMessageService
         conversations.save(conversation);
         return Optional.of(IngestResult.RELAYED_TO_WEB_CHAT);
       }
-      if (isResetCommand(text)) {
-        return Optional.of(resetOwnerContext(bot, command, conversation, text, pending, now));
+      if (typed && isResetCommand(text)) {
+        return Optional.of(resetOwnerContext(bot, command, conversation, text, now));
       }
-      if (pending.isPresent()) {
-        pendingOwnerActions.delete(conversation.id());
-        if (isConfirmation(text)) {
+      boolean yes = isConfirmation(text);
+      if ((typed || command.audio() != null) && (yes || "NO".equalsIgnoreCase(text.trim()))) {
+        List<AssistantProposal> waiting = decisions.waiting(conversation, now);
+        if (!waiting.isEmpty()) {
           claimAsOwnerThread(conversation, now);
           conversation.appendUserMessage(MessageId.of(ids.newId()), text, now);
-          String outcome = ownerActions.execute(bot, pending.get());
-          return Optional.of(sendDeterministicText(bot, command, conversation, outcome, now));
+          if (!typed) {
+            proposalButtons.remindAfterVoice(bot, conversation);
+            return Optional.of(IngestResult.REPLIED);
+          }
+          conversations.save(conversation);
+          if (waiting.size() == 1
+              && waiting.get(0).createdAt().isAfter(now.minus(Duration.ofMinutes(10)))) {
+            proposals.settleWhatsapp(bot.id(), command.remoteJid(), waiting.get(0).id(), yes);
+          } else {
+            proposalButtons.show(bot, conversation, waiting);
+          }
+          return Optional.of(IngestResult.REPLIED);
         }
-        // Voided. Say so, on the record, BEFORE the admin turn runs. A cancellation that leaves
-        // no trace is one the agent has to guess about on every later turn: it sees only its own
-        // "reply SÍ" message followed by owner text that reads like consent ("sí, mándalo" —
-        // which cancels, because the match is exact), and it guessed both ways in prod on
-        // 2026-08-30, claiming the email was sent and then retracting it, turn after turn.
-        claimAsOwnerThread(conversation, now);
-        conversation.appendUserMessage(MessageId.of(ids.newId()), text, now);
-        sendDeterministicText(
-            bot, command, conversation, ownerActions.cancel(bot, pending.get()), now);
-        return Optional.of(deferOrRun(bot, conversation, text, now, false));
       }
       claimAsOwnerThread(conversation, now);
       conversation.appendUserMessage(MessageId.of(ids.newId()), text, now);
@@ -880,7 +902,7 @@ public final class IngestIncomingWhatsappMessageService
             conversation.appendAssistantMessage(MessageId.of(ids.newId()), alert, now);
         conversations.save(conversation);
         String wamid =
-            whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), conversation.jid(), alert);
+            OwnerThreadDelivery.send(whatsapp, bot, conversation, alert);
         if (wamid != null) {
           conversations.attachWabaMessageId(persisted.id(), wamid);
         }
@@ -891,25 +913,14 @@ public final class IngestIncomingWhatsappMessageService
     }
   }
 
-  /** Spec §5's exact-match confirmation: YES / SI / SÍ, case-insensitive, trimmed. Anything
-   *  else — including "yes please" — voids the action; ambiguity must never fire a send. */
-  /** {@code /reset} on the admin thread: the owner clears the agent's memory from the chat
-   *  itself (the dashboard twin is {@code BotAdminLinkUseCase.resetContext}). Deterministic and
-   *  settled before any model turn, like YES. A pending action is voided on the record first —
-   *  through the use case, so the CANCELLED ledger entry is written — and its wording leads the
-   *  single reply. The checkpoint is stamped at {@code now}, after the command bubble and before
-   *  the confirmation bubble, both also stamped {@code now}: the context filter keeps only
-   *  messages strictly after the checkpoint, so neither reaches the model, and a burst turn
-   *  queued just before the reset finds an empty tail and is dropped rather than answered. */
+  /** Checkpoint both command and confirmation at the reset instant. */
   private IngestResult resetOwnerContext(
-      Bot bot, IngestCommand command, Conversation conversation, String text,
-      Optional<PendingOwnerAction> pending, Instant now) {
-    String prefix = "";
-    if (pending.isPresent()) {
-      pendingOwnerActions.delete(conversation.id());
-      prefix = ownerActions.cancel(bot, pending.get()) + "\n\n";
-    }
+      Bot bot, IngestCommand command, Conversation conversation, String text, Instant now) {
     claimAsOwnerThread(conversation, now);
+    int declined = decisions.declineWhatsapp(bot, conversation, now);
+    String prefix = declined == 0 ? "" : botSpeaksEnglish(bot)
+        ? "Pending proposals declined: " + declined + ".\n\n"
+        : "Propuestas pendientes rechazadas: " + declined + ".\n\n";
     conversation.appendUserMessage(MessageId.of(ids.newId()), text, now);
     conversation.resetAiContext(now);
     String reply = botSpeaksEnglish(bot)
@@ -962,44 +973,36 @@ public final class IngestIncomingWhatsappMessageService
   /** How long the emailed confirmation link stays valid. */
   static final Duration LINK_CONFIRM_TTL = Duration.ofMinutes(15);
 
-  /** Second factor of the admin handshake: the matched code proves dashboard access, and the
-   *  emailed token — sent through the bot's OWN Gmail/SMTP transport to its notification email,
-   *  never through platform mail — proves mailbox access. Only its SHA-256 is stored; the
-   *  preimage exists nowhere but the email. Both prerequisites (a transport, a notification
-   *  email) are per-bot, checked on the bot that was actually texted, and each missing one is
-   *  named PRECISELY — a merged "configure Gmail/SMTP and notification email" reply sent owners
-   *  hunting the wrong setting (field report 2026-08-31). */
+  /** Only the login mailbox receives the token. Never use an editable bot mailbox here. */
   private IngestResult stageOwnerLinkConfirmation(
       Bot bot, IngestCommand command, Conversation conversation, String senderDigits,
       Instant now) {
-    Optional<Integration> email = emailIntegration(integrations.findByBotId(bot.id()));
-    if (email.isEmpty()) {
-      return sendDeterministicText(
-          bot, command, conversation, ownerLinkNoEmailIntegration(bot), now);
+    if (bot.whatsappNumber().map(PhoneNumbers::digitsOnly).filter(senderDigits::equals).isPresent()) {
+      return sendDeterministicText(bot, command, conversation, botSpeaksEnglish(bot)
+          ? "Send the code from a different number than the assistant's."
+          : "Envía el código desde un número distinto al del asistente.", now);
     }
-    if (bot.notificationEmail().isEmpty()) {
-      return sendDeterministicText(
-          bot, command, conversation, ownerLinkNoNotificationEmail(bot), now);
+    Optional<Email> login = users.findById(bot.ownerId()).map(User::email);
+    if (login.isEmpty() || !securityMail.available()) {
+      return sendDeterministicText(bot, command, conversation, ownerLinkEmailFailed(bot), now);
     }
     byte[] raw = new byte[32];
     linkTokenRandom.nextBytes(raw);
     String token = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
     adminLinkCodes.putPending(
         bot.id(), senderDigits, LinkTokens.sha256Hex(token), now.plus(LINK_CONFIRM_TTL));
-    Email recipient = bot.notificationEmail().orElseThrow();
     try {
-      sendBotEmail(email.get(), recipient,
+      securityMail.send(login.get().value(),
           ownerLinkEmailSubject(bot), ownerLinkEmailBody(bot, senderDigits, token));
     } catch (RuntimeException ex) {
-      // NOT best-effort like the notification emails: without this email the handshake is dead,
-      // so a failed send must be said out loud instead of leaving the owner waiting.
+      // Keep the code usable and tell the sender to retry.
       return sendDeterministicText(bot, command, conversation, ownerLinkEmailFailed(bot), now);
     }
     // Only now: a failed send above keeps the code alive, because that reply says "text the
     // code again".
     adminLinkCodes.consumeCode(bot.id(), now);
     return sendDeterministicText(
-        bot, command, conversation, ownerLinkCheckYourEmail(bot, recipient), now);
+        bot, command, conversation, ownerLinkCheckYourEmail(bot), now);
   }
 
   private static boolean botSpeaksEnglish(Bot bot) {
@@ -1007,45 +1010,16 @@ public final class IngestIncomingWhatsappMessageService
         && bot.language().toLowerCase(java.util.Locale.ROOT).startsWith("en");
   }
 
-  private static String ownerLinkNoEmailIntegration(Bot bot) {
-    if (botSpeaksEnglish(bot)) {
-      return "To activate admin access I first need to email you a confirmation, and "
-          + bot.name() + " has no email connected. Connect Gmail or SMTP on THIS bot"
-          + " (dashboard → this bot → Integrations) and text the code again.";
-    }
-    return "Para activar el acceso de administración primero necesito enviarte un email de"
-        + " confirmación, y " + bot.name() + " no tiene ningún email conectado. Conecta Gmail o"
-        + " SMTP en ESTE bot (panel → este bot → Integraciones) y vuelve a enviar el código.";
-  }
-
-  private static String ownerLinkNoNotificationEmail(Bot bot) {
-    if (botSpeaksEnglish(bot)) {
-      return bot.name() + " has an email connected but no notification email to send the"
-          + " confirmation to. Set one in the dashboard (this bot → Settings → notification"
-          + " email) and text the code again.";
-    }
-    return bot.name() + " tiene un email conectado pero ningún email de notificaciones al que"
-        + " enviar la confirmación. Configúralo en el panel (este bot → Ajustes → email de"
-        + " notificaciones) y vuelve a enviar el código.";
-  }
-
   private static String ownerLinkEmailFailed(Bot bot) {
-    if (botSpeaksEnglish(bot)) {
-      return "I couldn't send the confirmation email. Check " + bot.name()
-          + "'s email integration in the dashboard and text the code again.";
-    }
-    return "No hemos podido enviar el email de confirmación. Revisa la integración de email de "
-        + bot.name() + " en el panel y vuelve a enviar el código.";
+    return botSpeaksEnglish(bot)
+        ? "I couldn't send the confirmation email. Text the code again or contact support."
+        : "No hemos podido enviar el email de confirmación. Vuelve a enviar el código o contacta con soporte.";
   }
 
-  private static String ownerLinkCheckYourEmail(Bot bot, Email recipient) {
-    String masked = maskEmail(recipient.value());
-    if (botSpeaksEnglish(bot)) {
-      return "📧 Almost there — I've emailed a confirmation link to " + masked
-          + ". Open it within 15 minutes to activate admin access for this number.";
-    }
-    return "📧 Casi listo — te hemos enviado un enlace de confirmación a " + masked
-        + ". Ábrelo antes de 15 minutos para activar el acceso de administración de este número.";
+  private static String ownerLinkCheckYourEmail(Bot bot) {
+    return botSpeaksEnglish(bot)
+        ? "Open the link sent to your login email within 15 minutes to activate admin access."
+        : "Abre el enlace enviado a tu email de inicio de sesión antes de 15 minutos para activar el acceso admin.";
   }
 
   private String ownerLinkEmailSubject(Bot bot) {
@@ -1067,14 +1041,6 @@ public final class IngestIncomingWhatsappMessageService
     return "El número de WhatsApp " + masked + " acaba de usar tu código de administración con "
         + bot.name() + ".\n\nSi has sido tú, confírmalo aquí (válido durante 15 minutos):\n" + url
         + "\n\nSi no has sido tú, ignora este email — sin esta confirmación no se vincula nada.";
-  }
-
-  private static String maskEmail(String email) {
-    int at = email.indexOf('@');
-    if (at <= 1) {
-      return email;
-    }
-    return email.charAt(0) + "•••" + email.substring(at);
   }
 
   private static String maskDigits(String digits) {
@@ -1699,8 +1665,9 @@ public final class IngestIncomingWhatsappMessageService
     com.expressai.domain.entity.Message replyMsg =
         conversation.appendAssistantMessage(MessageId.of(ids.newId()), reply, now);
     conversations.save(conversation);
-    String sentId = whatsapp.sendText(
-        bot.whatsappPhoneNumberId().orElseThrow(), command.remoteJid(), reply);
+    String sentId = conversation.isOwnerAdmin()
+        ? OwnerThreadDelivery.send(whatsapp, bot, conversation, reply)
+        : whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), command.remoteJid(), reply);
     if (sentId != null) {
       conversations.attachWabaMessageId(replyMsg.id(), sentId);
       processedMessages.recordIfAbsent(sentId);

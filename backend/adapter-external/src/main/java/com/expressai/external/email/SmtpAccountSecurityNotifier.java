@@ -25,6 +25,11 @@ public class SmtpAccountSecurityNotifier implements AccountSecurityNotifier {
   }
 
   @Override
+  public boolean available() {
+    return fromAddress != null && !fromAddress.isBlank();
+  }
+
+  @Override
   public void send(String to, String subject, String body) {
     SimpleMailMessage message = new SimpleMailMessage();
     message.setFrom(PlatformMail.requireFrom(fromAddress));

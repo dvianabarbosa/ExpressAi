@@ -7,7 +7,7 @@ description: Get a WhatsApp digest when customers visit or need your personal at
 
 ## Before You Start
 
-Link your WhatsApp admin number for this assistant in **Settings**, **Integrations**, **WhatsApp admin access**. Linking needs the assistant's sending email integration and notification email, followed by confirmation through the emailed link. The alert switch alone is not enough.
+Link your WhatsApp admin number for this assistant in **Settings**, **Integrations**, **WhatsApp admin access**. Linking ends with a confirmation link emailed to the address you sign in with. The alert switch alone is not enough.
 
 ## Steps
 

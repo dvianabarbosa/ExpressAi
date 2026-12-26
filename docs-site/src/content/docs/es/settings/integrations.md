@@ -2,7 +2,7 @@
 title: Integraciones
 description: Conecta el correo electrónico, la lectura de la bandeja de entrada, Google Calendar, Stripe, el acceso de administrador de WhatsApp y tu propio software a tu asistente.
 translation: generated
-source_hash: d2bf5e88f90843dd0d916f7d79b4405088deeedc6b091335294ced23dd09dd39
+source_hash: 23ac7a2650dbafc3428561f06ab8ee6d19a3a9dcb4df3b23a0f2f676b16de86b
 ---
 
 Abre **Configuración** de tu asistente y después **Integraciones**. Las conexiones pertenecen a este asistente. Iniciar sesión en ExpressAi con Google no le concede automáticamente permiso para enviar correo electrónico o usar tu calendario. Conecta cuentas para las que estés autorizado a usar en el negocio.
@@ -40,7 +40,7 @@ Selecciona **Connect Stripe**, completa la autorización de Stripe y confirma **
 
 ## Vincular el acceso del propietario
 
-**WhatsApp admin access** requiere la conexión de Email de este bot y un correo de notificación guardado. Selecciona **Generate link code**, envíalo desde tu WhatsApp personal al bot en un plazo de diez minutos, y después abre el enlace de confirmación enviado por correo en un plazo de quince minutos. Enviar solo el código no activa el acceso.
+**Acceso admin por WhatsApp** te permite gestionar este bot desde tu propio teléfono. El bot necesita un número de WhatsApp conectado, pero no una cuenta de correo. Selecciona **Vincular mi teléfono**, envía el código desde tu WhatsApp personal al bot en un plazo de diez minutos y después abre el enlace de confirmación, enviado a la dirección con la que inicias sesión, en un plazo de quince minutos. Enviar solo el código no activa el acceso.
 
 Confirma **Linked number** antes de usar el asistente para tareas de propietario. Cada bot debe vincularse por separado. Sigue [vincula tu número](/es/owner-assistant/link-number/) para el procedimiento completo.
 

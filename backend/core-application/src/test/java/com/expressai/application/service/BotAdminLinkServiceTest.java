@@ -13,31 +13,29 @@ import static org.mockito.Mockito.when;
 
 import com.expressai.application.port.in.BotAdminLinkUseCase.LinkStatus;
 import com.expressai.application.port.in.BotAdminLinkUseCase.MintedCode;
-import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
 import com.expressai.application.port.out.BotAdminLinkCodeRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
-import com.expressai.application.port.out.IntegrationRepository;
 import com.expressai.application.port.out.AccountSecurityNotifier;
 import com.expressai.application.port.out.OneShotReminderRepository;
 import com.expressai.application.port.out.OwnerTaskRepository;
-import com.expressai.application.port.out.PendingOwnerActionRepository;
 import com.expressai.application.port.out.UserRepository;
+import com.expressai.application.port.out.AssistantProposalRepository;
+import com.expressai.application.port.out.OwnerActionLogRepository;
+import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.OwnerPhoneTeardown;
+import com.expressai.domain.entity.AssistantProposal;
+import com.expressai.domain.entity.OwnerActionRecord;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
-import com.expressai.domain.entity.Integration;
-import com.expressai.domain.entity.Integration.OAuthTokens;
 import com.expressai.domain.entity.OwnerTask;
-import com.expressai.domain.entity.PendingOwnerAction;
 import com.expressai.domain.entity.User;
 import com.expressai.domain.enums.ConversationKind;
-import com.expressai.domain.enums.IntegrationType;
 import com.expressai.domain.exception.BotOwnershipException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
-import com.expressai.domain.id.IntegrationId;
 import com.expressai.domain.id.OwnerTaskId;
 import com.expressai.domain.id.UserId;
 import com.expressai.domain.valuetype.Email;
@@ -63,10 +61,9 @@ class BotAdminLinkServiceTest {
 
   @Mock private BotAdminLinkCodeRepository codes;
   @Mock private BotRepository bots;
-  @Mock private IntegrationRepository integrations;
   @Mock private ConversationRepository conversations;
-  @Mock private PendingOwnerActionRepository pendingOwnerActions;
-  @Mock private ExecuteOwnerActionUseCase ownerActions;
+  @Mock private AssistantProposalRepository proposals;
+  @Mock private OwnerActionLogRepository ledger;
   @Mock private OneShotReminderRepository oneShotReminders;
   @Mock private OwnerTaskRepository ownerTasks;
   @Mock private Clock clock;
@@ -79,9 +76,9 @@ class BotAdminLinkServiceTest {
   void setUp() {
     lenient().when(users.findById(OWNER))
         .thenReturn(Optional.of(User.newSignup(OWNER, Email.of("login@example.com"), NOW)));
-    service = new BotAdminLinkService(
-        codes, bots, integrations, conversations, pendingOwnerActions, ownerActions,
-        oneShotReminders, clock, ownerTasks,
+    ProposalDecisions decisions = new ProposalDecisions(proposals, ledger, () -> "log");
+    service = new BotAdminLinkService(codes, bots, notifier, conversations, decisions, clock,
+        new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, ownerTasks),
         new AdminLinkAlerts(users, notifier, "https://app.example.test"));
   }
 
@@ -103,7 +100,8 @@ class BotAdminLinkServiceTest {
   void mintStoresASixDigitCodeForTheBotWithTenMinuteTtl() {
     when(clock.now()).thenReturn(NOW);
     Bot linked = bot();
-    linked.linkAdminPhone("34670111222", NOW.minusSeconds(3600));
+    linked.attachWhatsappPhoneNumber("pn", null, NOW);
+    when(notifier.available()).thenReturn(true);
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(linked));
 
     MintedCode minted = service.mint(OWNER, BOT_ID);
@@ -126,36 +124,31 @@ class BotAdminLinkServiceTest {
   void statusReportsLinkAndEmailPrerequisites() {
     Bot bot = bot();
     bot.linkAdminPhone("34670111222", NOW.minusSeconds(600));
-    bot.setNotificationEmail(Email.of("inbox@example.com"), NOW.minusSeconds(600));
-    Integration smtp = Integration.placeholder(
-        IntegrationId.of("int-1"), BOT_ID, IntegrationType.SMTP);
-    smtp.connectSmtp(new Integration.SmtpCredentials(
-        "smtp.example.com", 587, "user@example.com", "secret",
-        Email.of("from@example.com"), Integration.SmtpSecurity.STARTTLS));
+    bot.attachWhatsappPhoneNumber("pn", null, NOW);
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of(smtp));
+    when(notifier.available()).thenReturn(true);
 
     LinkStatus status = service.status(OWNER, BOT_ID);
 
     assertThat(status.linked()).isTrue();
+    assertThat(status.relayOnly()).isFalse();
     assertThat(status.maskedPhone()).endsWith("222");
     assertThat(status.maskedPhone()).doesNotContain("34670111");
     assertThat(status.verifiedAt()).isEqualTo(NOW.minusSeconds(600));
-    assertThat(status.emailTransportConnected()).isTrue();
-    assertThat(status.notificationEmailSet()).isTrue();
+    assertThat(status.whatsappConnected()).isTrue();
+    assertThat(status.confirmationEmailAvailable()).isTrue();
   }
 
   @Test
   void statusReportsMissingPrerequisitesOnABareBot() {
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
-    when(integrations.findByBotId(BOT_ID)).thenReturn(List.of());
 
     LinkStatus status = service.status(OWNER, BOT_ID);
 
     assertThat(status.linked()).isFalse();
     assertThat(status.maskedPhone()).isNull();
-    assertThat(status.emailTransportConnected()).isFalse();
-    assertThat(status.notificationEmailSet()).isFalse();
+    assertThat(status.whatsappConnected()).isFalse();
+    assertThat(status.confirmationEmailAvailable()).isFalse();
   }
 
   @Test
@@ -224,7 +217,7 @@ class BotAdminLinkServiceTest {
     }
     verify(conversations, never()).save(any());
     assertThat(current.isBotPaused()).isTrue();
-    verify(ownerActions, never()).cancel(any(), any());
+    verify(ledger, never()).append(any());
   }
 
   @Test
@@ -239,24 +232,36 @@ class BotAdminLinkServiceTest {
     verify(conversations, never()).checkpointAndMarkRead(any(), any());
   }
 
-  /** A YES-gated action must not outlive the admin context: left in place, a relink within its
-   *  10-minute TTL followed by "YES" would fire something the owner can no longer see. Voided
-   *  through the use case so the ledger records it, exactly as resetContext and /reset do. */
+  private void twoProposals(Conversation thread) {
+    when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(
+        AssistantProposal.pending("p1", BOT_ID, thread.id(), AssistantProposal.Kind.SEND_EMAIL,
+            Map.of(), "first", NOW),
+        AssistantProposal.pending("p2", BOT_ID, thread.id(), AssistantProposal.Kind.CONFIGURE_AUTOMATION,
+            Map.of(), "second", NOW)));
+    when(proposals.decide(anyString(), eq(AssistantProposal.Status.CANCELLED), eq(NOW)))
+        .thenReturn(true);
+  }
+
+  private void verifyBothDeclined(Conversation thread) {
+    verify(proposals).decide("p1", AssistantProposal.Status.CANCELLED, NOW);
+    verify(proposals).decide("p2", AssistantProposal.Status.CANCELLED, NOW);
+    verify(ledger, org.mockito.Mockito.times(2)).append(org.mockito.ArgumentMatchers.argThat(
+        entry -> entry.conversationId().equals(thread.id())
+            && entry.status() == OwnerActionRecord.Status.CANCELLED));
+  }
+
   @Test
   void unlinkCancelsALivePendingActionOnTheRecord() {
     Conversation thread = adminThread();
-    Bot bot = linkedBotWithOwnerThreads(thread);
-    PendingOwnerAction pending = new PendingOwnerAction(
-        thread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
-    when(pendingOwnerActions.findActiveByConversation(thread.id(), NOW))
-        .thenReturn(Optional.of(pending));
+    Conversation dashboard = Conversation.startDashboard(ConversationId.of("dashboard"), BOT_ID,
+        WhatsappJid.ofDashboard(BOT_ID.value()), NOW);
+    linkedBotWithOwnerThreads(thread, dashboard);
+    twoProposals(thread);
 
     service.unlink(OWNER, BOT_ID);
 
-    verify(pendingOwnerActions).delete(thread.id());
-    verify(ownerActions).cancel(bot, pending);
-    verify(ownerActions, never()).execute(any(), any());
+    verify(proposals, never()).findPendingByThread(dashboard.id());
+    verifyBothDeclined(thread);
   }
 
   /** A queued or running background task must not outlive the admin context either: the worker
@@ -298,11 +303,7 @@ class BotAdminLinkServiceTest {
   void unlinkTearsDownInAnIdempotentOrderAndClearsThePhoneLast() {
     Conversation thread = adminThread();
     Bot bot = linkedBotWithOwnerThreads(thread);
-    PendingOwnerAction pending = new PendingOwnerAction(
-        thread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
-    when(pendingOwnerActions.findActiveByConversation(thread.id(), NOW))
-        .thenReturn(Optional.of(pending));
+    twoProposals(thread);
     OwnerTask running =
         OwnerTask.queue(OwnerTaskId.of("t-1"), BOT_ID, thread.id(), "goal", NOW);
     when(ownerTasks.findActiveByConversation(thread.id())).thenReturn(Optional.of(running));
@@ -310,30 +311,23 @@ class BotAdminLinkServiceTest {
     service.unlink(OWNER, BOT_ID);
 
     org.mockito.InOrder order = org.mockito.Mockito.inOrder(
-        oneShotReminders, conversations, pendingOwnerActions, ownerActions, ownerTasks, codes,
+        oneShotReminders, conversations, proposals, ledger, ownerTasks, codes,
         bots);
     order.verify(oneShotReminders).deletePendingByConversation(thread.id());
     order.verify(conversations).checkpointAndMarkRead(thread.id(), NOW);
-    order.verify(pendingOwnerActions).delete(thread.id());
-    order.verify(ownerActions).cancel(bot, pending);
+    order.verify(proposals).decide("p2", AssistantProposal.Status.CANCELLED, NOW);
+    order.verify(ledger).append(any());
     order.verify(ownerTasks).save(running);
     order.verify(codes).delete(BOT_ID);
     order.verify(bots).save(bot);
   }
 
-  /** The ledger append inside ExecuteOwnerActionUseCase.cancel is best-effort by design
-   *  (OwnerAgentService.record swallows its own failures); a failure there must not leave the
-   *  phone linked with the rest of the teardown already done. */
   @Test
   void unlinkStillClearsThePhoneWhenTheLedgerCancelThrows() {
     Conversation thread = adminThread();
     Bot bot = linkedBotWithOwnerThreads(thread);
-    PendingOwnerAction pending = new PendingOwnerAction(
-        thread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
-    when(pendingOwnerActions.findActiveByConversation(thread.id(), NOW))
-        .thenReturn(Optional.of(pending));
-    when(ownerActions.cancel(bot, pending)).thenThrow(new RuntimeException("ledger down"));
+    twoProposals(thread);
+    org.mockito.Mockito.doThrow(new RuntimeException("ledger down")).when(ledger).append(any());
 
     service.unlink(OWNER, BOT_ID);
 
@@ -360,7 +354,6 @@ class BotAdminLinkServiceTest {
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
     when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
         .thenReturn(Optional.of(thread));
-    when(pendingOwnerActions.findActiveByConversation(thread.id(), NOW)).thenReturn(Optional.empty());
 
     service.resetContext(OWNER, BOT_ID);
 
@@ -369,29 +362,23 @@ class BotAdminLinkServiceTest {
     // The bubbles themselves stay: only the model's view of them is cleared.
     assertThat(thread.messages()).hasSize(1);
     verify(conversations).save(thread);
-    verify(ownerActions, never()).cancel(any(), any());
+    verify(ledger, never()).append(any());
   }
 
   @Test
   void resetContextCancelsALivePendingActionOnTheRecord() {
     Conversation thread = adminThread();
     Bot bot = bot();
-    PendingOwnerAction pending = new PendingOwnerAction(
-        thread.id(), "send_email", Map.of("to", "x@y.com", "subject", "s", "body", "b"),
-        "resumen", NOW.plusSeconds(300));
+    bot.linkAdminPhone("34670111222", NOW);
+    twoProposals(thread);
     when(clock.now()).thenReturn(NOW);
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
-    when(conversations.findByBotIdAndKind(BOT_ID, ConversationKind.OWNER_ADMIN))
+    when(conversations.findByBotIdAndJid(BOT_ID, thread.jid()))
         .thenReturn(Optional.of(thread));
-    when(pendingOwnerActions.findActiveByConversation(thread.id(), NOW)).thenReturn(Optional.of(pending));
 
     service.resetContext(OWNER, BOT_ID);
 
-    // Settled through the use case so the CANCELLED ledger entry is written; a stale "reply
-    // YES" must not outlive the context the owner can no longer see.
-    verify(pendingOwnerActions).delete(thread.id());
-    verify(ownerActions).cancel(bot, pending);
-    verify(ownerActions, never()).execute(any(), any());
+    verifyBothDeclined(thread);
     assertThat(thread.contextCheckpointAt()).contains(NOW);
   }
 
@@ -416,12 +403,41 @@ class BotAdminLinkServiceTest {
   }
 
   @Test
-  void aBotWithNoLinkedPhoneCannotMintBecauseWhatsappAdminIsFrozen() {
-    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
+  void eachMissingPrerequisiteRefusesMintWithASpecificConflict() {
+    Bot bot = bot();
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    refused("whatsapp_not_connected");
+    bot.attachWhatsappPhoneNumber("pn", null, NOW);
+    bot.setInboundRelayOnly(true, NOW);
+    assertThat(service.status(OWNER, BOT_ID).relayOnly()).isTrue();
+    refused("relay_only");
+    bot.setInboundRelayOnly(false, NOW);
+    assertThat(service.status(OWNER, BOT_ID).confirmationEmailAvailable()).isFalse();
+    refused("confirmation_email_unavailable");
+    org.mockito.Mockito.verifyNoInteractions(codes);
+  }
 
+  private void refused(String code) {
     assertThatThrownBy(() -> service.mint(OWNER, BOT_ID))
         .isInstanceOfSatisfying(com.expressai.domain.exception.AssistantConflictException.class,
-            ex -> assertThat(ex.code()).isEqualTo("whatsapp_admin_frozen"));
-    org.mockito.Mockito.verifyNoInteractions(codes);
+            ex -> assertThat(ex.code()).isEqualTo(code));
+  }
+
+  @Test
+  void sameNotificationAndLoginMailboxReceivesOnlyOneAlert() {
+    Bot bot = linkedBotWithOwnerThreads();
+    bot.setNotificationEmail(Email.of("login@example.com"), NOW);
+    service.unlink(OWNER, BOT_ID);
+    verify(notifier).send(eq("login@example.com"), any(), any());
+    org.mockito.Mockito.verifyNoMoreInteractions(notifier);
+  }
+
+  @Test
+  void differentMailboxesBothReceiveTheUnlinkAlert() {
+    Bot bot = linkedBotWithOwnerThreads();
+    bot.setNotificationEmail(Email.of("alerts@example.com"), NOW);
+    service.unlink(OWNER, BOT_ID);
+    verify(notifier).send(eq("login@example.com"), any(), any());
+    verify(notifier).send(eq("alerts@example.com"), any(), any());
   }
 }

@@ -38,7 +38,7 @@ Select **Connect Stripe**, complete Stripe's authorisation, and confirm **Connec
 
 ## Link owner access
 
-**WhatsApp admin access** requires this bot's Email connection and a saved notification email. Select **Generate link code**, send it from your personal WhatsApp to the bot within ten minutes, then open the emailed confirmation link within fifteen minutes. Sending the code alone does not activate access.
+**WhatsApp admin access** lets you manage this bot from your own phone. The bot needs a connected WhatsApp number, but no email account. Select **Link my phone**, send the code from your personal WhatsApp to the bot within ten minutes, then open the confirmation link, emailed to the address you sign in with, within fifteen minutes. Sending the code alone does not activate access.
 
 Confirm **Linked number** before using the assistant for owner tasks. Each bot must be linked separately. Follow [link your number](/owner-assistant/link-number/) for the complete procedure.
 

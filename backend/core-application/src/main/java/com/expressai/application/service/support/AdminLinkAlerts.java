@@ -9,19 +9,11 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * Emails the account owner's LOGIN address whenever a bot's WhatsApp admin phone is linked or
- * unlinked (security review 2026-11-02). The linked phone can read every customer conversation
- * and, through the agent, the owner's mailbox, so a link must never happen in silence. The
- * login address is deliberately not the bot's notification email: that mailbox is the one the
- * handshake trusts, so it is the one an attacker would hold. Best-effort: a failed alert is
- * logged and never undoes the link or unlink it reports.
- */
+/** Token-free alerts go independently to both witnesses, even if one delivery fails. */
 @Component
 public class AdminLinkAlerts {
 
@@ -54,8 +46,7 @@ public class AdminLinkAlerts {
               + "\n\nThat number can read your customers' conversations and use the admin"
               + " agent's tools, including your mailbox if one is connected."
               + "\n\nIf this wasn't you, unlink it now at " + settings
-              + " (Integrations → WhatsApp admin access) and change the password of this bot's"
-              + " notification mailbox: the link was confirmed from it.");
+              + " (Integrations → WhatsApp admin access) and secure your login account.");
       return;
     }
     send(bot, "Acceso admin por WhatsApp vinculado — " + bot.name(),
@@ -66,8 +57,7 @@ public class AdminLinkAlerts {
             + " herramientas del agente de administración, incluido tu correo si lo tienes"
             + " conectado."
             + "\n\nSi no has sido tú, desvincúlalo ya en " + settings
-            + " (Integraciones → Acceso admin por WhatsApp) y cambia la contraseña del email de"
-            + " notificaciones de este bot: la vinculación se confirmó desde ese buzón.");
+            + " (Integraciones → Acceso admin por WhatsApp) y protege tu cuenta de acceso.");
   }
 
   public void unlinked(Bot bot, String phoneDigits, Instant at) {
@@ -89,17 +79,25 @@ public class AdminLinkAlerts {
   }
 
   private void send(Bot bot, String subject, String body) {
+    Optional<String> login;
     try {
-      Optional<String> to = users.findById(bot.ownerId()).map(User::email).map(Email::value);
-      if (to.isEmpty()) {
-        log.warning("[admin-link] no owner account for bot " + bot.id().value()
-            + " — security alert not sent");
-        return;
-      }
-      notifier.send(to.get(), subject, body);
+      login = users.findById(bot.ownerId()).map(User::email).map(Email::value);
     } catch (RuntimeException ex) {
-      log.log(Level.WARNING,
-          "[admin-link] security alert email failed for bot " + bot.id().value(), ex);
+      log.warning("[admin-link] account lookup failed bot=" + bot.id().value());
+      login = Optional.empty();
+    }
+    login.ifPresent(to -> deliver(bot, to, subject, body));
+    String primary = login.orElse("");
+    bot.notificationEmail().map(Email::value).filter(to -> !to.equalsIgnoreCase(primary))
+        .ifPresent(to -> deliver(bot, to, subject, body));
+  }
+
+  private void deliver(Bot bot, String to, String subject, String body) {
+    try {
+      notifier.send(to, subject, body);
+    } catch (RuntimeException ex) {
+      log.warning("[admin-link] security alert failed bot=" + bot.id().value()
+          + " cause=" + ex.getClass().getSimpleName());
     }
   }
 

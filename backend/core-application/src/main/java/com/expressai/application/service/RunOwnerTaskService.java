@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.policy.OwnerActionPolicy;
 import com.expressai.application.port.in.OwnerTaskUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
@@ -328,6 +329,9 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
   /** @return the tool result, or null when the task is no longer RUNNING. */
   private String dispatch(OwnerTaskId id, Bot bot, Conversation thread, ToolCall call,
       Instant now, Duration remaining) {
+    if (OwnerActionPolicy.level(call.name()).orElse(null) != OwnerActionPolicy.Level.DIRECT) {
+      return "Error: action not available during a task.";
+    }
     if (PROGRESS_TOOL.equals(call.name())) {
       Object text = call.args() == null ? null : call.args().get("text");
       OwnerTask fresh = writeBack(id, task ->

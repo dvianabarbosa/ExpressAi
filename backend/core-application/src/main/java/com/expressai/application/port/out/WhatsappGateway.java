@@ -15,6 +15,14 @@ public interface WhatsappGateway {
    *  (a {@code wamid.*}) so the caller can correlate echoes/statuses if needed. */
   String sendText(String phoneNumberId, WhatsappJid to, String text);
 
+  int BUTTON_BODY_LIMIT = 1024;
+
+  record ReplyButton(String id, String title) {}
+
+  /** One to three reply buttons, each with a title of at most 20 characters. */
+  String sendReplyButtons(String phoneNumberId, WhatsappJid to, String body,
+      List<ReplyButton> buttons);
+
   /** Sends a WhatsApp catalog product list message. */
   String sendProductList(String phoneNumberId, WhatsappJid to, ProductListMessage message);
 

@@ -101,6 +101,7 @@ const TIMEZONE_OPTIONS = [
 const inputCls = "w-full border border-zinc-200 dark:border-zinc-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#25D366] transition-colors bg-white dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500";
 
 interface Bot {
+  whatsappNumber?: string | null;
   id: string;
   name: string;
   personality: string;
@@ -2881,7 +2882,9 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
   const stripeOff = features?.stripeConnect === false;
   const googleReturn = useGoogleReturnFlag();
   useEffect(() => {
-    if (googleReturn) setTab("integrations");
+    if (googleReturn || new URLSearchParams(window.location.search).get("tab") === "integrations") {
+      setTab("integrations");
+    }
   }, [googleReturn]);
 
   async function disconnectIntegration(type: string) {
@@ -4222,9 +4225,10 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
       {/* Third-party integrations: outbound webhooks + public-API keys (INTEGRATIONS capability). */}
       {tab === "integrations" && hasIntegrationsApi && <IntegrationsApiPanel botId={id} />}
 
-      {/* Per-bot WhatsApp admin access — here because its confirmation email rides this bot's
-          Gmail/SMTP integration. */}
-      {tab === "integrations" && <AdminAccessCard botId={id} />}
+      {/* Per-bot WhatsApp admin access: the owner's own phone as a second door to the manager. */}
+      {tab === "integrations" && (
+        <AdminAccessCard botId={id} whatsappNumber={bot?.whatsappNumber ?? null} />
+      )}
 
       {tab === "automations" && automationSubTab === null && automationCatalog.length > 0 && (
         <div className="mb-8 space-y-6">

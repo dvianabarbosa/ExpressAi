@@ -24,6 +24,10 @@ import com.expressai.application.port.out.OwnerThreadMessenger;
 import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.AssistantProposal.Kind;
 import com.expressai.domain.entity.AssistantProposal.Status;
+import com.expressai.application.service.support.ProposalDecisions;
+import com.expressai.application.service.support.ProposalDrafts;
+import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.valuetype.WhatsappJid;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.BotKnowledgeEntry;
 import com.expressai.domain.entity.OwnerActionRecord;
@@ -59,12 +63,21 @@ class AssistantProposalServiceTest {
   private final Clock clock = mock(Clock.class);
   private final FakeProposals proposals = new FakeProposals();
   private AssistantProposalService service;
+  private final Bot bot = Bot.create(BOT, OWNER, "S", "p", NOW);
+  private final WhatsappJid phone = WhatsappJid.of("34600111222@s.whatsapp.net");
+  private final Conversation whatsapp = Conversation.start(ConversationId.of("c_phone"), BOT, phone, NOW);
 
   @BeforeEach
   void setUp() {
     service = new AssistantProposalService(bots, proposals, entries, ownerActions, automations,
-        actionLog, conversations, messenger, ids, clock);
-    when(bots.findById(BOT)).thenReturn(Optional.of(Bot.create(BOT, OWNER, "S", "p", NOW)));
+        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock);
+    when(bots.findById(BOT)).thenReturn(Optional.of(bot));
+    bot.linkAdminPhone("34600111222", NOW);
+    whatsapp.markOwnerAdmin();
+    when(conversations.findById(whatsapp.id())).thenReturn(Optional.of(whatsapp));
+    Conversation dashboard = Conversation.startDashboard(ConversationId.of("c_dash"), BOT,
+        WhatsappJid.ofDashboard(BOT.value()), NOW);
+    when(conversations.findById(dashboard.id())).thenReturn(Optional.of(dashboard));
     when(clock.now()).thenReturn(NOW);
     when(ids.newId()).thenReturn("id_1");
     when(ownerActions.run(any(), any()))
@@ -146,7 +159,7 @@ class AssistantProposalServiceTest {
   }
 
   @Test
-  void approvingACalendarChangeRunsItThroughTheSameCodeAsAYes() {
+  void approvingACalendarChangeUsesTheResolvedEvent() {
     pending("p_1", Kind.UPDATE_CALENDAR_EVENT,
         Map.of("event_id", "ev-1", "new_start", "2027-03-15T11:00", "new_end", "2027-03-15T12:00"));
 
@@ -204,6 +217,93 @@ class AssistantProposalServiceTest {
     verify(ownerActions, never()).run(any(), eq(null));
   }
 
+  private void phoneProposal(String id, Kind kind) {
+    proposals.insert(AssistantProposal.pending(id, BOT, whatsapp.id(), kind, Map.of(), id, NOW));
+  }
+
+  @Test
+  void whatsappApprovalReportsTheSendAndTheSecondTapRunsNothing() {
+    bot.setLanguage("en", NOW);
+    phoneProposal("p", Kind.SEND_EMAIL);
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    assertThat(proposals.rows.get("p").status()).isEqualTo(Status.EXECUTED);
+    verify(ownerActions).run(eq(bot), any());
+    verify(messenger).post(bot, whatsapp, "sent", NOW, true);
+    verify(messenger).post(bot, whatsapp, "Already decided.", NOW, false);
+  }
+
+  @Test
+  void declineCancelsOnlyTheNamedProposalAndReportsIt() {
+    phoneProposal("a", Kind.CANCEL_CALENDAR_EVENT);
+    phoneProposal("b", Kind.SEND_EMAIL);
+    assertThat(service.settleWhatsapp(BOT, phone, "a", false)).isTrue();
+    assertThat(proposals.rows.get("a").status()).isEqualTo(Status.CANCELLED);
+    assertThat(proposals.rows.get("b").status()).isEqualTo(Status.PENDING);
+    assertThat(recorded().status()).isEqualTo(OwnerActionRecord.Status.CANCELLED);
+    verify(messenger).post(eq(bot), eq(whatsapp), org.mockito.ArgumentMatchers.contains("rechazada"),
+        eq(NOW), eq(false));
+    verifyNoInteractions(ownerActions);
+  }
+
+  @Test
+  void oldButtonsReportExpiryBeforeAndAfterTheSweepOnceOnTheLedger() {
+    phoneProposal("a", Kind.SEND_EMAIL);
+    Instant later = NOW.plusSeconds(8 * 86400);
+    when(clock.now()).thenReturn(later);
+    service.settleWhatsapp(BOT, phone, "a", true);
+    assertThat(service.expire()).isZero();
+    service.settleWhatsapp(BOT, phone, "a", false);
+    assertThat(recorded().status()).isEqualTo(OwnerActionRecord.Status.EXPIRED);
+    verify(messenger, times(2)).post(eq(bot), eq(whatsapp),
+        org.mockito.ArgumentMatchers.contains("caducado"), eq(later), eq(false));
+    verifyNoInteractions(ownerActions);
+  }
+
+  @Test
+  void aButtonAfterResetCannotReviveAProposal() {
+    phoneProposal("p", Kind.SEND_EMAIL);
+    new ProposalDecisions(proposals, actionLog, ids).declineWhatsapp(bot, whatsapp, NOW);
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    assertThat(recorded().status()).isEqualTo(OwnerActionRecord.Status.CANCELLED);
+    verifyNoInteractions(ownerActions);
+    verify(messenger).post(bot, whatsapp, "Ya se ha decidido.", NOW, false);
+  }
+
+  @Test
+  void rejectsWrongBotThreadSenderAndUnlinkedPhoneEvenWithAStickyOwnerThread() {
+    pending("dashboard", Kind.SEND_EMAIL, Map.of());
+    phoneProposal("p", Kind.SEND_EMAIL);
+    proposals.insert(AssistantProposal.pending("other", BotId.of("b_other"), whatsapp.id(),
+        Kind.SEND_EMAIL, Map.of(), "other", NOW));
+    assertThat(service.settleWhatsapp(BOT, phone, "other", true)).isFalse();
+    assertThat(service.settleWhatsapp(BOT, phone, "dashboard", true)).isFalse();
+    assertThat(service.settleWhatsapp(BOT, phone, "missing", true)).isFalse();
+    assertThatThrownBy(() -> service.approve(OWNER, BOT, "p", null))
+        .isInstanceOf(AssistantNotFoundException.class);
+    WhatsappJid replacement = WhatsappJid.of("34600333444@s.whatsapp.net");
+    bot.linkAdminPhone("34600333444", NOW);
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isFalse();
+    assertThat(service.settleWhatsapp(BOT, replacement, "p", true)).isFalse();
+    bot.unlinkAdminPhone(NOW);
+    assertThat(service.settleWhatsapp(BOT, phone, "p", false)).isFalse();
+    assertThat(proposals.rows.values()).allMatch(p -> p.status() == Status.PENDING);
+    verifyNoInteractions(ownerActions, actionLog, messenger);
+  }
+
+  @Test
+  void anAutomationIsConfiguredExactlyOnceAfterExplicitApproval() {
+    new ProposalDrafts(proposals, () -> "p").automationChange(bot, whatsapp,
+        Map.of("key", "daily-reminder", "values", Map.of("time", "09:00")), NOW,
+        draft -> assertThat(draft.summary()).contains("09:00"));
+    verifyNoInteractions(automations);
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    verify(automations).configure(new ConfigureAutomationUseCase.Command(
+        OWNER, BOT, "daily-reminder", Map.of("time", "09:00")));
+    assertThat(recorded().status()).isEqualTo(OwnerActionRecord.Status.EXECUTED);
+  }
+
   /** In memory, so the compare-and-set behaves like the real one. */
   private static final class FakeProposals implements AssistantProposalRepository {
     private final Map<String, AssistantProposal> rows = new LinkedHashMap<>();
@@ -225,7 +325,8 @@ class AssistantProposalServiceTest {
 
     @Override
     public List<AssistantProposal> findPendingByThread(ConversationId thread) {
-      return rows.values().stream().filter(p -> p.status() == Status.PENDING).toList();
+      return rows.values().stream().filter(p -> p.ownerConversationId().equals(thread)
+          && p.status() == Status.PENDING).toList();
     }
 
     @Override

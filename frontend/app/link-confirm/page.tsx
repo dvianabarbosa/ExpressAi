@@ -62,7 +62,7 @@ function LinkConfirmContent() {
             </h1>
             <p className="text-sm text-zinc-500 dark:text-zinc-400">
               Este enlace de confirmación ya no sirve. Genera un código nuevo en el panel
-              (Cuenta → Acceso admin por WhatsApp) y vuelve a enviarlo a tu bot.
+              (tu asistente → Ajustes → Integraciones → Acceso admin por WhatsApp) y vuelve a enviarlo a tu bot.
             </p>
           </>
         )}
