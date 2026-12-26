@@ -17,7 +17,7 @@ reminders or have an email drafted.
 ## Try it without a WhatsApp account
 
 You do not need a Meta app to see it work. The dashboard has a test chat that answers from the same
-business knowledge as WhatsApp, and carries out no real payments, bookings or messages. You need
+business knowledge as WhatsApp, and carries out no real payments, bookings, or messages. You need
 Docker, Docker Compose 2.24 or newer and an Anthropic API key:
 
 ```sh
