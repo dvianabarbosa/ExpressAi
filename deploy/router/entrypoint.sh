@@ -29,8 +29,12 @@ if [ -n "${DOCS_HOST:-}" ]; then
     case "$DOCS_HOST" in
         *[!a-zA-Z0-9._-]*|-*|.*) echo "router: invalid DOCS_HOST" >&2; exit 1 ;;
     esac
-    export DOCS_HOST
-    envsubst '${DOCS_HOST}' < /etc/nginx/docs.conf.template > /etc/nginx/docs-enabled/docs.conf
+    DOCS_PORT="${DOCS_PORT:-80}"
+    case "$DOCS_PORT" in
+        ''|*[!0-9]*) echo "router: invalid DOCS_PORT" >&2; exit 1 ;;
+    esac
+    export DOCS_HOST DOCS_PORT
+    envsubst '${DOCS_HOST} ${DOCS_PORT}' < /etc/nginx/docs.conf.template > /etc/nginx/docs-enabled/docs.conf
 fi
 
 echo "router: upstreams web=${WEB_HOST} app=${APP_HOST}"
