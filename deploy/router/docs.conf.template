@@ -1,4 +1,5 @@
-# Home-only: Docker embedded DNS and a variable defer resolution until a request.
+# Docker embedded DNS and a variable defer resolution until a request. An IP address in
+# DOCS_HOST needs no resolver, which is how a shared network namespace (Lightsail) uses it.
 server {
     listen 80;
     server_name docs.expressai.bot;
@@ -6,7 +7,7 @@ server {
 
     resolver 127.0.0.11 valid=5s ipv6=off;
     resolver_timeout 2s;
-    set $docs_target "${DOCS_HOST}:80";
+    set $docs_target "${DOCS_HOST}:${DOCS_PORT}";
 
     location / {
         include /etc/nginx/snippets/proxy.conf;
