@@ -169,4 +169,7 @@ public interface ConversationRepository {
       int completedOrderCount,
       boolean botPaused,
       boolean unread) {}
+
+  /** Erase memory on manager unlink, independently of any active per-assistant link. */
+  void clearManagerMemory(ConversationId id);
 }

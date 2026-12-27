@@ -1,5 +1,7 @@
 package com.expressai.application.service.support;
 
+import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.domain.valuetype.WhatsappJid;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.OwnerThreadMessenger;
@@ -16,10 +18,12 @@ import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 
-/** {@link OwnerThreadMessenger} over the two owner channels. */
+/** {@link OwnerThreadMessenger} over the owner channels. */
 @Component
 public class OwnerThreadDelivery implements OwnerThreadMessenger {
 
+  private final OwnerLines lines;
+  private final ManagerNumber number;
   private final ConversationRepository conversations;
   private final WhatsappGateway whatsapp;
   private final ProcessedMessageStore processedMessages;
@@ -29,7 +33,9 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       ConversationRepository conversations,
       WhatsappGateway whatsapp,
       ProcessedMessageStore processedMessages,
-      IdGenerator ids) {
+      IdGenerator ids, OwnerLines lines, ManagerNumber number) {
+    this.lines = lines;
+    this.number = number;
     this.conversations = Objects.requireNonNull(conversations);
     this.whatsapp = Objects.requireNonNull(whatsapp);
     this.processedMessages = processedMessages;
@@ -44,6 +50,7 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
   @Override
   public void post(Bot bot, Conversation ownerThread, String text, Instant at, boolean proactive,
       ActionCard card) {
+    if (ownerThread.isManager() && lines.manager(bot, ownerThread).isEmpty()) return;
     ownerThread.appendAssistantMessage(MessageId.of(ids.newId()), text, at,
         proactive ? MessageOrigin.PROACTIVE : null, card);
     conversations.save(ownerThread);
@@ -55,45 +62,86 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
 
   @Override
   public String send(Bot bot, Conversation ownerThread, String text) {
-    return send(whatsapp, bot, ownerThread, text);
+    return send(bot, ownerThread, text, null);
+  }
+
+  public OwnerLines lines() {
+    return lines;
+  }
+
+  private record Destination(String id, WhatsappJid jid) {}
+
+  private Destination account(String phone) {
+    if (!number.available()) throw new IllegalStateException("manager disabled");
+    return new Destination(number.phoneId(), WhatsappJid.of(phone + "@s.whatsapp.net"));
+  }
+
+  private Destination destination(Bot bot, Conversation thread) {
+    if (!thread.isManager()) {
+      return new Destination(bot.whatsappPhoneNumberId().orElseThrow(), thread.jid());
+    }
+    return account(lines.manager(bot, thread).orElseThrow().phone());
+  }
+
+  /** Account-level replies have no assistant thread (link instructions, picker, commands). */
+  public void fixed(String phone, String body) {
+    Destination to = account(phone);
+    whatsapp.sendText(to.id(), to.jid(), body);
+  }
+
+  public void list(ManagerLinks.Link link, WhatsappGateway.ListMessage message) {
+    if (!lines.current(link)) return;
+    Destination to = account(link.phone());
+    whatsapp.sendInteractiveList(to.id(), to.jid(), message);
+  }
+
+  @Override
+  public int prefixLength(Bot bot, Conversation thread) {
+    return thread.isManager() ? lines.prefix(bot).length() : 0;
   }
 
   @Override
   public String sendButtons(Bot bot, Conversation thread, String body,
       List<WhatsappGateway.ReplyButton> buttons) {
-    if (thread.channel() != ConversationChannel.WHATSAPP || !thread.isOwnerAdmin()) {
-      throw new IllegalArgumentException("WhatsApp owner thread required");
-    }
-    return whatsapp.sendReplyButtons(
-        bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(), body, buttons);
+    if ((!thread.isManager() && thread.channel() != ConversationChannel.WHATSAPP)
+        || !thread.isOwnerAdmin()) throw new IllegalArgumentException("phone thread required");
+    String rendered = thread.isManager() ? lines.prefix(bot) + body : body;
+    Destination to = destination(bot, thread);
+    return whatsapp.sendReplyButtons(to.id(), to.jid(), rendered, buttons);
   }
 
   @Override
-  public boolean reachable(Bot bot, Conversation ownerThread, Instant now) {
-    return isReachable(bot, ownerThread, now);
+  public boolean reachable(Bot bot, Conversation thread, Instant now) {
+    return lines.reachable(bot, thread, now);
   }
 
-  /** The channel half of {@link #send}, for services that hold only the WhatsApp gateway. */
-  public static String send(
-      WhatsappGateway whatsapp, Bot bot, Conversation ownerThread, String text) {
-    return send(whatsapp, bot, ownerThread, text, null);
-  }
-
-  /** An approved template, when supplied, replaces only the WhatsApp delivery. */
-  public static String send(WhatsappGateway whatsapp, Bot bot, Conversation ownerThread,
-      String text, WhatsappGateway.TemplateMessage template) {
-    if (isDashboard(ownerThread)) {
-      return null;
+  public String send(Bot bot, Conversation thread, String text,
+      WhatsappGateway.TemplateMessage template) {
+    if (isDashboard(thread)) return null;
+    if (template != null) {
+      // Operator-managed templates reserve the first body variable for the assistant.
+      if (thread.isManager()) {
+        var params = new java.util.ArrayList<String>();
+        params.add(OwnerLines.name(bot));
+        params.addAll(template.bodyParams());
+        template = new WhatsappGateway.TemplateMessage(template.name(), template.languageCode(),
+            template.headerParams(), params);
+      }
+      Destination to = destination(bot, thread);
+      return whatsapp.sendTemplate(to.id(), to.jid(), template);
     }
-    String phoneId = bot.whatsappPhoneNumberId().orElseThrow();
-    return template == null
-        ? whatsapp.sendText(phoneId, ownerThread.jid(), text)
-        : whatsapp.sendTemplate(phoneId, ownerThread.jid(), template);
-  }
-
-  public static boolean isReachable(Bot bot, Conversation ownerThread, Instant now) {
-    return isDashboard(ownerThread)
-        || (bot.whatsappPhoneNumberId().isPresent() && ownerThread.withinServiceWindow(now));
+    if (!thread.isManager()) {
+      return whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(), text);
+    }
+    String prefix = lines.prefix(bot);
+    String last = null;
+    while (!text.isEmpty()) {
+      String chunk = OwnerLines.clip(text, 4096 - prefix.length());
+      Destination to = destination(bot, thread);
+      last = whatsapp.sendText(to.id(), to.jid(), prefix + chunk);
+      text = text.substring(chunk.length());
+    }
+    return last;
   }
 
   public static boolean isDashboard(Conversation conversation) {

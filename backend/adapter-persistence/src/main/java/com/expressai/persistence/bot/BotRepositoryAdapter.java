@@ -245,8 +245,10 @@ public class BotRepositoryAdapter implements BotRepository {
       row.setVoicemailConfiguredAt(voicemail.configuredAt());
       row.setVoicemailError(voicemail.error());
     }
-    row.setAdminPhone(bot.adminPhone().orElse(null));
-    row.setAdminPhoneVerifiedAt(bot.adminPhoneVerifiedAt().orElse(null));
+    if (isNew || bot.edited(Bot.Editable.ADMIN_PHONE)) {
+      row.setAdminPhone(bot.adminPhone().orElse(null));
+      row.setAdminPhoneVerifiedAt(bot.adminPhoneVerifiedAt().orElse(null));
+    }
     row.setInstagramUserId(bot.instagramUserId().orElse(null));
     row.setInstagramUsername(bot.instagramUsername().orElse(null));
     String igToken = bot.instagramAccessToken().orElse(null);

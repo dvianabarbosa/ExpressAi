@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.OwnerConversationEventRepository;
 import com.expressai.domain.entity.Bot;
@@ -41,7 +42,7 @@ class OwnerConversationAlertsServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new OwnerConversationAlertsService(events, ids);
+    service = new OwnerConversationAlertsService(events, ids, OwnerFixtures.lines(null));
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW.minusSeconds(86400));
     bot.linkAdminPhone("34600111222", NOW.minusSeconds(3600));
   }
@@ -261,5 +262,19 @@ class OwnerConversationAlertsServiceTest {
     doThrow(new RuntimeException("db down")).when(events).save(any());
 
     service.recordMutedContactMessage(bot, conversation(), "hola", NOW); // must not throw
+  }
+
+  @Test void managerOnlyAccountRecordsHandoffsEvenWithoutAnAssistantNumber() {
+    bot.unlinkAdminPhone(NOW);
+    var links = org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class);
+    var number = new ManagerNumber("meta", "34999", "");
+    var lines = new com.expressai.application.service.support.OwnerLines(
+        links, number, null, null, () -> NOW, ids);
+    when(links.byUser(bot.ownerId())).thenReturn(java.util.Optional.of(
+        new com.expressai.application.port.out.ManagerLinks.Link(bot.ownerId(), "34555", NOW, NOW, null)));
+    when(ids.newId()).thenReturn("e");
+    new OwnerConversationAlertsService(events, ids, lines)
+        .recordHandoff(bot, conversation(), "help", NOW);
+    verify(events).save(any());
   }
 }

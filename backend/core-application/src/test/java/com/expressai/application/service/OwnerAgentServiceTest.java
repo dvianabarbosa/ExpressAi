@@ -145,7 +145,7 @@ class OwnerAgentServiceTest {
     com.expressai.application.service.support.ClaimAnnotator claimAnnotator =
         new com.expressai.application.service.support.ClaimAnnotator(claimVerifier);
     lenient().when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.buttons");
-    OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp, processedMessages, ids);
+    OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp, processedMessages, ids, OwnerFixtures.lines(conversations), OwnerFixtures.OFF);
     OwnerProposalButtons buttons = new OwnerProposalButtons(delivery,
         new ProposalDecisions(proposals, actionLog, ids), processedMessages, clock);
     var drafts = new ProposalDrafts(proposals, ids);
@@ -161,7 +161,7 @@ class OwnerAgentServiceTest {
                 conversations, ids, clock), delivery, ids),
         drafts, new com.expressai.application.service.support.OwnerThreads(conversations, ids, clock),
         new ManagerProposals(versions, new ProductFlavorPolicy("EXPRESSAI"), drafts),
-        new InstructionPreview(testChat));
+        new InstructionPreview(testChat), new com.expressai.application.service.support.ManagerPicker(delivery));
     bot = Bot.create(BOT_ID, OWNER, "Ana", "personality", NOW.minusSeconds(86400));
     bot.attachWhatsappPhoneNumber("PN_1", null, NOW.minusSeconds(86400));
     conversation = Conversation.start(ConversationId.of("c-1"), BOT_ID, OWNER_JID, NOW);

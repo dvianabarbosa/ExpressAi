@@ -63,6 +63,10 @@ management:
       show-details: always
 
 expressai:
+  manager:
+    phone-number-id: ${MANAGER_WHATSAPP_PHONE_NUMBER_ID:}
+    number: ${MANAGER_WHATSAPP_NUMBER:}
+    waba-id: ${MANAGER_WHATSAPP_WABA_ID:}
   app:
     # The one public URL of this instance (dashboard, OAuth callbacks, links in emails). Every other
     # URL default is derived from it. APP_BASE_URL is the older name and still works.

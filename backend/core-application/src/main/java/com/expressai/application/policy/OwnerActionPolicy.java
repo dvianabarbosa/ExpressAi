@@ -17,6 +17,7 @@ public final class OwnerActionPolicy {
           "read_conversation", "delegate_read", "read_website_knowledge", "web_search",
           "web_fetch", "remember_owner_fact", "set_owner_reminder", "create_calendar_event",
           "start_background_task", "cancel_background_task", "note_progress", "offer_connection",
+          "show_assistant_picker",
           "leave_supervisor_note", "pause_conversation", "resume_conversation",
           "flag_conversation", "read_assistant_instructions", "preview_instructions" ->
           Optional.of(Level.DIRECT);

@@ -864,4 +864,17 @@ public final class Conversation {
   public List<Message> messages() { return List.copyOf(messages); }
   public Instant createdAt() { return createdAt; }
   public Instant updatedAt() { return updatedAt; }
+
+  public static Conversation startManager(
+      ConversationId id, BotId botId, WhatsappJid jid, Instant now) {
+    if (!jid.isManager()) throw new IllegalArgumentException("manager jid required");
+    Conversation thread = new Conversation(id, botId, jid, now);
+    thread.channel = ConversationChannel.MANAGER;
+    thread.kind = ConversationKind.OWNER_ADMIN;
+    return thread;
+  }
+
+  public boolean isManager() {
+    return channel == ConversationChannel.MANAGER;
+  }
 }

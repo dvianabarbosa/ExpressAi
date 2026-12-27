@@ -37,7 +37,7 @@ import org.springframework.context.annotation.Import;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = Replace.NONE)
-@Import({ConversationRepositoryAdapter.class, BotRepositoryAdapter.class, UserRepositoryAdapter.class})
+@Import({ConversationRepositoryAdapter.class, BotMetricsRepositoryAdapter.class, BotRepositoryAdapter.class, UserRepositoryAdapter.class})
 class ConversationRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
 
   private static final Instant T0 =
@@ -584,5 +584,39 @@ class ConversationRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
     assertThat(reloaded.messages()).hasSize(1);
     assertThat(reloaded.updatedAt()).isEqualTo(T0.plusSeconds(5));
     assertThat(reloaded.isOwnerAdmin()).isTrue();
+  }
+
+  @Autowired com.expressai.application.port.out.BotMetricsRepository metrics;
+
+  @Test void twentyManagerMessagesDoNotChangeCustomerOrInboxCounts() {
+    UserId other = UserId.of("other");
+    BotId sibling = BotId.of("other-bot");
+    users.save(User.newSignup(other, Email.of("other@example.test"), T0));
+    bots.save(Bot.create(sibling, other, "Other", "p", T0));
+    Conversation customer = Conversation.start(ConversationId.of("visitor"), sibling,
+        WhatsappJid.of("34555@s.whatsapp.net"), T0);
+    customer.appendUserMessage(MessageId.of("visitor-msg"), "hi", T0);
+    conversations.save(customer);
+    Conversation thread = Conversation.startManager(ConversationId.of("mgr"), botId,
+        WhatsappJid.ofManager("34555"), T0);
+    for (int i = 1; i <= 20; i++) {
+      thread.appendUserMessage(MessageId.of("mgr-" + i), "question", T0.plusSeconds(i));
+    }
+    thread.pauseBot(T0.plusSeconds(21));
+    conversations.save(thread);
+    entityManager.flush();
+    entityManager.clear();
+    assertThat(conversations.findById(thread.id()).orElseThrow().isManager()).isTrue();
+    assertThat(conversations.findVisibleByBotId(botId)).isEmpty();
+    assertThat(conversations.findPausedByBotId(botId)).isEmpty();
+    assertThat(conversations.findByBotId(botId)).isEmpty();
+    assertThat(conversations.findAllByBotIdAndKind(botId, ConversationKind.OWNER_ADMIN)).isEmpty();
+    assertThat(metrics.pausedConversations(List.of(botId))).isEmpty();
+    assertThat(metrics.windowStats(List.of(botId, sibling), T0, T0.plusSeconds(60)))
+        .extracting(row -> row.botId()).containsExactly(sibling);
+    Number count = (Number) entityManager.getEntityManager().createNativeQuery(
+        "SELECT count(*) FROM assistant_activity WHERE bot_id = :id")
+        .setParameter("id", botId.value()).getSingleResult();
+    assertThat(count.longValue()).isZero();
   }
 }

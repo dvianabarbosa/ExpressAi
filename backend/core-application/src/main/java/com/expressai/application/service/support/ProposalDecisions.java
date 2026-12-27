@@ -46,7 +46,7 @@ public class ProposalDecisions {
   }
 
   public int declineWhatsapp(Bot bot, Conversation thread, Instant now) {
-    if (thread.channel() != ConversationChannel.WHATSAPP || !thread.isOwnerAdmin()
+    if ((!thread.isManager() && thread.channel() != ConversationChannel.WHATSAPP) || !thread.isOwnerAdmin()
         || !thread.botId().equals(bot.id())) return 0;
     int count = 0;
     for (AssistantProposal proposal : waiting(thread, now)) {

@@ -1,5 +1,6 @@
 package com.expressai.external.whatsapp;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.ProvisionVoicemailUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
@@ -30,6 +31,7 @@ public class BotWhatsappRegistrationRunner implements ApplicationRunner {
   private static final Logger log = LoggerFactory.getLogger(BotWhatsappRegistrationRunner.class);
   private static final SecureRandom RNG = new SecureRandom();
 
+  private final ManagerNumber manager;
   private final BotRepository bots;
   private final WabaPhoneRegistrationGateway registration;
   private final Clock clock;
@@ -39,7 +41,8 @@ public class BotWhatsappRegistrationRunner implements ApplicationRunner {
       BotRepository bots,
       WabaPhoneRegistrationGateway registration,
       Clock clock,
-      ProvisionVoicemailUseCase provisionVoicemail) {
+      ProvisionVoicemailUseCase provisionVoicemail, ManagerNumber manager) {
+    this.manager = manager;
     this.bots = bots;
     this.registration = registration;
     this.clock = clock;
@@ -75,7 +78,7 @@ public class BotWhatsappRegistrationRunner implements ApplicationRunner {
 
   private void registerOne(Bot bot) {
     String pnid = bot.whatsappPhoneNumberId().orElse(null);
-    if (pnid == null) return; // shouldn't happen given the query filter
+    if (pnid == null || manager.matches(pnid)) return; // shouldn't happen given the query filter
 
     String pin = randomPin();
     RegistrationResult result = registration.register(pnid, pin);

@@ -43,7 +43,7 @@ public final class ResumeConversationBotService implements ResumeConversationBot
     // Spec 2026-09-09 §3: the mute list is the only source of truth. Resuming a thread that is
     // paused because its contact is muted must unmute the contact, or the very next message
     // re-silences it and the owner cannot see why.
-    if (conversation.isPausedByContact() && !conversation.jid().isInstagram()) {
+    if (conversation.isPausedByContact() && conversation.channel() == com.expressai.domain.enums.ConversationChannel.WHATSAPP) {
       contacts.find(bot.id(), conversation.jid().toE164())
           .filter(BotContact::muted)
           .ifPresent(c -> contacts.save(c.withMuted(false, now)));

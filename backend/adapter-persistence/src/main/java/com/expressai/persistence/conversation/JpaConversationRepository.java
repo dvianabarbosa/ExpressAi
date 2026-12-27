@@ -23,7 +23,7 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
    *  checks as {@code Bot.hasVerifiedAdminPhone} — and the number is compared as the jid's
    *  digits before {@code @}. Every dashboard-facing read here builds on it, so the list, the
    *  {@code /bot} resume-all and the bot card's paused badge can never disagree. */
-  String VISIBLE_TO_OWNER = " c.hiddenAt IS NULL AND c.channel <> 'DASHBOARD'"
+  String VISIBLE_TO_OWNER = " c.hiddenAt IS NULL AND c.channel NOT IN ('DASHBOARD', 'MANAGER')"
       + " AND (c.kind <> 'OWNER_ADMIN' OR NOT EXISTS ("
       + "SELECT 1 FROM BotJpaEntity b WHERE b.id = c.botId"
       + " AND b.adminPhone IS NOT NULL AND b.adminPhoneVerifiedAt IS NOT NULL"
@@ -43,7 +43,7 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
    *  alerts, web chat relay, unlink teardown) means the owner's PHONE thread. The dashboard
    *  thread is looked up by its jid instead. */
   @Query("SELECT c FROM ConversationJpaEntity c WHERE c.botId = :botId AND c.kind = :kind"
-      + " AND c.channel <> 'DASHBOARD' ORDER BY c.updatedAt DESC")
+      + " AND c.channel NOT IN ('DASHBOARD', 'MANAGER') ORDER BY c.updatedAt DESC")
   List<ConversationJpaEntity> findPhoneThreadsByKind(
       @Param("botId") String botId, @Param("kind") String kind);
 
@@ -159,4 +159,10 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
       nativeQuery = true)
   List<Object[]> findRecentActivity(
       @Param("botId") String botId, @Param("since") Instant since, @Param("limit") int limit);
+
+  @Modifying(clearAutomatically = true)
+  @Transactional
+  @Query("UPDATE ConversationJpaEntity c SET c.customerMemory = NULL"
+      + " WHERE c.channel = 'MANAGER' AND c.id = :id")
+  int clearManagerMemory(@Param("id") String id);
 }

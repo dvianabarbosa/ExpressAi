@@ -54,7 +54,8 @@ public class InstanceFeaturesController {
         present("expressai.ai.openai.api-key"),
         present("expressai.instagram-lab.gemini-api-key"));
     return new FeaturesResponse(
-        whatsapp, instagram, google, stripeConnect, voice, objectStorage, platformMail, platformAi);
+        whatsapp, present("expressai.manager.phone-number-id", "expressai.manager.number"),
+        instagram, google, stripeConnect, voice, objectStorage, platformMail, platformAi);
   }
 
   private boolean present(String... keys) {
@@ -63,6 +64,7 @@ public class InstanceFeaturesController {
 
   public record FeaturesResponse(
       boolean whatsapp,
+      boolean managerWhatsapp,
       boolean instagram,
       boolean google,
       boolean stripeConnect,

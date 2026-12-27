@@ -1,5 +1,15 @@
 package com.expressai.application.service;
 
+import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.port.out.ManagerLinks.Link;
+import com.expressai.application.port.in.ManagerMessagesUseCase.Incoming;
+import com.expressai.application.port.out.WebChatRepository;
+import com.expressai.application.port.out.OwnerTaskRepository;
+import com.expressai.application.service.support.ManagerNumber;
+import com.expressai.application.service.support.ManagerPicker;
+import com.expressai.application.service.support.OwnerLines;
+import com.expressai.application.service.support.OwnerPhoneTeardown;
+import com.expressai.application.spend.SpendAttribution;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -205,14 +215,18 @@ class IngestIncomingWhatsappMessageServiceTest {
     catalogOrderFlow = new CatalogOrderFlow();
     catalogProducts = new BotCatalogProducts(botAssets, new CatalogProductCache(metaCatalog, clock));
     decisions = new ProposalDecisions(proposals, ledger, ids);
-    buttons = new OwnerProposalButtons(
-        new OwnerThreadDelivery(conversations, whatsapp, processed, ids), decisions, processed, clock);
+    wire(new OwnerThreadDelivery(conversations, whatsapp, processed, ids,
+        OwnerFixtures.lines(conversations), OwnerFixtures.OFF));
+  }
+
+  private void wire(OwnerThreadDelivery delivery) {
+    buttons = new OwnerProposalButtons(delivery, decisions, processed, clock);
     service = new IngestIncomingWhatsappMessageService(
         bots, botAssets, botDocumentStorage, conversations, integrations, processed, whatsapp,
         transcription, ai, calendar, mail, smtpMail, catalogProducts, googleOAuthClient, sendEmailGuardrail,
         createEventGuardrail, catalogMenuResolver, catalogOrderFlow, stripeAccounts,
         createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.FREE), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns,
-        settlements, decisions, buttons, users, securityMail, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
+        settlements, decisions, buttons, users, securityMail, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat, delivery);
   }
 
   /** Spec 2026-10-06-spend-cap §4: over the monthly AI spend cap the model is never called; the
@@ -1608,7 +1622,7 @@ class IngestIncomingWhatsappMessageServiceTest {
         transcription, ai, calendar, mail, smtpMail, catalogProducts, googleOAuthClient, sendEmailGuardrail,
         createEventGuardrail, catalogMenuResolver, catalogOrderFlow, stripeAccounts,
         createOrderCheckout, registerPledge, dailyOrderPledges, dailyManualOrders, oneShotReminders, appointments, referrals, referralDiscounts, markReferralOrderCompleted, qualifyReferralReminder, ids, clock, ZONE, SURVEY, com.expressai.application.plan.PlanResolver.of(subscriptions, com.expressai.domain.enums.Plan.BUSINESS), accountUsage, pendingTurns, parkingZones, parkingSessions, (b, t, d) -> {}, "https://app.example.test", 3L, 12L, adminLinkCodes, ownerTurns,
-        settlements, decisions, buttons, users, securityMail, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat);
+        settlements, decisions, buttons, users, securityMail, ownerSentEmails, ownerAlerts, ownerAlertDelivery, ownerTasks, contacts, webChat, OwnerFixtures.delivery(conversations, whatsapp, ids));
 
     Bot bot = bot();
     when(processed.recordIfAbsent("wa-msg-1")).thenReturn(true);
@@ -5410,5 +5424,204 @@ class IngestIncomingWhatsappMessageServiceTest {
     verify(ai).processMessage(request.capture());
     assertThat(request.getValue().personality()).isEqualTo("Close at 6 on Fridays");
     assertThat(request.getValue().history()).extracting(Message::content).contains("Hello", "Welcome");
+  }
+
+  @Mock ManagerLinks links;
+  @Mock OwnerTaskRepository background;
+  @Mock WebChatRepository chats;
+  private static final String MANAGER_PHONE = "34555";
+  private final Bot first = Bot.create(BOT_ID, OWNER, "First", "p", NOW.minusSeconds(100));
+  private final Bot other = Bot.create(BotId.of("second"), OWNER, "Second", "p", NOW);
+  private final Bot foreign = Bot.create(BotId.of("foreign"), UserId.of("b"), "Foreign", "p", NOW);
+  private final Link link = new Link(OWNER, MANAGER_PHONE, NOW.minusSeconds(100), NOW, BOT_ID);
+  private final Conversation managerThread = Conversation.startManager(ConversationId.of("mgr"),
+      BOT_ID, WhatsappJid.ofManager(MANAGER_PHONE), NOW.minusSeconds(100));
+
+  private ManagerMessagesService managerChat(Link current, List<Bot> owned) {
+    var number = new ManagerNumber("meta", "34999", "business");
+    var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
+    var delivery = new OwnerThreadDelivery(conversations, whatsapp, processed, ids, lines, number);
+    wire(delivery);
+    var handshake = new ManagerLinkService(number, links, bots, users, securityMail,
+        new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, background),
+        adminLinkCodes, delivery, clock, "https://app.test");
+    var seen = new java.util.HashSet<String>();
+    when(processed.recordIfAbsent(anyString())).thenAnswer(i -> seen.add(i.getArgument(0)));
+    when(clock.now()).thenReturn(NOW);
+    when(links.byPhone(MANAGER_PHONE)).thenReturn(Optional.ofNullable(current));
+    if (current != null) {
+      when(links.touch(current, NOW)).thenReturn(true);
+      when(bots.findByOwner(OWNER)).thenReturn(owned);
+      org.mockito.Mockito.lenient().when(links.byUser(OWNER)).thenReturn(Optional.of(current));
+      org.mockito.Mockito.lenient().when(ids.newId()).thenReturn("m1", "m2", "m3", "m4", "m5");
+      org.mockito.Mockito.lenient().when(conversations.findByBotIdAndJid(BOT_ID, managerThread.jid()))
+          .thenReturn(Optional.of(managerThread));
+      org.mockito.Mockito.lenient().when(conversations.save(any())).thenAnswer(i -> i.getArgument(0));
+    }
+    return new ManagerMessagesService(number, processed, links, handshake, new ManagerPicker(delivery),
+        delivery, proposals, settlements, service, chats, clock, "https://app.test");
+  }
+
+  private Incoming managerText(String id, String text) {
+    return new Incoming(id, MANAGER_PHONE, text, null, null, null);
+  }
+
+  private Incoming tap(String id, String action) {
+    return new Incoming(id, MANAGER_PHONE, null, null, action, null);
+  }
+
+  @Test void strangerVoiceAndRedeliveryHaveNoCostOrThread() {
+    var chat = managerChat(null, List.of());
+    var voice = new Incoming("1", MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"), null, null);
+    chat.receive(voice);
+    chat.receive(voice);
+    chat.receive(managerText("2", "hello"));
+    verify(links, times(2)).byPhone(MANAGER_PHONE);
+    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("/dashboard"));
+    verify(whatsapp, never()).fetchAudioMedia(any(), any());
+    verifyNoInteractions(conversations, bots, transcription, ai, pendingTurns);
+  }
+
+  @Test void noAssistantGetsCreationLink() {
+    var chat = managerChat(link, List.of(foreign));
+    chat.receive(managerText("1", "hello"));
+    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("/dashboard"));
+    verifyNoInteractions(conversations, ai, pendingTurns);
+  }
+
+  @Test void onlyAssistantVoiceAttributesTranscriptionAndCannotApprove() {
+    var chat = managerChat(link, List.of(first, foreign));
+    when(whatsapp.fetchAudioMedia("meta", "media")).thenReturn(new AudioMedia("bytes", "audio/ogg"));
+    when(transcription.transcribe("bytes", "audio/ogg")).thenAnswer(i -> {
+      assertThat(SpendAttribution.currentBotId()).contains(BOT_ID.value());
+      return "YES";
+    });
+    when(proposals.findPendingByThread(managerThread.id())).thenReturn(List.of(proposal(managerThread, "p", 30)));
+    chat.receive(new Incoming("1", MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"), null, null));
+    verify(transcription).transcribe("bytes", "audio/ogg");
+    verify(whatsapp, never()).sendInteractiveList(any(), any(), any());
+    verifyNoInteractions(settlements, ai, pendingTurns);
+    assertThat(SpendAttribution.currentBotId()).isEmpty();
+  }
+
+  @Test void cappedVoiceNeverDownloads() {
+    var chat = managerChat(link, List.of(first));
+    service.setSpendGuard(id -> true);
+    chat.receive(new Incoming("1", MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"), null, null));
+    verify(whatsapp, never()).fetchAudioMedia(any(), any());
+    verifyNoInteractions(transcription, ai, pendingTurns);
+  }
+
+  @Test void firstQuestionSurvivesChoiceOnceAndOtherAssistantFailure() {
+    Link initial = new Link(OWNER, MANAGER_PHONE, NOW, NOW, null);
+    var chat = managerChat(initial, List.of(first, other, foreign));
+    when(links.hold(initial, "question", NOW)).thenReturn(true);
+    when(links.choose(initial, BOT_ID, NOW)).thenReturn(
+        Optional.of(new ManagerLinks.Choice("question")), Optional.of(new ManagerLinks.Choice(null)));
+    doThrow(new IllegalStateException()).when(ownerAlertDelivery).flush(eq(other), any(), any());
+    chat.receive(managerText("ask", "question"));
+    verify(whatsapp).sendInteractiveList(eq("meta"), any(), any());
+    verifyNoInteractions(pendingTurns);
+    chat.receive(tap("bad", "MANAGER_BOT:foreign"));
+    chat.receive(tap("pick", "MANAGER_BOT:bot-1"));
+    chat.receive(tap("again", "MANAGER_BOT:bot-1"));
+    verify(links, never()).choose(initial, foreign.id(), NOW);
+    verify(ownerAlertDelivery, times(2)).flush(eq(other), any(), any());
+    verify(pendingTurns).enqueue(eq(managerThread.id()), eq(BOT_ID), any(), any(), any());
+    assertThat(managerThread.messages()).extracting(Message::content).containsExactly("question");
+  }
+
+  @Test void voiceNeedsSelectionAndNamesSwitchOnlyOwnedBots() {
+    var initial = new Link(OWNER, MANAGER_PHONE, NOW, NOW, null);
+    var chat = managerChat(initial, List.of(first, other, foreign));
+    chat.receive(new Incoming("1", MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"), null, null));
+    chat.receive(managerText("2", "/asistentes"));
+    chat.receive(managerText("3", "Second"));
+    verify(links).choose(initial, other.id(), NOW);
+    verify(whatsapp, times(2)).sendInteractiveList(eq("meta"), any(), any());
+    verify(whatsapp, never()).fetchAudioMedia(any(), any());
+    verifyNoInteractions(transcription, ai, pendingTurns);
+  }
+
+  @Test void proposalTapUsesOriginalAssistantAndForeignTapDoesNothing() {
+    var chat = managerChat(link, List.of(first, other, foreign));
+    for (Bot b : List.of(other, foreign)) {
+      String id = b.id().value();
+      when(proposals.findById(id)).thenReturn(Optional.of(AssistantProposal.pending(
+          id, b.id(), ConversationId.of("c-" + id), AssistantProposal.Kind.SEND_EMAIL,
+          Map.of(), "summary", NOW)));
+      chat.receive(tap(id, "OWNER_APPROVE:" + id));
+    }
+    verify(settlements).settleWhatsapp(other.id(), managerThread.jid(), "second", true);
+    org.mockito.Mockito.verifyNoMoreInteractions(settlements);
+    verifyNoInteractions(ai, pendingTurns, whatsapp);
+  }
+
+  @Test void typedYesAndNoUseTheSameReadDelayAndResetDeclines() {
+    var chat = managerChat(link, List.of(first));
+    when(proposals.findPendingByThread(managerThread.id()))
+        .thenReturn(List.of(proposal(managerThread, "p", 30)));
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("provider");
+    chat.receive(managerText("1", "yes"));
+    verifyNoInteractions(settlements);
+    when(clock.now()).thenReturn(NOW.plusSeconds(6));
+    when(links.touch(link, NOW.plusSeconds(6))).thenReturn(true);
+    chat.receive(managerText("2", "SÍ"));
+    chat.receive(managerText("3", "NO"));
+    verify(settlements).settleWhatsapp(BOT_ID, managerThread.jid(), "p", true);
+    verify(settlements).settleWhatsapp(BOT_ID, managerThread.jid(), "p", false);
+    chat.receive(managerText("4", "/reset"));
+    verify(proposals).decide("p", AssistantProposal.Status.CANCELLED, NOW.plusSeconds(6));
+    assertThat(managerThread.contextCheckpointAt()).contains(NOW.plusSeconds(6));
+    verifyNoInteractions(ai, pendingTurns);
+  }
+
+  @Test void managerTurnRequiresLiveLinkEvenDuringInlineFallback() {
+    var chat = managerChat(link, List.of(first));
+    chat.receive(managerText("1", "hello"));
+    service.runAiTurn(first, managerThread, List.of(), "hello", NOW, NOW);
+    verify(ownerTurns).runOwnerTurn(first, managerThread, List.of(), "hello", NOW, NOW);
+    when(links.byUser(OWNER)).thenReturn(Optional.empty());
+    assertThat(service.runAiTurn(first, managerThread, List.of(), "hello", NOW, NOW))
+        .isEqualTo(IngestResult.IGNORED_NO_BOT);
+    verifyNoInteractions(ai);
+  }
+
+  @Test void unlinkCommandRevokesOnlyTheAuthenticatedAccountAndCurrentLink() {
+    var chat = managerChat(link, List.of(first, foreign));
+    when(links.unlink(eq(OWNER), eq(link), any())).thenAnswer(inv -> {
+      inv.<java.util.function.Consumer<Link>>getArgument(2).accept(link);
+      return Optional.of(link);
+    });
+    chat.receive(managerText("remove", "/desvincular"));
+    verify(oneShotReminders).deletePendingByConversation(managerThread.id());
+    verify(background).findActiveByConversation(managerThread.id());
+    verify(conversations).clearManagerMemory(managerThread.id());
+    verify(conversations, never()).findByBotIdAndJid(eq(foreign.id()), any());
+    verifyNoInteractions(pendingTurns, ai);
+  }
+
+  @Test void duplicateLongNamesAndPagingAfterDeletion() {
+    java.util.ArrayList<Bot> owned = new java.util.ArrayList<>();
+    for (int i = 10; i <= 21; i++) {
+      owned.add(Bot.create(BotId.of("b" + i), OWNER, "Long name ".repeat(4), "p", NOW));
+    }
+    owned.add(foreign);
+    var chat = managerChat(link, owned);
+    chat.receive(managerText("page1", "/bots"));
+    owned.remove(8);
+    chat.receive(tap("page2", "MANAGER_MORE:b18"));
+    var lists = org.mockito.ArgumentCaptor.forClass(WhatsappGateway.ListMessage.class);
+    verify(whatsapp, times(2)).sendInteractiveList(eq("meta"), any(), lists.capture());
+    var page = lists.getAllValues().get(0).sections().get(0).rows();
+    assertThat(page).hasSize(10);
+    assertThat(page.get(9).id()).isEqualTo("MANAGER_MORE:b18");
+    assertThat(page.get(0).description()).isNotEqualTo(page.get(1).description());
+    page.forEach(row -> {
+      assertThat(row.id().length()).isLessThanOrEqualTo(200);
+      assertThat(row.title().length()).isLessThanOrEqualTo(24);
+    });
+    assertThat(lists.getValue().sections().get(0).rows()).extracting(WhatsappGateway.ListRow::id)
+        .containsExactly("MANAGER_BOT:b19", "MANAGER_BOT:b20", "MANAGER_BOT:b21");
   }
 }

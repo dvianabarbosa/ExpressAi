@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.ManagerPicker;
 import static com.expressai.application.service.support.OwnerAgentToolkit.LOCAL_CLOCK;
 import static com.expressai.application.service.support.OwnerAgentToolkit.businessZone;
 import static com.expressai.application.service.support.OwnerAgentToolkit.isEnglish;
@@ -93,6 +94,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
    *  which is what a search turn wants anyway, since the model answers in the same response. */
   static final Duration TURN_BUDGET = Duration.ofSeconds(50);
 
+  private final ManagerPicker picker;
   private final OwnerAiGateway ai;
   private final OwnerAgentToolkit toolkit;
   private final ClaimAnnotator claimAnnotator;
@@ -146,7 +148,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       ProposalDrafts drafts,
       OwnerThreads ownerThreads,
       ManagerProposals manager,
-      InstructionPreview preview) {
+      InstructionPreview preview, ManagerPicker picker) {
+    this.picker = picker;
     this.manager = Objects.requireNonNull(manager);
     this.preview = Objects.requireNonNull(preview);
     this.ai = Objects.requireNonNull(ai);
@@ -194,7 +197,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     // The monthly AI spend cap (spec 2026-10-06-spend-cap) DOES apply here: the agent is the
     // most expensive path an account has. Said plainly instead of the generic failure reply.
     if (!spendGuard.canSpend(bot.id().value(), AiProvider.ANTHROPIC)) {
-      deliver(bot, conversation, spendCapReply(bot), consumedThrough);
+      deliver(bot, conversation, spendCapReply(bot, conversation), consumedThrough);
       return;
     }
 
@@ -212,7 +215,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       Instant now, Instant consumedThrough, Consumer<AssistantProposal> staged) {
     Instant startedAt = clock.now();
     String botContext = toolkit.buildBotContext(bot, conversation, now)
-        + drafts.pendingInstructions(bot, conversation, now);
+        + drafts.pendingInstructions(bot, conversation, now)
+        + (conversation.isManager() ? "\nsurface: manager WhatsApp. For another assistant, "
+            + "use show_assistant_picker. Only the owner can select. Connections require "
+            + "the dashboard. Do not prefix replies with the assistant name." : "");
     String examples = null;
     String reply = null;
     // The turn's state lives in the gateway's own continuation, not in anything this service
@@ -235,10 +241,11 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       Result result;
       try {
         result = ai.process(
-            new Request(botContext, historyForAi, text, continuation, outcomes, allowTools));
+            new Request(OwnerAiGateway.Mode.CHAT, botContext, historyForAi, text, continuation,
+                outcomes, allowTools, conversation.isManager()));
       } catch (com.expressai.application.spend.AiSpendRefusedException refused) {
         // The allowance ran out during the turn.
-        reply = spendCapReply(bot);
+        reply = spendCapReply(bot, conversation);
         break;
       } catch (RuntimeException ex) {
         // A read timeout or transport fault used to propagate out of the turn, and the owner
@@ -254,7 +261,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         // The answer is cut off mid-sentence. Handing over half of it as if it were the whole
         // answer is exactly the dishonesty this agent must not commit.
         log.log(Level.WARNING, "[owner-agent] answer hit the output ceiling on round " + round);
-        reply = truncatedReply(bot);
+        reply = truncatedReply(bot, conversation);
         break;
       }
       if ((result.toolCalls().isEmpty() && !result.paused()) || !allowTools) {
@@ -318,6 +325,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         case "start_background_task" ->
             ownerTasks.start(bot, conversation, str(call.args(), "goal"), now);
         case "cancel_background_task" -> ownerTasks.cancel(conversation, now);
+        case "show_assistant_picker" -> conversation.isManager() && picker.show(bot, conversation)
+            ? "List sent. The owner chooses." : "Error: no assistant choice here.";
         case "offer_connection" -> offerConnection(bot, conversation, call.args(), offeredCard);
         case "list_calendar_events" -> listCalendarEvents(bot, call.args());
         default -> "Error: unknown tool " + call.name();
@@ -956,6 +965,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private static String limitReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "Has arribat al límit diari. Es reinicia a mitjanit.";
+    }
     if (isEnglish(bot)) {
       return "Daily admin-chat limit reached. It resets at midnight"
           + elsewhere(thread, " — the dashboard at app.expressai.bot keeps working.");
@@ -964,7 +976,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         + elsewhere(thread, " — el panel en app.expressai.bot sigue funcionando.");
   }
 
-  private static String spendCapReply(Bot bot) {
+  private static String spendCapReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "Has esgotat l’assignació mensual d’IA. Revisa el pla al tauler.";
+    }
     if (isEnglish(bot)) {
       return "Your account has used this month's AI allowance, so I'm paused. Customer AI "
           + "replies are paused too; you can still answer them yourself. See your plan at "
@@ -978,6 +993,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private static String failureReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "No he rebut la resposta. Torna-ho a provar.";
+    }
     if (isEnglish(bot)) {
       return "That one failed on my side — I didn't get an answer back. Try again"
           + elsewhere(thread, ", or use the dashboard at app.expressai.bot.");
@@ -987,7 +1005,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   /** Says the answer was cut off instead of passing the fragment off as complete. */
-  private static String truncatedReply(Bot bot) {
+  private static String truncatedReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "La resposta és massa llarga. Demana-me-la per parts.";
+    }
     if (isEnglish(bot)) {
       return "My answer ran past its length limit, so I'm not sending a half-finished one. Ask "
           + "me for it in smaller pieces and I'll get through it.";
@@ -997,6 +1018,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private static String emptyReplyFallback(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "No he pogut completar l’acció. Torna-ho a provar.";
+    }
     if (isEnglish(bot)) {
       return "I couldn't finish that one. Try again"
           + elsewhere(thread, ", or use the dashboard at app.expressai.bot.");

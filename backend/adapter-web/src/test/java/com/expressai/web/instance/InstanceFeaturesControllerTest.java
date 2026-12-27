@@ -58,6 +58,7 @@ class InstanceFeaturesControllerTest {
       signIn();
       mvc.perform(get("/api/instance/features"))
           .andExpect(status().isOk())
+          .andExpect(jsonPath("$.managerWhatsapp").value(false))
           .andExpect(jsonPath("$.whatsapp").value(false))
           .andExpect(jsonPath("$.instagram").value(false))
           .andExpect(jsonPath("$.google").value(false))
@@ -79,6 +80,8 @@ class InstanceFeaturesControllerTest {
   /** Everything configured with recognisable values: only booleans come back, never the values. */
   @Nested
   @WebMvcTest(controllers = InstanceFeaturesController.class, properties = {
+      "expressai.manager.phone-number-id=SECRET-manager",
+      "expressai.manager.number=34555",
       "expressai.whatsapp.waba.access-token=SECRET-waba-token",
       "expressai.whatsapp.embedded-signup.app-id=SECRET-meta-app-id",
       "expressai.whatsapp.embedded-signup.app-secret=SECRET-meta-app-secret",
@@ -117,6 +120,7 @@ class InstanceFeaturesControllerTest {
       signIn();
       mvc.perform(get("/api/instance/features"))
           .andExpect(status().isOk())
+          .andExpect(jsonPath("$.managerWhatsapp").value(true))
           .andExpect(jsonPath("$.whatsapp").value(true))
           .andExpect(jsonPath("$.instagram").value(true))
           .andExpect(jsonPath("$.google").value(true))
@@ -161,6 +165,7 @@ class InstanceFeaturesControllerTest {
       signIn();
       mvc.perform(get("/api/instance/features"))
           .andExpect(status().isOk())
+          .andExpect(jsonPath("$.managerWhatsapp").value(false))
           .andExpect(jsonPath("$.whatsapp").value(false))
           .andExpect(jsonPath("$.google").value(false))
           .andExpect(jsonPath("$.instagram").value(false))

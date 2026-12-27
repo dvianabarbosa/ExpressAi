@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.OwnerLines;
 import com.expressai.application.port.in.AiTurnRunner;
 import com.expressai.application.port.in.RunPendingAiTurnUseCase;
 import com.expressai.application.port.out.BotRepository;
@@ -70,6 +71,7 @@ public class RunPendingAiTurnService implements RunPendingAiTurnUseCase {
    *  or the reclaim window breaks this: batch 50 gives 50/4 x 120 = 1500s, well past 600s. */
   private static final Duration TICK_JOIN_TIMEOUT = Duration.ofMinutes(5);
 
+  private final OwnerLines lines;
   private final PendingAiTurnRepository pending;
   private final ConversationRepository conversations;
   private final BotRepository bots;
@@ -87,7 +89,8 @@ public class RunPendingAiTurnService implements RunPendingAiTurnUseCase {
       Clock clock,
       @Qualifier("burstTurnExecutor") Executor executor,
       @Value("${expressai.text.burst-batch:16}") int batch,
-      @Value("${expressai.text.burst-reclaim-seconds:600}") long reclaimSeconds) {
+      @Value("${expressai.text.burst-reclaim-seconds:600}") long reclaimSeconds, OwnerLines lines) {
+    this.lines = lines;
     this.pending = pending;
     this.conversations = conversations;
     this.bots = bots;
@@ -149,7 +152,8 @@ public class RunPendingAiTurnService implements RunPendingAiTurnUseCase {
 
   /** The router's rule (spec 2026-08-29 §1): admin standing comes from the LIVE
    *  {@code bots.admin_phone}, never from the sticky OWNER_ADMIN flag alone. */
-  private static boolean isLiveAdminLine(Bot bot, Conversation conversation) {
+  private boolean isLiveAdminLine(Bot bot, Conversation conversation) {
+    if (conversation.isManager()) return lines.manager(bot, conversation).isPresent();
     if (!conversation.isOwnerAdmin() || !bot.hasVerifiedAdminPhone()
         || conversation.jid().isInstagram()) {
       return false;
@@ -170,6 +174,9 @@ public class RunPendingAiTurnService implements RunPendingAiTurnUseCase {
         log.log(Level.WARNING,
             "[burst] pending turn for unknown bot/conversation " + turn.conversationId().value()
                 + " — dropping");
+        return false;
+      }
+      if (conversation.get().isManager() && !isLiveAdminLine(bot.get(), conversation.get())) {
         return false;
       }
       if (conversation.get().isBotPaused() && !isLiveAdminLine(bot.get(), conversation.get())) {

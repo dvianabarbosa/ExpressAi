@@ -8,10 +8,8 @@ import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
 import com.expressai.application.port.out.MailReaderGateway;
 import com.expressai.application.port.out.OwnerSentEmailRepository;
-import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
-import com.expressai.application.service.support.OwnerThreads;
 import com.expressai.application.service.support.BotEmailSender;
 import com.expressai.application.service.support.EmailReplyAlerts;
 import com.expressai.domain.entity.Bot;
@@ -65,7 +63,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
   private final BotEmailSender emailSender;
   private final MailReaderGateway mailReader;
   private final ConversationRepository conversations;
-  private final WhatsappGateway whatsapp;
+  private final OwnerThreadDelivery delivery;
   private final WhatsappTemplateGateway templates;
   private final IdGenerator ids;
   private final Clock clock;
@@ -77,7 +75,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
       BotEmailSender emailSender,
       MailReaderGateway mailReader,
       ConversationRepository conversations,
-      WhatsappGateway whatsapp,
+      OwnerThreadDelivery delivery,
       WhatsappTemplateGateway templates,
       IdGenerator ids,
       Clock clock) {
@@ -87,7 +85,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     this.emailSender = Objects.requireNonNull(emailSender, "emailSender");
     this.mailReader = Objects.requireNonNull(mailReader, "mailReader");
     this.conversations = Objects.requireNonNull(conversations, "conversations");
-    this.whatsapp = Objects.requireNonNull(whatsapp, "whatsapp");
+    this.delivery = Objects.requireNonNull(delivery);
     this.templates = Objects.requireNonNull(templates, "templates");
     this.ids = Objects.requireNonNull(ids, "ids");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -155,10 +153,9 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
    *  {@code send_email} tool required an OWNER_ADMIN thread to stage the action in the first
    *  place. */
   private DeliveryTally deliverAlerts(Bot bot, Instant now) {
-    // An email is alerted on the thread it was sent from: the owner's phone thread, the dashboard
-    // thread, or both.
+    // Dashboard replies stay there. Phone replies go to the live notification line.
     List<Conversation> threads = new ArrayList<>();
-    OwnerThreads.livePhone(conversations, bot)
+    delivery.lines().live(bot)
         .ifPresent(threads::add);
     conversations.findByBotIdAndJid(bot.id(), WhatsappJid.ofDashboard(bot.id().value()))
         .ifPresent(threads::add);
@@ -166,7 +163,9 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     int held = 0;
     int failed = 0;
     for (Conversation convo : threads) {
-     for (OwnerSentEmail row : sentEmails.findRepliedUnnotifiedByConversation(convo.id())) {
+     var sources = delivery.lines().notificationSources(bot, convo);
+     for (OwnerSentEmail row : sources.stream()
+         .flatMap(c -> sentEmails.findRepliedUnnotifiedByConversation(c.id()).stream()).toList()) {
       try {
         switch (deliverOne(bot, convo, row, now)) {
           case SENT -> sent++;
@@ -197,16 +196,15 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
   private enum DeliveryOutcome { SENT, HELD, FAILED, ALREADY_CLAIMED }
 
   private DeliveryOutcome deliverOne(Bot bot, Conversation convo, OwnerSentEmail row, Instant now) {
-    Optional<String> phoneNumberId = bot.whatsappPhoneNumberId();
     boolean dashboard = OwnerThreadDelivery.isDashboard(convo);
-    if (!dashboard && phoneNumberId.isEmpty()) {
+    if (!dashboard && !delivery.lines().bound(bot, convo)) {
       return DeliveryOutcome.HELD; // nowhere to send — still pending
     }
     String replyFrom = EmailReplyAlerts.replyFrom(bot, row);
     String replySubject = EmailReplyAlerts.replySubject(bot, row);
-    String text = EmailReplyAlerts.alertText(bot, row);
+    String text = EmailReplyAlerts.alertText(bot, row, convo.isManager());
 
-    if (dashboard || convo.withinServiceWindow(now)) {
+    if (dashboard || delivery.reachable(bot, convo, now)) {
       // Claim the row BEFORE the send — mirrors SendOneShotRemindersService's mark-before-send,
       // but atomically: tryMarkNotified's conditional UPDATE is what actually decides which of
       // two concurrent callers (this tick vs. the ingest-side flush) gets to deliver this row.
@@ -224,7 +222,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
         Message persisted = convo.appendAssistantMessage(
             MessageId.of(ids.newId()), text, now, MessageOrigin.PROACTIVE);
         conversations.save(convo);
-        String wamid = OwnerThreadDelivery.send(whatsapp, bot, convo, text);
+        String wamid = delivery.send(bot, convo, text);
         if (wamid != null) {
           conversations.attachWabaMessageId(persisted.id(), wamid);
         }
@@ -236,7 +234,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
       }
     }
 
-    if (!templateApproved(bot)) {
+    if (!templateApproved(bot, convo)) {
       return DeliveryOutcome.HELD; // outside the window and no approved template — still pending
     }
     // Same claim-before-everything-else rule as the free-form branch above.
@@ -246,9 +244,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     try {
       Message persisted = convo.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
       conversations.save(convo);
-      String wamid = whatsapp.sendTemplate(
-          phoneNumberId.get(),
-          convo.jid(),
+      String wamid = delivery.send(bot, convo, text,
           new TemplateMessage(
               OWNER_REPLY_ALERT_TEMPLATE, templateLanguage(bot), List.of(),
               List.of(replyFrom, replySubject)));
@@ -263,8 +259,8 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     }
   }
 
-  private boolean templateApproved(Bot bot) {
-    Optional<String> wabaId = bot.whatsappBusinessAccountId();
+  private boolean templateApproved(Bot bot, Conversation convo) {
+    Optional<String> wabaId = delivery.lines().waba(bot, convo);
     if (wabaId.isEmpty()) {
       return false;
     }

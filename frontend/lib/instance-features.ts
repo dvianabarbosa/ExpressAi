@@ -12,6 +12,7 @@ export type InstanceFeatures = {
   objectStorage: boolean;
   platformMail: boolean;
   platformAi: { anthropic: boolean; openai: boolean; gemini: boolean };
+  managerWhatsapp?: boolean;
 };
 
 let cached: Promise<InstanceFeatures | null> | null = null;
@@ -30,18 +31,32 @@ function load(): Promise<InstanceFeatures | null> {
   return cached;
 }
 
-/** The instance's features, or null while loading or when they could not be read. A control is
- *  disabled only on an explicit `false`, so `features?.google === false` is the test to use. */
-export function useInstanceFeatures(): InstanceFeatures | null {
+export function useInstanceFeaturesState(): {
+  features: InstanceFeatures | null;
+  loading: boolean;
+} {
   const [features, setFeatures] = useState<InstanceFeatures | null>(null);
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
     let live = true;
     load().then((f) => {
-      if (live) setFeatures(f);
+      if (live) {
+        setFeatures(f);
+        setLoading(false);
+      }
     });
     return () => {
       live = false;
     };
   }, []);
+
+  return { features, loading };
+}
+
+/** The instance's features, or null while loading or when they could not be read. A control is
+ *  disabled only on an explicit `false`, so `features?.google === false` is the test to use. */
+export function useInstanceFeatures(): InstanceFeatures | null {
+  const { features } = useInstanceFeaturesState();
   return features;
 }

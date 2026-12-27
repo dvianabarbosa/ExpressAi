@@ -54,7 +54,7 @@ public final class PublicApiQueryService implements PublicApiQueryUseCase {
   public Optional<Map<String, Object>> getCustomer(BotId botId, ConversationId customerId) {
     requireIntegrations(botId);
     return conversations.findById(customerId)
-        .filter(conversation -> conversation.botId().equals(botId))
+        .filter(conversation -> !conversation.isManager() && conversation.botId().equals(botId))
         .map(WebhookPayloads::customer);
   }
 

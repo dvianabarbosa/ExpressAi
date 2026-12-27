@@ -68,7 +68,7 @@ class DeliverOwnerConversationAlertsServiceTest {
     lenient().when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
     lenient().when(events.tryClaim(anyString(), any())).thenReturn(true);
     service = new DeliverOwnerConversationAlertsService(
-        events, bots, conversations, whatsapp, templates, ids, clock);
+        events, bots, conversations, OwnerFixtures.delivery(conversations, whatsapp, ids), templates, ids, clock);
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW.minusSeconds(1_000_000));
     bot.attachWhatsappPhoneNumber(PHONE_NUMBER_ID, "+34999999999", NOW.minusSeconds(1_000_000));
     bot.setWhatsappBusinessAccountId(WABA_ID, NOW.minusSeconds(1_000_000));
@@ -306,5 +306,18 @@ class DeliverOwnerConversationAlertsServiceTest {
 
     org.mockito.Mockito.verifyNoInteractions(whatsapp);
     assertThat(former.messages()).hasSize(1);
+  }
+
+  @Test void inactiveAssistantHandoffUsesAccountWindowAndManagerNumber() {
+    bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock,
+        NOW.minusSeconds(3600));
+    service = new DeliverOwnerConversationAlertsService(
+        events, bots, conversations, delivery, templates, ids, clock);
+    when(events.findPendingByBot(BOT_ID)).thenReturn(List.of(event("h", Kind.HANDOFF, NOW)));
+    assertThat(service.run().digestsSent()).isOne();
+    verify(whatsapp).sendText(eq("manager"), eq(OWNER_JID),
+        org.mockito.ArgumentMatchers.startsWith("*Ana*\n"));
+    verify(templates, never()).listTemplates(any());
   }
 }

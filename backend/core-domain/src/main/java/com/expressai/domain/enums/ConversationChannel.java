@@ -14,7 +14,8 @@ public enum ConversationChannel {
   WHATSAPP,
   INSTAGRAM,
   WEB,
-  DASHBOARD;
+  DASHBOARD,
+  MANAGER;
 
   /** Parses a channel key, defaulting blank/null to {@link #WHATSAPP} (all pre-channel rows are
    *  WhatsApp) and rejecting unknown values. */

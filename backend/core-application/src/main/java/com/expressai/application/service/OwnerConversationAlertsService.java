@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.OwnerLines;
 import com.expressai.application.port.in.RecordOwnerConversationEventUseCase;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.OwnerConversationEventRepository;
@@ -31,10 +32,12 @@ public class OwnerConversationAlertsService implements RecordOwnerConversationEv
       Logger.getLogger(OwnerConversationAlertsService.class.getName());
   static final Duration VISIT_GAP = Duration.ofHours(1);
 
+  private final OwnerLines lines;
   private final OwnerConversationEventRepository events;
   private final IdGenerator ids;
 
-  public OwnerConversationAlertsService(OwnerConversationEventRepository events, IdGenerator ids) {
+  public OwnerConversationAlertsService(OwnerConversationEventRepository events, IdGenerator ids, OwnerLines lines) {
+    this.lines = lines;
     this.events = Objects.requireNonNull(events, "events");
     this.ids = Objects.requireNonNull(ids, "ids");
   }
@@ -43,7 +46,7 @@ public class OwnerConversationAlertsService implements RecordOwnerConversationEv
   public void recordVisit(Bot bot, Conversation conversation, Instant consumedThrough,
       String customerText, Instant now) {
     try {
-      if (!bot.ownerAlertsEnabled() || !bot.hasVerifiedAdminPhone()
+      if (!bot.ownerAlertsEnabled() || !lines.hasPhone(bot)
           || bot.ownerAlertsScope() == OwnerAlertScope.HANDOFF_ONLY) {
         return;
       }
@@ -69,7 +72,7 @@ public class OwnerConversationAlertsService implements RecordOwnerConversationEv
   @Override
   public void recordHandoff(Bot bot, Conversation conversation, String reason, Instant now) {
     try {
-      if (!bot.ownerAlertsEnabled() || !bot.hasVerifiedAdminPhone()) {
+      if (!bot.ownerAlertsEnabled() || !lines.hasPhone(bot)) {
         return; // scope never hides a handoff; only the master switch does
       }
       write(bot, conversation, Kind.HANDOFF, reason, null, now);
@@ -83,7 +86,7 @@ public class OwnerConversationAlertsService implements RecordOwnerConversationEv
   public void recordMutedContactMessage(Bot bot, Conversation conversation, String customerText,
       Instant now) {
     try {
-      if (!bot.ownerAlertsEnabled() || !bot.hasVerifiedAdminPhone()
+      if (!bot.ownerAlertsEnabled() || !lines.hasPhone(bot)
           || bot.ownerAlertsScope() == OwnerAlertScope.HANDOFF_ONLY) {
         return;
       }

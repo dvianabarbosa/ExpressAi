@@ -87,7 +87,7 @@ class AssistantProposalServiceTest {
   @BeforeEach
   void setUp() {
     service = new AssistantProposalService(bots, proposals, entries, ownerActions, automations,
-        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock, settings);
+        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock, settings, OwnerFixtures.lines(conversations));
     when(bots.save(any())).thenAnswer(inv -> inv.getArgument(0));
     when(bots.findById(BOT)).thenReturn(Optional.of(bot));
     bot.linkAdminPhone("34600111222", NOW);
@@ -526,5 +526,21 @@ class AssistantProposalServiceTest {
     var again = new ManagerProposals(versions, flavor, new ProposalDrafts(proposals, () -> "other"));
     assertThat(again.stage(bot, whatsapp, call, NOW, p -> {})).contains("proposalId=p", "extra");
     assertThat(proposals.rows).containsOnlyKeys("p");
+  }
+
+  @Test void managerApprovesOnlyOnItsOwnLiveThreadEvenWithAnEmployeeLine() {
+    var delivery = OwnerFixtures.manager(bot, conversations, bots,
+        mock(com.expressai.application.port.out.WhatsappGateway.class), ids, clock, NOW);
+    service = new AssistantProposalService(bots, proposals, entries, ownerActions, automations,
+        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids,
+        clock, settings, delivery.lines());
+    var thread = OwnerFixtures.managerThread(bot, ConversationId.of("manager"), NOW);
+    when(conversations.findById(thread.id())).thenReturn(Optional.of(thread));
+    proposals.insert(AssistantProposal.pending("p", BOT, thread.id(), Kind.SEND_EMAIL,
+        Map.of("to", "a@x.test"), "mail", NOW));
+    assertThat(service.settleWhatsapp(BOT, WhatsappJid.ofManager("34777"), "p", true)).isFalse();
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isFalse();
+    assertThat(service.settleWhatsapp(BOT, thread.jid(), "p", true)).isTrue();
+    verify(ownerActions).run(eq(bot), any());
   }
 }

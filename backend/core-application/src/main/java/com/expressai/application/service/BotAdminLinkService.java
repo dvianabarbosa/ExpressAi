@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.BotAdminLinkUseCase;
 import com.expressai.application.port.out.BotAdminLinkCodeRepository;
 import com.expressai.application.port.out.BotRepository;
@@ -30,6 +31,7 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
 
   static final Duration CODE_TTL = Duration.ofMinutes(10);
 
+  private final ManagerNumber manager;
   private final BotAdminLinkCodeRepository codes;
   private final BotRepository bots;
   private final AccountSecurityNotifier notifier;
@@ -48,7 +50,8 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
       ProposalDecisions decisions,
       Clock clock,
       OwnerPhoneTeardown teardown,
-      AdminLinkAlerts alerts) {
+      AdminLinkAlerts alerts, ManagerNumber manager) {
+    this.manager = manager;
     this.codes = Objects.requireNonNull(codes, "codes");
     this.bots = Objects.requireNonNull(bots, "bots");
     this.notifier = Objects.requireNonNull(notifier);
@@ -62,6 +65,9 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
   @Override
   public MintedCode mint(UserId userId, BotId botId) {
     Bot bot = ownedBot(userId, botId);
+    if (manager.available()) {
+      throw new AssistantConflictException("manager_available", "Use the account link.");
+    }
     if (!bot.isWhatsappConnected()) {
       throw new AssistantConflictException("whatsapp_not_connected", "Connect WhatsApp first.");
     }

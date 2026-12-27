@@ -1,5 +1,6 @@
 package com.expressai.web.webhook;
 
+import com.expressai.application.port.in.ManagerMessagesUseCase;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -44,6 +45,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class WabaWebhookRelayTest {
 
   @Autowired MockMvc mvc;
+  @MockitoBean ManagerMessagesUseCase manager;
 
   @MockitoBean IngestIncomingWhatsappMessageUseCase ingest;
   @MockitoBean RelayInboundWhatsappMessageUseCase relay;
@@ -192,5 +194,26 @@ class WabaWebhookRelayTest {
     } catch (java.security.GeneralSecurityException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  @Test void managerBypassesCustomerRelayAndCoexistence() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    String row = message("msg", "34555", "interactive",
+        "\"interactive\":{\"list_reply\":{\"id\":\"MANAGER_BOT:a\"}}", null, null);
+    send(row);
+    send(row.replace("\"interactive\":", "\"group_id\":\"g\",\"interactive\":"));
+    send(message("text", "34555", "text", "\"text\":{\"body\":\"hello\"}", null, null));
+    send(message("like", "34555", "reaction",
+        "\"reaction\":{\"message_id\":\"text\",\"emoji\":\"+\"}", null, null));
+    for (String field : java.util.List.of("history", "smb_app_state_sync", "smb_message_echoes")) {
+      sendRaw(wrap(row).replace("\"field\":\"messages\"", "\"field\":\"" + field + "\""));
+    }
+    verify(manager).receive(new ManagerMessagesUseCase.Incoming("msg", "34555", null, null,
+        "MANAGER_BOT:a", null));
+    verify(manager).receive(new ManagerMessagesUseCase.Incoming("text", "34555", "hello", null,
+        null, null));
+    verify(manager, org.mockito.Mockito.times(2)).receive(any());
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay, ingestOwnerEcho, importHistory,
+        syncPhoneContacts);
   }
 }

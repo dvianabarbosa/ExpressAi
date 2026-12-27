@@ -42,7 +42,7 @@ class BotWhatsappRegistrationRunnerTest {
 
   @BeforeEach
   void setUp() {
-    runner = new BotWhatsappRegistrationRunner(bots, registration, clock, provisionVoicemail);
+    runner = new BotWhatsappRegistrationRunner(bots, registration, clock, provisionVoicemail, new com.expressai.application.service.support.ManagerNumber("", "", ""));
   }
 
   /** The runner's candidates have a number but no PIN; voice may or may not be enabled. */
@@ -96,5 +96,13 @@ class BotWhatsappRegistrationRunnerTest {
 
     verify(bots, never()).save(any());
     verify(provisionVoicemail, never()).submit(any());
+  }
+
+  @Test void reservedNumberIsSkipped() {
+    when(bots.findUnregisteredWhatsappBots()).thenReturn(List.of(unregistered(false)));
+    new BotWhatsappRegistrationRunner(bots, registration, clock, provisionVoicemail,
+        new com.expressai.application.service.support.ManagerNumber("PNID_1", "34555", ""))
+        .runRegistrations();
+    verify(registration, never()).register(any(), any());
   }
 }

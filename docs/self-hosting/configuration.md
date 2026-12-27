@@ -45,6 +45,7 @@ else's account.
 | Platform email (backend) | `MAIL_FROM` plus the `MAIL_*` SMTP settings |
 | Operator spend alerts | `SPEND_ALERTS_TO` |
 | WhatsApp | `WABA_ACCESS_TOKEN`, `WABA_APP_SECRET`, `WABA_VERIFY_TOKEN`, `META_APP_ID` (and `META_ES_CONFIG_ID` for the Connect button) |
+| [Shared WhatsApp manager](#shared-whatsapp-manager) | `MANAGER_WHATSAPP_PHONE_NUMBER_ID` and `MANAGER_WHATSAPP_NUMBER`. Optional `MANAGER_WHATSAPP_WABA_ID` for approved templates |
 | Instagram | `IG_APP_ID`, `IG_APP_SECRET`, `IG_REDIRECT_URI`. `INSTAGRAM_ENABLED=false` turns the channel off |
 | Instagram Lab (AI posts) | `INSTAGRAM_LAB_ENABLED=true`, the render secret, `ANTHROPIC_API_KEY` for the copy, `GEMINI_API_KEY` for images, and a build with `WITH_CHROMIUM=1` |
 | AI replies | `ANTHROPIC_API_KEY`. `OPENAI_API_KEY` for audio transcription, the voicemail announcement and voice calls. Owners cannot add keys of their own: every AI call uses yours |
@@ -58,6 +59,59 @@ else's account.
 
 `GET /api/instance/features` on the web app returns which of these the instance has turned on. The
 dashboard uses it to hide what would not work, so it is also a quick check after editing a file.
+
+## Shared WhatsApp manager
+
+Leave the three settings empty to keep per-assistant linking. To offer one WhatsApp contact for
+all owners, register a dedicated Cloud API number in the [same Meta app](meta-app.md). Subscribe
+its WABA to the existing webhook and give the system user access. The backend uses the existing
+`WABA_ACCESS_TOKEN`, signature secret and verification token. Keep this number separate from
+assistant numbers. Disconnect any assistant already using its phone number ID before enabling it.
+
+Set these in `backend.env` and restart the backend.
+
+| Setting | Value |
+| --- | --- |
+| `MANAGER_WHATSAPP_PHONE_NUMBER_ID` | Meta's phone number ID for the dedicated number |
+| `MANAGER_WHATSAPP_NUMBER` | International phone digits for the dashboard's `wa.me` link, including country code, without spaces or a plus sign |
+| `MANAGER_WHATSAPP_WABA_ID` | Optional WhatsApp Business Account ID for template lookup on this number |
+
+The first two settings must be supplied together. A partial pair prevents startup. Check
+`managerWhatsapp` on `GET /api/instance/features`. Enable platform SMTP and `MAIL_FROM` and check
+the public app URL. Only the login address receives the confirmation link. The dashboard code
+lasts ten minutes and the email link lasts fifteen. Treat confirmation URLs as credentials and
+exclude them from proxy access logs. The hourly guess and unknown-sender limits and webhook
+deduplication run in process, so use a single backend instance.
+
+Owners can manage assistants before connecting any customer number. Confirming moves matching
+per-assistant links on that account to the shared number. Existing links to other phones still
+receive that assistant's alerts. Test first with an operator account. Send a question, choose an
+assistant, switch with `/bots`, and verify delivery for the other assistant. Use `/reset` to clear
+the active chat's memory and `/unlink` to remove account access.
+
+### Delivery outside the 24-hour window
+
+The last inbound message opens the window across the account. Without a WABA ID or an approved
+template in the required language, pending notifications wait for the owner to write again.
+Background reports wait for free-form delivery. Conversation events expire after 24 hours and
+website sessions have their own expiry. Moving an existing phone can therefore delay alerts.
+
+Submit utility templates yourself in WhatsApp Manager. The backend never submits manager
+templates. Use a dedicated WABA if your assistant templates have the same names. Start the body
+with `*{{1}}*` and a line break to show the assistant name. Use the existing language mapping
+(`en` for English, `es` otherwise). The following body variables are positional.
+
+| Template | Variables in order |
+| --- | --- |
+| `owner_activity_alert` | Assistant name, distinct conversations, new customers, handoffs |
+| `owner_email_reply_alert` | Assistant name, sender, subject |
+| `owner_web_chat_alert` | Assistant name |
+| `owner_reminder` | Assistant name, reminder note (up to 160 code points) |
+
+To switch off routing, clear the settings and restart. V4 and stored links remain. Unlink first
+if access should be revoked permanently. An older binary cannot read `MANAGER` conversations.
+Back up the database before downgrading. Only if you accept losing these threads, remove them
+with `DELETE FROM conversations WHERE channel = 'MANAGER'` before starting an older binary.
 
 ## Public identity of your instance
 

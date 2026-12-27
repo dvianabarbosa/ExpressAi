@@ -1,16 +1,15 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.application.port.in.WebChatRelayUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.WebChatRepository;
-import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.EmailReplyAlerts;
-import com.expressai.application.service.support.OwnerThreads;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Message;
@@ -67,7 +66,7 @@ public class WebChatRelayService implements WebChatRelayUseCase {
   private final WebChatRepository chats;
   private final BotRepository bots;
   private final ConversationRepository conversations;
-  private final WhatsappGateway whatsapp;
+  private final OwnerThreadDelivery delivery;
   private final WhatsappTemplateGateway templates;
   private final IdGenerator ids;
   private final Clock clock;
@@ -77,14 +76,14 @@ public class WebChatRelayService implements WebChatRelayUseCase {
       WebChatRepository chats,
       BotRepository bots,
       ConversationRepository conversations,
-      WhatsappGateway whatsapp,
+      OwnerThreadDelivery delivery,
       WhatsappTemplateGateway templates,
       IdGenerator ids,
       Clock clock) {
     this.chats = Objects.requireNonNull(chats, "chats");
     this.bots = Objects.requireNonNull(bots, "bots");
     this.conversations = Objects.requireNonNull(conversations, "conversations");
-    this.whatsapp = Objects.requireNonNull(whatsapp, "whatsapp");
+    this.delivery = Objects.requireNonNull(delivery);
     this.templates = Objects.requireNonNull(templates, "templates");
     this.ids = Objects.requireNonNull(ids, "ids");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -141,11 +140,11 @@ public class WebChatRelayService implements WebChatRelayUseCase {
     if (ownerThread.isPresent()) {
       Conversation thread = ownerThread.get();
       delivery = Delivery.QUEUED;
-      if (thread.withinServiceWindow(now)) {
+      if (this.delivery.reachable(bot, thread, now)) {
         if (deliver(bot, thread, session, row, now)) {
           delivery = Delivery.SENT;
         }
-      } else if (session.alertedAt() == null && templateApproved(bot)) {
+      } else if (session.alertedAt() == null && templateApproved(bot, thread)) {
         if (sendAlertTemplate(bot, thread, now)) {
           session = session.alerted(now);
         }
@@ -249,11 +248,10 @@ public class WebChatRelayService implements WebChatRelayUseCase {
     try {
       boolean first = chats.firstVisitorSeq(session.id()).map(s -> s.equals(row.seq()))
           .orElse(false);
-      String text = forwardText(bot, session, row.text(), first);
+      String text = forwardText(bot, session, row.text(), first, thread.isManager());
       Message persisted = thread.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
       conversations.save(thread);
-      String wamid = whatsapp.sendText(
-          bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(), text);
+      String wamid = delivery.send(bot, thread, text);
       if (wamid == null) {
         // Delivered but unroutable: a swipe-reply to it cannot find its way back.
         log.warning("[web-chat] forward sent without a wamid bot=" + bot.id().value());
@@ -272,11 +270,11 @@ public class WebChatRelayService implements WebChatRelayUseCase {
 
   private boolean sendAlertTemplate(Bot bot, Conversation thread, Instant now) {
     try {
-      String text = alertText(bot);
+      String text = thread.isManager() && "va".equalsIgnoreCase(bot.language())
+          ? "🌐 T’escriuen des del web. Respon ací per a veure els missatges." : alertText(bot);
       Message persisted = thread.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
       conversations.save(thread);
-      String wamid = whatsapp.sendTemplate(
-          bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(),
+      String wamid = delivery.send(bot, thread, text,
           new TemplateMessage(ALERT_TEMPLATE, templateLanguage(bot), List.of(), List.of()));
       if (wamid != null) {
         conversations.attachWabaMessageId(persisted.id(), wamid);
@@ -289,19 +287,25 @@ public class WebChatRelayService implements WebChatRelayUseCase {
   }
 
   static String forwardText(Bot bot, WebChatSession session, String text, boolean withContext) {
+    return forwardText(bot, session, text, withContext, false);
+  }
+
+  private static String forwardText(Bot bot, WebChatSession session, String text,
+      boolean withContext, boolean manager) {
+    boolean va = manager && "va".equalsIgnoreCase(bot.language());
     boolean en = EmailReplyAlerts.isEnglish(bot);
     StringBuilder b = new StringBuilder("🌐 Web #").append(session.code());
     if (session.visitorName() != null) {
       b.append(" · ").append(session.visitorName());
     }
     if (withContext && session.context() != null) {
-      b.append(en ? "\nEarlier, with the AI assistant:\n" : "\nAntes, con el asistente IA:\n")
+      b.append(en ? "\nEarlier, with the AI assistant:\n" : va ? "\nAbans, amb l’assistent IA:\n" : "\nAntes, con el asistente IA:\n")
           .append(session.context())
           .append("\n—");
     }
     b.append('\n').append(text).append("\n\n")
         .append(en ? "↩️ Swipe-reply to this message to answer"
-            : "↩️ Desliza este mensaje para responder");
+            : va ? "↩️ Llisca el missatge per a respondre" : "↩️ Desliza este mensaje para responder");
     return b.toString();
   }
 
@@ -325,11 +329,8 @@ public class WebChatRelayService implements WebChatRelayUseCase {
    *  and an OWNER_ADMIN thread that belongs to that phone — or empty, and then visitor messages
    *  live in the dashboard thread only. Never throws: the phone is optional. */
   private Optional<Conversation> ownerThread(Bot bot) {
-    if (bot.whatsappPhoneNumberId().isEmpty() || !bot.hasVerifiedAdminPhone()) {
-      return Optional.empty();
-    }
     try {
-      return OwnerThreads.livePhone(conversations, bot);
+      return delivery.lines().live(bot);
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[web-chat] admin thread lookup failed bot=" + bot.id().value(), ex);
       return Optional.empty();
@@ -379,8 +380,8 @@ public class WebChatRelayService implements WebChatRelayUseCase {
     return new String(c);
   }
 
-  private boolean templateApproved(Bot bot) {
-    Optional<String> wabaId = bot.whatsappBusinessAccountId();
+  private boolean templateApproved(Bot bot, Conversation thread) {
+    Optional<String> wabaId = delivery.lines().waba(bot, thread);
     if (wabaId.isEmpty()) {
       return false;
     }

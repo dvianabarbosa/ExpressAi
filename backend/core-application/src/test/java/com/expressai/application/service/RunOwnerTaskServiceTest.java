@@ -117,7 +117,7 @@ class RunOwnerTaskServiceTest {
     // to empty), so annotate() short-circuits and claimVerifier is never invoked unstubbed.
     claimAnnotator = new ClaimAnnotator(claimVerifier);
     service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
-        conversations, whatsapp, ids, rateLimits, clock, 5, 12, 480, 15);
+        conversations, OwnerFixtures.delivery(conversations, whatsapp, ids), ids, rateLimits, clock, 5, 12, 480, 15);
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW.minusSeconds(86400));
     bot.attachWhatsappPhoneNumber("PN_1", null, NOW.minusSeconds(86400));
     thread = Conversation.start(CONV_ID, BOT_ID, WhatsappJid.of("34600111222@s.whatsapp.net"), NOW);
@@ -461,7 +461,7 @@ class RunOwnerTaskServiceTest {
       throw new RejectedExecutionException("queue full");
     };
     RunOwnerTaskService full = new RunOwnerTaskService(rejecting, tasks, ai, toolkit,
-        claimAnnotator, bots, conversations, whatsapp, ids, rateLimits, clock, 5, 12, 480, 15);
+        claimAnnotator, bots, conversations, OwnerFixtures.delivery(conversations, whatsapp, ids), ids, rateLimits, clock, 5, 12, 480, 15);
     when(tasks.findQueuedBefore(NOW.minusSeconds(60), 20)).thenReturn(List.of(task));
     when(tasks.findRunningStaleBefore(NOW.minusSeconds(900), 20)).thenReturn(List.of());
 
@@ -519,5 +519,20 @@ class RunOwnerTaskServiceTest {
     assertThat(dashboard.messages()).extracting(m -> m.content()).containsExactly("Found three.");
     assertThat(task.deliveredAt()).isPresent();
     org.mockito.Mockito.verifyNoInteractions(whatsapp);
+  }
+
+  @Test void heldReportCanReachManagerWithNoAssistantNumber() {
+    bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
+        conversations, delivery, ids, rateLimits, clock, 5, 12, 480, 15);
+    thread = OwnerFixtures.managerThread(bot, CONV_ID, NOW);
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
+    task.start(NOW);
+    task.complete("report", NOW);
+    when(tasks.findUndeliveredByConversation(CONV_ID)).thenReturn(List.of(task));
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isOne();
+    verify(whatsapp).sendText("manager", OwnerFixtures.OWNER, "*Ana*\nreport");
+    assertThat(thread.messages().get(0).content()).isEqualTo("report");
   }
 }

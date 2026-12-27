@@ -58,6 +58,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private static final Logger log = Logger.getLogger(SendOneShotRemindersService.class.getName());
   private static final Pattern META_CODE = Pattern.compile("\"code\"\\s*:\\s*(\\d+)");
 
+  private final OwnerThreadDelivery delivery;
   private final OneShotReminderRepository reminders;
   private final ConversationRepository conversations;
   private final BotRepository bots;
@@ -78,7 +79,8 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
       WhatsappTemplateGateway templates,
       AiGateway ai,
       Clock clock,
-      IdGenerator ids) {
+      IdGenerator ids, OwnerThreadDelivery delivery) {
+    this.delivery = delivery;
     this.reminders = Objects.requireNonNull(reminders);
     this.conversations = Objects.requireNonNull(conversations);
     this.bots = Objects.requireNonNull(bots);
@@ -109,14 +111,13 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
         // too — otherwise the row is stored, skipped every tick and never arrives (prod, 2026-09-02).
         if (!convo.isOwnerAdmin() && !bot.dailyReminderEnabled()) continue;
         // The dashboard owner thread needs no number.
-        if (bot.whatsappPhoneNumberId().isEmpty() && !OwnerThreadDelivery.isDashboard(convo)) {
-          continue;
-        }
+        var target = delivery.lines().notificationTarget(bot, convo);
+        if (target.isEmpty()) continue;
         // Menu-dish reminders are revalidated against the LIVE menu here: if the owner moved the
         // dish to another day (or dropped it) after scheduling, we reschedule/cancel instead of
         // firing stale content. readyToFire returns false in that case so we skip this tick.
         if (!readyToFire(bot, reminder, now)) continue;
-        if (deliver(bot, convo, reminder, now, approvedLanguages)) {
+        if (deliver(bot, target.get(), reminder, now, approvedLanguages)) {
           sent++;
         }
       } catch (RuntimeException ex) {
@@ -167,9 +168,9 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
     return false;
   }
 
-  private Optional<String> approvedLanguage(Bot bot, OneShotReminder reminder) {
+  private Optional<String> approvedLanguage(Bot bot, Conversation convo, OneShotReminder reminder) {
     String reason = "missing WABA";
-    Optional<String> wabaId = bot.whatsappBusinessAccountId();
+    Optional<String> wabaId = delivery.lines().waba(bot, convo);
     if (wabaId.isPresent()) {
       String language = EmailReplyAlerts.isEnglish(bot) ? "en" : "es";
       try {
@@ -195,10 +196,11 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private boolean deliver(Bot bot, Conversation convo, OneShotReminder reminder, Instant now,
       Map<BotId, Optional<String>> approvedLanguages) {
     TemplateMessage template = null;
-    if (convo.isOwnerAdmin() && convo.channel() == ConversationChannel.WHATSAPP
-        && !convo.withinServiceWindow(now)) {
+    if (convo.isOwnerAdmin() && (convo.isManager() || convo.channel() == ConversationChannel.WHATSAPP)
+        && !delivery.reachable(bot, convo, now)) {
       Optional<String> language =
-          approvedLanguages.computeIfAbsent(bot.id(), ignored -> approvedLanguage(bot, reminder));
+          convo.isManager() ? approvedLanguage(bot, convo, reminder)
+              : approvedLanguages.computeIfAbsent(bot.id(), ignored -> approvedLanguage(bot, convo, reminder));
       if (language.isEmpty()) {
         return false;
       }
@@ -260,7 +262,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
     String wamid;
     try {
       wamid = convo.isOwnerAdmin()
-          ? OwnerThreadDelivery.send(whatsapp, bot, convo, text, template)
+          ? delivery.send(bot, convo, text, template)
           : whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), convo.jid(), text);
     } catch (RuntimeException ex) {
       // A provider error can echo the payload, so only the class name and numeric codes are kept.

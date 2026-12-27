@@ -72,7 +72,7 @@ public final class SendApiMessageService implements SendApiMessageUseCase {
         .filter(c -> c.botId().equals(botId))
         .orElseThrow(() -> new ConversationNotFoundException(customerId));
 
-    if (conversation.channel() == ConversationChannel.DASHBOARD) {
+    if (conversation.isManager() || conversation.channel() == ConversationChannel.DASHBOARD) {
       throw new ConversationNotFoundException(customerId);
     }
     if (conversation.channel() == ConversationChannel.WEB) {

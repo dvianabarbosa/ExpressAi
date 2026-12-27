@@ -63,7 +63,7 @@ class HrFlavorBotLifecycleTest {
             clock,
             PlanResolver.of(subscriptions, Plan.FREE),
             HR,
-            (bot, channel) -> {});
+            (bot, channel) -> {}, OwnerFixtures.OFF);
     updateService = new UpdateBotSettingsService(bots, clock, HR, websiteKnowledge, wabaSubscription,
         versions, () -> "v1", (id, change) -> change.get());
   }

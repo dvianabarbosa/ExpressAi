@@ -291,7 +291,7 @@ public final class Bot {
     /** Follows the website, so it needs the same care. */
     WEBSITE_KNOWLEDGE,
     /** Provisioned in the background, so a stale copy must not write it back. */
-    VOICEMAIL }
+    VOICEMAIL, ADMIN_PHONE }
 
   private final java.util.Set<Editable> edited = java.util.EnumSet.noneOf(Editable.class);
 
@@ -817,12 +817,14 @@ public final class Bot {
         || !digitsOnlyPhone.chars().allMatch(Character::isDigit)) {
       throw new IllegalArgumentException("admin phone must be digits-only: " + digitsOnlyPhone);
     }
+    edited.add(Editable.ADMIN_PHONE);
     this.adminPhone = digitsOnlyPhone;
     this.adminPhoneVerifiedAt = Objects.requireNonNull(now, "now");
     this.updatedAt = now;
   }
 
   public void unlinkAdminPhone(Instant now) {
+    edited.add(Editable.ADMIN_PHONE);
     this.adminPhone = null;
     this.adminPhoneVerifiedAt = null;
     this.updatedAt = Objects.requireNonNull(now, "now");
@@ -843,6 +845,7 @@ public final class Bot {
   /** Repository-only setter, kept out of {@link #rehydrate}'s signature like the other
    *  later-added fields — repositories call this post-rehydrate. */
   public void setAdminPhoneLink(String phone, Instant verifiedAt) {
+    edited.add(Editable.ADMIN_PHONE);
     this.adminPhone = phone;
     this.adminPhoneVerifiedAt = verifiedAt;
   }

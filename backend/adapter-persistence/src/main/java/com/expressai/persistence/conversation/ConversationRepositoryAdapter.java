@@ -436,4 +436,10 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
         .withOrigin(m.getOrigin())
         .withActionCard(m.getActionCard());
   }
+
+  @Override
+  @Transactional
+  public void clearManagerMemory(ConversationId id) {
+    conversationsJpa.clearManagerMemory(id.value());
+  }
 }

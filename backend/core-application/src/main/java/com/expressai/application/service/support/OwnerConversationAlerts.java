@@ -53,6 +53,12 @@ public final class OwnerConversationAlerts {
   }
 
   public static String digest(Bot bot, List<OwnerConversationEvent> events, Instant now) {
+    return digest(bot, events, now, false);
+  }
+
+  public static String digest(Bot bot, List<OwnerConversationEvent> events, Instant now,
+      boolean manager) {
+    boolean va = manager && "va".equalsIgnoreCase(bot.language());
     boolean en = EmailReplyAlerts.isEnglish(bot);
     List<OwnerConversationEvent> merged = mergePerConversation(events);
     Instant oldest = merged.stream().map(OwnerConversationEvent::occurredAt)
@@ -61,20 +67,21 @@ public final class OwnerConversationAlerts {
     StringBuilder sb = new StringBuilder();
     sb.append(en
         ? "💬 Customer activity (last " + minutes + " min):"
+        : va ? "💬 Activitat amb clients (últims " + minutes + " min):"
         : "💬 Actividad con clientes (últimos " + minutes + " min):");
     int shown = 0;
     for (OwnerConversationEvent e : merged) {
       if (shown == MAX_LINES) {
         break;
       }
-      sb.append('\n').append(line(e, en, now));
+      sb.append('\n').append(line(e, en, va, now));
       shown++;
     }
     int rest = merged.size() - shown;
     if (rest > 0) {
-      sb.append('\n').append(en ? "…and " + rest + " more." : "…y " + rest + " más.");
+      sb.append('\n').append(en ? "…and " + rest + " more." : va ? "…i " + rest + " més." : "…y " + rest + " más.");
     }
-    sb.append('\n').append(en ? "Ask me about any of them." : "Pregúntame por cualquiera de ellos.");
+    sb.append('\n').append(en ? "Ask me about any of them." : va ? "Pregunta’m per qualsevol d’ells." : "Pregúntame por cualquiera de ellos.");
     return sb.toString();
   }
 
@@ -94,32 +101,34 @@ public final class OwnerConversationAlerts {
     return new ArrayList<>(byConversation.values());
   }
 
-  private static String line(OwnerConversationEvent e, boolean en, Instant now) {
+  private static String line(OwnerConversationEvent e, boolean en, boolean va, Instant now) {
     String quoted = en ? "\"" + e.snippet() + "\"" : "«" + e.snippet() + "»";
     return switch (e.kind()) {
       case NEW_CUSTOMER -> "🆕 " + e.contactLabel() + " — " + quoted;
-      case RETURNING -> "🔁 " + e.contactLabel() + " (" + returningFacts(e, en, now) + ") — "
+      case RETURNING -> "🔁 " + e.contactLabel() + " (" + returningFacts(e, en, va, now) + ") — "
           + quoted;
       case HANDOFF -> en
           ? "🙋 " + e.contactLabel() + " needs a person — the bot is paused on that chat"
+          : va ? "🙋 " + e.contactLabel() + " necessita una persona. El bot està en pausa."
           : "🙋 " + e.contactLabel()
               + " necesita a una persona — el bot está en pausa en ese chat";
       case MUTED_CONTACT -> "🔇 " + e.contactLabel()
-          + (en ? " (muted contact) — " : " (contacto silenciado) — ") + quoted;
+          + (en ? " (muted contact) — " : va ? " (contacte silenciat) — " : " (contacto silenciado) — ") + quoted;
     };
   }
 
-  private static String returningFacts(OwnerConversationEvent e, boolean en, Instant now) {
+  private static String returningFacts(OwnerConversationEvent e, boolean en, boolean va, Instant now) {
     String orders = en
         ? e.orderCount() + (e.orderCount() == 1 ? " order" : " orders")
+        : va ? e.orderCount() + (e.orderCount() == 1 ? " comanda" : " comandes")
         : e.orderCount() + (e.orderCount() == 1 ? " pedido" : " pedidos");
     if (e.previousVisitAt() == null) {
       return orders;
     }
     long days = Duration.between(e.previousVisitAt(), now).toDays();
     String seen = days < 1
-        ? (en ? "last seen today" : "última visita hoy")
-        : (en ? "last seen " + days + " d ago" : "última visita hace " + days + " d");
+        ? (en ? "last seen today" : va ? "última visita hui" : "última visita hoy")
+        : (en ? "last seen " + days + " d ago" : va ? "última visita fa " + days + " dies" : "última visita hace " + days + " d");
     return orders + ", " + seen;
   }
 

@@ -61,7 +61,7 @@ class RunPendingAiTurnServiceTest {
   @BeforeEach
   void setUp() {
     service = new RunPendingAiTurnService(
-        pending, conversations, bots, turns, clock, Runnable::run, 16, RECLAIM_SECONDS);
+        pending, conversations, bots, turns, clock, Runnable::run, 16, RECLAIM_SECONDS, OwnerFixtures.lines(conversations));
   }
 
   private Conversation conversationWith(String... userMessages) {
@@ -321,7 +321,7 @@ class RunPendingAiTurnServiceTest {
     ExecutorService realExecutor = Executors.newSingleThreadExecutor();
     try {
       RunPendingAiTurnService concurrentService = new RunPendingAiTurnService(
-          pending, conversations, bots, turns, clock, realExecutor, 50, RECLAIM_SECONDS);
+          pending, conversations, bots, turns, clock, realExecutor, 50, RECLAIM_SECONDS, OwnerFixtures.lines(conversations));
 
       Result result = concurrentService.run();
 
@@ -333,5 +333,19 @@ class RunPendingAiTurnServiceTest {
     } finally {
       realExecutor.shutdownNow();
     }
+  }
+
+  @Test void queuedManagerTurnCannotFallThroughAfterUnlink() {
+    claims(3L);
+    Bot bot = bot();
+    bot.linkAdminPhone("34555", NOW);
+    Conversation thread = Conversation.startManager(CONV_ID, BOT_ID,
+        WhatsappJid.ofManager("34555"), NOW.minusSeconds(30));
+    thread.appendUserMessage(MessageId.of("m"), "hello", NOW.minusSeconds(3));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
+    assertThat(service.run()).isEqualTo(new Result(1, 0, 1));
+    verifyNoInteractions(turns);
+    verify(pending).completeIfUnchanged(CONV_ID, 3L);
   }
 }

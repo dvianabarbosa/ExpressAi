@@ -15,7 +15,6 @@ import com.expressai.application.port.out.OwnerAiGateway.ToolCall;
 import com.expressai.application.port.out.OwnerAiGateway.ToolOutcome;
 import com.expressai.application.port.out.OwnerTaskRepository;
 import com.expressai.application.port.out.RateLimitCounter;
-import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.service.support.ClaimAnnotator;
 import com.expressai.application.service.support.CustomerMemoryTool;
 import com.expressai.application.service.support.OwnerAgentToolkit;
@@ -84,7 +83,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
   private final ClaimAnnotator claimAnnotator;
   private final BotRepository bots;
   private final ConversationRepository conversations;
-  private final WhatsappGateway whatsapp;
+  private final OwnerThreadDelivery delivery;
   private final IdGenerator ids;
   private final RateLimitCounter rateLimits;
   private final Clock clock;
@@ -97,7 +96,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
       @Qualifier("ownerTaskExecutor") Executor executor,
       OwnerTaskRepository tasks, OwnerAiGateway ai, OwnerAgentToolkit toolkit,
       ClaimAnnotator claimAnnotator,
-      BotRepository bots, ConversationRepository conversations, WhatsappGateway whatsapp,
+      BotRepository bots, ConversationRepository conversations, OwnerThreadDelivery delivery,
       IdGenerator ids, RateLimitCounter rateLimits, Clock clock,
       @Value("${expressai.owner-tasks.daily-cap:5}") int dailyCap,
       @Value("${expressai.owner-tasks.max-rounds:12}") int maxRounds,
@@ -110,7 +109,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     this.claimAnnotator = Objects.requireNonNull(claimAnnotator);
     this.bots = Objects.requireNonNull(bots);
     this.conversations = Objects.requireNonNull(conversations);
-    this.whatsapp = Objects.requireNonNull(whatsapp);
+    this.delivery = Objects.requireNonNull(delivery);
     this.ids = Objects.requireNonNull(ids);
     this.rateLimits = Objects.requireNonNull(rateLimits);
     this.clock = Objects.requireNonNull(clock);
@@ -177,7 +176,8 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     }
     Bot bot = bots.findById(task.botId()).orElse(null);
     Conversation thread = conversations.findById(task.conversationId()).orElse(null);
-    if (bot == null || thread == null) {
+    if (bot == null || thread == null
+        || (thread.isManager() && !delivery.lines().bound(bot, thread))) {
       writeBack(id, fresh -> fresh.fail("bot or thread no longer exists", clock.now()));
       return;
     }
@@ -354,28 +354,27 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     // that would rescue it needs the owner to write again, which is exactly what a held report
     // is waiting on.
     Conversation live = conversations.findById(thread.id()).orElse(thread);
-    if (!OwnerThreadDelivery.isDashboard(live) && !live.withinServiceWindow(now)) {
-      return;
-    }
-    send(bot, live, task, now);
+    delivery.lines().notificationTarget(bot, live)
+        .filter(target -> delivery.reachable(bot, target, now))
+        .ifPresent(target -> send(bot, target, task, now));
   }
 
   private boolean send(Bot bot, Conversation thread, OwnerTask task, Instant now) {
     boolean dashboard = OwnerThreadDelivery.isDashboard(thread);
-    if (!dashboard && bot.whatsappPhoneNumberId().isEmpty()) {
+    if (!delivery.lines().bound(bot, thread)) {
       return false;
     }
     String text = task.status() == OwnerTask.Status.DONE
         ? task.report().orElse("")
-        : failureText(bot, task);
+        : failureText(bot, task, thread.isManager());
     if (text.isBlank()) {
-      text = failureText(bot, task);
+      text = failureText(bot, task, thread.isManager());
     }
     // Clamp BEFORE the claim: Meta rejects a body over its length limit, the failed send
     // releases the claim, and the report would be offered to the next flush forever without the
     // owner ever seeing a character of it. The stored report stays whole; only what goes out is
     // cut, and the cut says so.
-    if (!dashboard) {
+    if (!dashboard && !thread.isManager()) {
       text = clampToWhatsappLimit(bot, text);
     }
     // Claim the delivery BEFORE the send. The worker thread (deliver) and the ingest thread
@@ -387,7 +386,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     }
     String wamid;
     try {
-      wamid = OwnerThreadDelivery.send(whatsapp, bot, thread, text);
+      wamid = delivery.send(bot, thread, text);
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[owner-task] report send failed for " + task.id().value(), ex);
       releaseDelivery(task.id());
@@ -422,7 +421,9 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
   @Override
   public int flushHeldReports(Bot bot, Conversation ownerThread, Instant now) {
     int sent = 0;
-    for (OwnerTask task : tasks.findUndeliveredByConversation(ownerThread.id())) {
+    var sources = delivery.lines().notificationSources(bot, ownerThread);
+    for (OwnerTask task : sources.stream()
+        .flatMap(c -> tasks.findUndeliveredByConversation(c.id()).stream()).toList()) {
       try {
         if (send(bot, ownerThread, task, now)) {
           sent++;
@@ -473,12 +474,16 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     return text.substring(0, text.offsetByCodePoints(0, keep)) + notice;
   }
 
-  private static String failureText(Bot bot, OwnerTask task) {
+  private static String failureText(Bot bot, OwnerTask task, boolean manager) {
     String goal = OwnerAgentToolkit.oneLine(task.goal());
     String reason = task.error().orElse("unknown");
     if (OwnerAgentToolkit.isEnglish(bot)) {
       return "I couldn't finish the task «" + goal + "» (" + reason + "). Nothing was sent. "
           + "Ask me again and I'll retry, or break it into smaller pieces.";
+    }
+    if (manager && "va".equalsIgnoreCase(bot.language())) {
+      return "No he pogut acabar la tasca «" + goal + "» (" + reason + "). No s’ha enviat res. "
+          + "Torna a demanar-m’ho o divideix-la en parts més menudes.";
     }
     return "No he podido terminar la tarea «" + goal + "» (" + reason + "). No se ha enviado "
         + "nada. Pídemelo otra vez y lo reintento, o divídelo en partes más pequeñas.";

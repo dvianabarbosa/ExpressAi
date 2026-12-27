@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.enums.ConversationChannel;
 import com.expressai.application.plan.PlanResolver;
 import com.expressai.application.port.in.AnnounceChannelUseCase;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 @Service
 public final class CreateBotService implements CreateBotUseCase {
 
+  private final ManagerNumber manager;
   private final BotRepository bots;
   private final IntegrationRepository integrations;
   private final IdGenerator ids;
@@ -39,7 +41,8 @@ public final class CreateBotService implements CreateBotUseCase {
       Clock clock,
       PlanResolver plans,
       ProductFlavorPolicy productFlavor,
-      AnnounceChannelUseCase announceChannel) {
+      AnnounceChannelUseCase announceChannel, ManagerNumber manager) {
+    this.manager = manager;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.integrations = Objects.requireNonNull(integrations, "integrations");
     this.ids = Objects.requireNonNull(ids, "ids");
@@ -51,6 +54,7 @@ public final class CreateBotService implements CreateBotUseCase {
 
   @Override
   public Bot create(Command command) {
+    manager.requireAssistantNumber(command.whatsappPhoneNumberId());
     Instant now = clock.now();
     BotId botId = BotId.of(ids.newId());
     Bot bot =

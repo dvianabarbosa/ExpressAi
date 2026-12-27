@@ -88,7 +88,7 @@ class DetectEmailRepliesServiceTest {
     lenient().when(clock.now()).thenReturn(NOW);
     emailSender = new BotEmailSender(integrations, mail, smtpMail, googleOAuthClient, clock);
     service = new DetectEmailRepliesService(
-        sentEmails, bots, integrations, emailSender, mailReader, conversations, whatsapp,
+        sentEmails, bots, integrations, emailSender, mailReader, conversations, OwnerFixtures.delivery(conversations, whatsapp, ids),
         templates, ids, clock);
     lenient().when(ids.newId()).thenReturn("m-1");
     lenient().when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -600,5 +600,26 @@ class DetectEmailRepliesServiceTest {
     assertThat(service.run().alertsSent()).isZero();
 
     org.mockito.Mockito.verifyNoInteractions(whatsapp, templates);
+  }
+
+  @Test void emailReplyUsesManagerThreadAndAccountWindow() {
+    Bot bot = Bot.create(BOT_ID, OWNER, "Ana", "p", NOW);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new DetectEmailRepliesService(sentEmails, bots, integrations, emailSender, mailReader,
+        conversations, delivery, templates, ids, clock);
+    Integration integration = imapIntegration();
+    primeBotWithIntegration(bot, integration, NOW);
+    OwnerSentEmail sent = unrepliedEmail("<msg-1>", NOW.minusSeconds(3600));
+    when(sentEmails.findUnrepliedByBotSince(eq(BOT_ID), any())).thenReturn(List.of(sent));
+    ReplyHeader reply = new ReplyHeader(
+        "uid:1", "<reply-1>", "a@x.test", "Re: Propuesta", NOW, List.of("<msg-1>"));
+    when(mailReader.since(eq(integration.imapCredentials().orElseThrow()), eq(null), eq(200)))
+        .thenReturn(new SinceResult(List.of(reply), "next"));
+    var thread = OwnerFixtures.managerThread(bot, ADMIN_CONV_ID, NOW);
+    when(conversations.findByBotIdAndJid(BOT_ID, thread.jid())).thenReturn(Optional.of(thread));
+    when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
+    service.run();
+    verify(whatsapp).sendText(eq("manager"), eq(OWNER_JID),
+        org.mockito.ArgumentMatchers.startsWith("*Ana*\n"));
   }
 }

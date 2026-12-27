@@ -111,4 +111,13 @@ class SendApiMessageServiceTest {
     assertThatThrownBy(() -> service.send(BOT_ID, CONV, "hi"))
         .isInstanceOf(ConversationNotFoundException.class);
   }
+
+  @Test void hiddenManagerThreadIsNotAnApiRecipient() {
+    Conversation thread = Conversation.startManager(CONV, BOT_ID, WhatsappJid.ofManager("34555"), NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(connectedBot()));
+    when(conversations.findById(CONV)).thenReturn(Optional.of(thread));
+    assertThatThrownBy(() -> service.send(BOT_ID, CONV, "test"))
+        .isInstanceOf(ConversationNotFoundException.class);
+    org.mockito.Mockito.verifyNoInteractions(whatsapp, instagram);
+  }
 }

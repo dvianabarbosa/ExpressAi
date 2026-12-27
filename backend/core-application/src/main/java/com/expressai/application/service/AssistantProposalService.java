@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.OwnerLines;
 import com.expressai.application.port.in.AssistantProposalUseCase;
 import com.expressai.application.port.in.ConfigureAutomationUseCase;
 import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
@@ -41,6 +42,7 @@ public class AssistantProposalService implements AssistantProposalUseCase {
 
   private static final Logger log = Logger.getLogger(AssistantProposalService.class.getName());
 
+  private final OwnerLines lines;
   private final BotRepository bots;
   private final AssistantProposalRepository proposals;
   private final BotKnowledgeEntryRepository entries;
@@ -57,7 +59,8 @@ public class AssistantProposalService implements AssistantProposalUseCase {
       BotKnowledgeEntryRepository entries, ExecuteOwnerActionUseCase ownerActions,
       ConfigureAutomationUseCase automations, ProposalDecisions decisions,
       ConversationRepository conversations, OwnerThreadMessenger messenger, IdGenerator ids,
-      Clock clock, UpdateBotSettingsUseCase settings) {
+      Clock clock, UpdateBotSettingsUseCase settings, OwnerLines lines) {
+    this.lines = lines;
     this.settings = Objects.requireNonNull(settings);
     this.bots = Objects.requireNonNull(bots);
     this.proposals = Objects.requireNonNull(proposals);
@@ -146,19 +149,22 @@ public class AssistantProposalService implements AssistantProposalUseCase {
   @Override
   public boolean settleWhatsapp(BotId botId, WhatsappJid sender, String proposalId, boolean approve) {
     Bot bot = bots.findById(botId).orElse(null);
-    if (bot == null || bot.inboundRelayOnly() || !bot.hasVerifiedAdminPhone()
-        || !sender.value().equals(bot.adminPhone().orElseThrow() + "@s.whatsapp.net")) {
+    if (bot == null || (!sender.isManager() && (bot.inboundRelayOnly()
+        || !bot.hasVerifiedAdminPhone()
+        || !sender.value().equals(bot.adminPhone().orElseThrow() + "@s.whatsapp.net")))) {
       return false;
     }
     AssistantProposal proposal = proposals.findById(proposalId)
         .filter(p -> p.botId().equals(botId)).orElse(null);
     if (proposal == null) return false;
     Conversation thread = conversations.findById(proposal.ownerConversationId())
-        .filter(c -> c.botId().equals(botId) && c.channel() == ConversationChannel.WHATSAPP
+        .filter(c -> c.botId().equals(botId) && (sender.isManager()
+            ? lines.manager(bot, c).isPresent() : c.channel() == ConversationChannel.WHATSAPP)
             && c.isOwnerAdmin() && c.jid().equals(sender)).orElse(null);
     if (thread == null) return false;
 
     boolean en = "en".equalsIgnoreCase(bot.language());
+    boolean va = thread.isManager() && "va".equalsIgnoreCase(bot.language());
     String reply;
     try {
       if (approve) {
@@ -167,11 +173,12 @@ public class AssistantProposalService implements AssistantProposalUseCase {
       }
       decline(bot, proposal);
       reply = en ? "Proposal declined. Nothing changed."
+          : va ? "Proposta rebutjada. No ha canviat res."
           : "Propuesta rechazada. No se ha cambiado nada.";
     } catch (AssistantConflictException conflict) {
       reply = "proposal_expired".equals(conflict.code())
-          ? (en ? "That proposal expired." : "Esa propuesta ha caducado.")
-          : (en ? "Already decided." : "Ya se ha decidido.");
+          ? (en ? "That proposal expired." : va ? "La proposta ha caducat." : "Esa propuesta ha caducado.")
+          : (en ? "Already decided." : va ? "Ja s’ha decidit." : "Ya se ha decidido.");
     }
     messenger.post(bot, thread, reply, clock.now(), false);
     return true;

@@ -1,5 +1,6 @@
 package com.expressai.web.webhook;
 
+import com.expressai.application.port.in.ManagerMessagesUseCase;
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase;
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.AudioPayload;
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.ButtonReply;
@@ -60,6 +61,7 @@ public class WabaWebhookController {
   private static final String HMAC_ALGORITHM = "HmacSHA256";
   private static final String SIGNATURE_PREFIX = "sha256=";
 
+  private final ManagerMessagesUseCase manager;
   private final IngestIncomingWhatsappMessageUseCase ingest;
   private final IngestOwnerEchoUseCase ingestOwnerEcho;
   private final ImportConversationHistoryUseCase importHistory;
@@ -79,7 +81,8 @@ public class WabaWebhookController {
       ObjectMapper objectMapper,
       @Value("${expressai.whatsapp.waba.verify-token}") String verifyToken,
       @Value("${expressai.whatsapp.waba.app-secret}") String appSecret,
-      SyncPhoneContactsUseCase syncPhoneContacts) {
+      SyncPhoneContactsUseCase syncPhoneContacts, ManagerMessagesUseCase manager) {
+    this.manager = manager;
     this.ingest = ingest;
     this.ingestOwnerEcho = ingestOwnerEcho;
     this.importHistory = importHistory;
@@ -140,6 +143,12 @@ public class WabaWebhookController {
         ChangeValue value = change.value;
         String phoneNumberId = value.metadata == null ? null : value.metadata.phone_number_id;
         String displayPhone = value.metadata == null ? null : value.metadata.display_phone_number;
+        if (manager.matches(phoneNumberId)) {
+          if ("messages".equals(change.field) && value.messages != null) {
+            for (IncomingMessage message : value.messages) handleManager(message);
+          }
+          continue;
+        }
         switch (change.field) {
           case "messages" -> {
             if (value.messages != null) {
@@ -746,6 +755,9 @@ public class WabaWebhookController {
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public static final class IncomingMessage {
+    public String group_id;
+    public boolean from_me;
+    public boolean fromMe;
     public String id;
     public String from;
     /** Unix seconds as a string. */
@@ -868,5 +880,29 @@ public class WabaWebhookController {
     public Object quantity;
     public Object item_price;
     public String currency;
+  }
+
+  private void handleManager(IncomingMessage message) {
+    if (message == null || message.group_id != null || message.from_me || message.fromMe) return;
+    // A thumbs-up is not a question: answering "I couldn't read that" would be noise.
+    if ("reaction".equals(message.type)) return;
+    String action = null;
+    if ("interactive".equals(message.type) && message.interactive != null) {
+      ListReply row = message.interactive.list_reply != null
+          ? message.interactive.list_reply : message.interactive.button_reply;
+      if (row == null || row.id == null) return;
+      action = row.id;
+    } else if ("button".equals(message.type) && message.button != null) {
+      action = message.button.payload;
+    }
+    String text = "text".equals(message.type) && message.text != null ? message.text.body : null;
+    AudioPayload voice = "audio".equals(message.type) && message.audio != null
+        ? new AudioPayload(message.audio.id, message.audio.mime_type) : null;
+    try {
+      manager.receive(new ManagerMessagesUseCase.Incoming(message.id, message.from, text, voice,
+          action, text != null && message.context != null ? message.context.id : null));
+    } catch (RuntimeException failure) {
+      log.warn("[manager] message failed id={}", message.id, failure);
+    }
   }
 }

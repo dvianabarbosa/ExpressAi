@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.CreateBotUseCase;
 import com.expressai.application.port.in.CreateBotUseCase.Command;
 import com.expressai.application.port.out.BotRepository;
@@ -60,7 +61,7 @@ class CreateBotServiceTest {
             clock,
             PlanResolver.of(subscriptions, Plan.FREE),
             new ProductFlavorPolicy("EXPRESSAI"),
-            announceChannel);
+            announceChannel, OwnerFixtures.OFF);
   }
 
   private static Command cmd(String avatar) {
@@ -204,11 +205,26 @@ class CreateBotServiceTest {
             clock,
             PlanResolver.of(subscriptions, Plan.BUSINESS),
             new ProductFlavorPolicy("EXPRESSAI"),
-            announceChannel);
+            announceChannel, OwnerFixtures.OFF);
 
     Bot bot = businessService.create(cmd(null));
 
     assertThat(bot.id().value()).isEqualTo("bot-2");
     verify(bots).save(any(Bot.class));
+  }
+
+  @Test
+  void refusesManagerNumber() {
+    service = new CreateBotService(
+            bots,
+            integrations,
+            ids,
+            clock,
+            PlanResolver.of(subscriptions, Plan.FREE),
+            new ProductFlavorPolicy("EXPRESSAI"),
+            announceChannel, new ManagerNumber(cmd(null).whatsappPhoneNumberId(), "34555", ""));
+    assertThatThrownBy(() -> service.create(cmd(null)))
+        .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
+    verify(bots, never()).save(any());
   }
 }

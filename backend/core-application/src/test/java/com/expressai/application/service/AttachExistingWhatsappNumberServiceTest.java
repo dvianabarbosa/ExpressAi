@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.AttachExistingWhatsappNumberUseCase.Command;
 import com.expressai.application.port.in.ProvisionVoicemailUseCase;
 import com.expressai.application.port.out.BotRepository;
@@ -52,7 +53,7 @@ class AttachExistingWhatsappNumberServiceTest {
   @BeforeEach
   void setUp() {
     service = new AttachExistingWhatsappNumberService(
-        bots, directory, subscription, clock, provisionVoicemail, announceChannel);
+        bots, directory, subscription, clock, provisionVoicemail, announceChannel, OwnerFixtures.OFF);
   }
 
   @Test
@@ -201,5 +202,15 @@ class AttachExistingWhatsappNumberServiceTest {
 
   private static Command cmd() {
     return new Command(OWNER, BOT, " 1072419082066023 ", "1252791134588536");
+  }
+
+  @Test
+  void refusesManagerNumber() {
+    service = new AttachExistingWhatsappNumberService(
+        bots, directory, subscription, clock, provisionVoicemail, announceChannel, new ManagerNumber(cmd().phoneNumberId(), "34555", ""));
+    when(bots.findById(BOT)).thenReturn(java.util.Optional.of(draftBot()));
+    assertThatThrownBy(() -> service.attach(cmd()))
+        .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
+    verify(bots, never()).save(any());
   }
 }

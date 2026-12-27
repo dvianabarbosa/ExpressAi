@@ -81,7 +81,7 @@ class WebChatRelayServiceTest {
     lenient().when(chats.append(any())).thenAnswer(inv -> withSeq(inv.getArgument(0), 7L));
     lenient().when(chats.firstVisitorSeq(SESSION_ID)).thenReturn(Optional.of(7L));
     service = new WebChatRelayService(
-        chats, bots, conversations, whatsapp, templates, ids, clock);
+        chats, bots, conversations, OwnerFixtures.delivery(conversations, whatsapp, ids), templates, ids, clock);
     Instant longAgo = NOW.minusSeconds(1_000_000);
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "ExpressAi", "p", longAgo);
     bot.attachWhatsappPhoneNumber(PHONE_NUMBER_ID, "+34600000093", longAgo);
@@ -458,5 +458,18 @@ class WebChatRelayServiceTest {
 
     verify(whatsapp, never()).sendText(any(), any(), any());
     verify(chats, never()).saveSession(any());
+  }
+
+  @Test void managerForwardsVisitorWithoutAssistantNumber() {
+    bot = Bot.create(BOT_ID, UserId.of("u-1"), "Shop", "p", NOW);
+    bot.setCapabilities(List.of(Bot.CAPABILITY_INTEGRATIONS), NOW);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new WebChatRelayService(chats, bots, conversations, delivery, templates, ids, clock);
+    session("Ana", null, null);
+    when(whatsapp.sendText(eq("manager"), eq(OWNER_JID), anyString())).thenReturn("forward");
+    assertThat(service.post(BOT_ID, SESSION_ID, "Hello").delivery()).isEqualTo(Delivery.SENT);
+    verify(whatsapp).sendText(eq("manager"), eq(OWNER_JID),
+        org.mockito.ArgumentMatchers.startsWith("*Shop*\n"));
+    verify(chats).markSent(7L, "forward");
   }
 }

@@ -37,9 +37,9 @@ public class OwnerThreads {
     if (!bot.hasVerifiedAdminPhone()) {
       return Optional.empty();
     }
-    return conversations.findByBotIdAndJid(bot.id(),
-            WhatsappJid.of(bot.adminPhone().orElseThrow() + "@s.whatsapp.net"))
-        .filter(thread -> thread.isOwnerAdmin()
+    WhatsappJid jid = WhatsappJid.of(bot.adminPhone().orElseThrow() + "@s.whatsapp.net");
+    return conversations.findByBotIdAndJid(bot.id(), jid)
+        .filter(thread -> thread.botId().equals(bot.id()) && thread.jid().equals(jid) && thread.isOwnerAdmin()
             && thread.channel() == ConversationChannel.WHATSAPP);
   }
 
@@ -68,6 +68,7 @@ public class OwnerThreads {
     }
     String admin = bot.adminPhone().orElseThrow();
     return conversations.findAllByBotIdAndKind(bot.id(), ConversationKind.OWNER_ADMIN).stream()
+        .filter(c -> c.channel() == ConversationChannel.WHATSAPP)
         .filter(c -> admin.equals(PhoneNumbers.digitsOnly(c.jid().value())))
         .findFirst();
   }

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.BotAdminLinkUseCase.LinkStatus;
 import com.expressai.application.port.in.BotAdminLinkUseCase.MintedCode;
 import com.expressai.application.port.out.BotAdminLinkCodeRepository;
@@ -79,7 +80,7 @@ class BotAdminLinkServiceTest {
     ProposalDecisions decisions = new ProposalDecisions(proposals, ledger, () -> "log");
     service = new BotAdminLinkService(codes, bots, notifier, conversations, decisions, clock,
         new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, ownerTasks),
-        new AdminLinkAlerts(users, notifier, "https://app.example.test"));
+        new AdminLinkAlerts(users, notifier, "https://app.example.test"), OwnerFixtures.OFF);
   }
 
   private Conversation adminThread() {
@@ -439,5 +440,21 @@ class BotAdminLinkServiceTest {
     service.unlink(OWNER, BOT_ID);
     verify(notifier).send(eq("login@example.com"), any(), any());
     verify(notifier).send(eq("alerts@example.com"), any(), any());
+  }
+
+  @Test void managerDisablesNewPerAssistantCodesButKeepsLegacyAccess() {
+    Bot bot = bot();
+    bot.attachWhatsappPhoneNumber("pn", null, NOW);
+    bot.linkAdminPhone("34555", NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    var decisions = new ProposalDecisions(proposals, ledger, () -> "l");
+    service = new BotAdminLinkService(codes, bots, notifier, conversations, decisions, clock,
+        new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, ownerTasks),
+        new AdminLinkAlerts(users, notifier, "https://app.test"),
+        new ManagerNumber("meta", "34999", ""));
+    assertThatThrownBy(() -> service.mint(OWNER, BOT_ID))
+        .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
+    assertThat(service.status(OWNER, BOT_ID).linked()).isTrue();
+    verify(codes, never()).put(any(), any(), any());
   }
 }

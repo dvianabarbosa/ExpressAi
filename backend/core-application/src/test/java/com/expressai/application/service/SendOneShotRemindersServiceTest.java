@@ -78,7 +78,7 @@ class SendOneShotRemindersServiceTest {
   @BeforeEach
   void setUp() {
     service = new SendOneShotRemindersService(
-        reminders, conversations, bots, whatsapp, templates, ai, clock, ids);
+        reminders, conversations, bots, whatsapp, templates, ai, clock, ids, OwnerFixtures.delivery(conversations, whatsapp, ids));
     when(clock.now()).thenReturn(NOW);
   }
 
@@ -567,5 +567,27 @@ class SendOneShotRemindersServiceTest {
     org.assertj.core.api.Assertions.assertThat(dashboard.messages().get(0).origin())
         .contains(com.expressai.domain.enums.MessageOrigin.PROACTIVE);
     verifyNoInteractions(whatsapp, ai, templates);
+  }
+
+  @Test void managerHoldsUntilApprovedOnTheRightWabaWithoutCustomerNumber() {
+    Bot bot = Bot.create(BOT_ID, OWNER, "Ana", "p", EARLIER);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, EARLIER);
+    service = new SendOneShotRemindersService(
+        reminders, conversations, bots, whatsapp, templates, ai, clock, ids, delivery);
+    OneShotReminder reminder = dishReminder(NOW, null);
+    Conversation thread = OwnerFixtures.managerThread(bot, CONV_ID, EARLIER);
+    thread.appendUserMessage(MessageId.of("in"), "recent on thread only", NOW);
+    when(reminders.findDue(NOW)).thenReturn(List.of(reminder));
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("out");
+    when(templates.listTemplates("manager-waba")).thenReturn(List.of())
+        .thenReturn(List.of(template("APPROVED", "es")));
+    assertThat(service.run().messagesSent()).isZero();
+    assertThat(reminder.isFired()).isFalse();
+    assertThat(service.run().messagesSent()).isOne();
+    ArgumentCaptor<TemplateMessage> sent = ArgumentCaptor.forClass(TemplateMessage.class);
+    verify(whatsapp).sendTemplate(eq("manager"), eq(OwnerFixtures.OWNER), sent.capture());
+    assertThat(sent.getValue().bodyParams()).containsExactly("Ana", "Recordar feijoada");
+    verifyNoInteractions(ai);
   }
 }
