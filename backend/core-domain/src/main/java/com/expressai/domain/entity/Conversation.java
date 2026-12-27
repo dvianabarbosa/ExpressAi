@@ -390,8 +390,25 @@ public final class Conversation {
         ? messages
         : messages.stream().filter(m -> m.createdAt().isAfter(contextCheckpointAt)).toList();
     if (isOwnerAdmin()) {
-      visible = visible.stream().filter(m -> m.origin().orElse(null) != MessageOrigin.WEB_REPLY)
-          .toList();
+      // Notifications neither close the user burst nor spend its context budget.
+      List<Message> recent = new ArrayList<>();
+      int proactive = 0;
+      int ordinary = 0;
+      boolean tail = true;
+      for (int i = visible.size() - 1; i >= 0; i--) {
+        Message message = visible.get(i);
+        MessageOrigin origin = message.origin().orElse(null);
+        if (origin == MessageOrigin.WEB_REPLY) continue;
+        if (origin == MessageOrigin.PROACTIVE) {
+          if (proactive++ >= limit) continue;
+        } else {
+          tail &= message.role() == MessageRole.USER;
+          if (!tail && ordinary++ >= limit) continue;
+        }
+        recent.add(message);
+      }
+      Collections.reverse(recent);
+      return List.copyOf(recent);
     }
     int from = Math.max(0, visible.size() - limit);
     return List.copyOf(visible.subList(from, visible.size()));

@@ -55,5 +55,11 @@ public interface IngestOwnerEchoUseCase {
       String displayPhoneNumber,
       String echoMessageId,
       String recipientWaId,
-      String content) {}
+      String content,
+      boolean selfChat) {
+    public Command(String phoneNumberId, String displayPhoneNumber, String echoMessageId,
+        String recipientWaId, String content) {
+      this(phoneNumberId, displayPhoneNumber, echoMessageId, recipientWaId, content, false);
+    }
+  }
 }

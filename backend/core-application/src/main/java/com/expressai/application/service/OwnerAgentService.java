@@ -121,8 +121,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   private final OwnerThreads ownerThreads;
   private final OwnerThreadDelivery messenger;
   private static final Set<String> PHONE_WRITES = Set.of("set_owner_reminder",
-      "start_background_task", "cancel_background_task", "create_calendar_event",
-      "show_assistant_picker");
+      "start_background_task", "cancel_background_task");
   private com.expressai.application.spend.SpendGuard spendGuard =
       com.expressai.application.spend.SpendGuard.OPEN;
 
@@ -292,16 +291,20 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
           } else {
             if (!live.getAsBoolean()) return;
             Duration remaining = TURN_BUDGET.minus(Duration.between(startedAt, clock.now()));
-            if (call.name() != null && !OwnerThreadDelivery.isDashboard(conversation)
-                && (OwnerActionPolicy.level(call.name()).orElse(null) == OwnerActionPolicy.Level.APPROVAL
-                    || SupervisorLevers.TOOLS.contains(call.name())
-                    || PHONE_WRITES.contains(call.name()))) {
-              outcome = messenger.lines().withBotLock(bot, () -> live.getAsBoolean()
-                  ? dispatch(bot, conversation, call, now, remaining, offeredCard, staged) : null);
-              if (outcome == null) return;
-            } else {
-              outcome = dispatch(bot, conversation, call, now, remaining, offeredCard, staged);
+            try {
+              boolean localWrite = call.name() != null && (SupervisorLevers.TOOLS.contains(call.name())
+                  || PHONE_WRITES.contains(call.name()));
+              outcome = localWrite
+                  ? write(bot, conversation, live, () ->
+                      dispatch(bot, conversation, call, now, remaining, offeredCard, staged, live))
+                  : dispatch(bot, conversation, call, now, remaining, offeredCard, staged, live);
+            } catch (RuntimeException failure) {
+              // A participating repository may only surface rollback at commit.
+              log.log(Level.WARNING, "[owner-agent] tool " + call.name() + " failed bot="
+                  + bot.id().value() + " cause=" + failure.getClass().getSimpleName());
+              outcome = "Error: could not complete the action.";
             }
+            if (outcome == null) return;
             if (trying && !outcome.startsWith("Error")) examples = outcome;
             readGuard.ran(call, outcome);
           }
@@ -318,14 +321,20 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         bot, conversation, reply, consumedThrough.plusNanos(1000), false, offeredCard[0]);
   }
 
+  private String write(Bot bot, Conversation thread, BooleanSupplier live,
+      java.util.function.Supplier<String> change) {
+    if (OwnerThreadDelivery.isDashboard(thread)) return change.get();
+    return messenger.lines().withBotLock(bot, () -> live.getAsBoolean() ? change.get() : null);
+  }
+
   private String dispatch(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Duration remaining, ActionCard[] offeredCard, Consumer<AssistantProposal> staged) {
+      Duration remaining, ActionCard[] offeredCard, Consumer<AssistantProposal> staged, BooleanSupplier live) {
     var level = OwnerActionPolicy.level(call.name());
     if (level.isEmpty() || "propose_automation_change".equals(call.name())) {
       return "Error: action not available in chat. Direct the owner to the dashboard.";
     }
     if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
-      return stage(bot, conversation, call, now, staged);
+      return stage(bot, conversation, call, now, staged, live);
     }
     if (toolkit.handlesRead(call.name())) {
       return toolkit.dispatchRead(bot, conversation, call, now, remaining);
@@ -338,13 +347,15 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         case "read_assistant_instructions" -> manager.read(bot);
         case "preview_instructions" -> preview.run(bot, call.args(), remaining);
         case "set_owner_reminder" -> scheduleOwnerReminder(bot, conversation, call.args(), now);
-        case "create_calendar_event" -> createCalendarEvent(bot, call.args());
+        case "create_calendar_event" -> createCalendarEvent(bot, conversation, call.args(), live);
         // Pure relays (spec 2026-09-09-owner-background-tasks): the chat turn never runs the
         // work, it hands the goal to the use case and puts its wording back on the round.
         case "start_background_task" ->
             ownerTasks.start(bot, conversation, str(call.args(), "goal"), now);
         case "cancel_background_task" -> ownerTasks.cancel(conversation, now);
-        case "show_assistant_picker" -> conversation.isManager() && picker.show(bot, conversation)
+        case "show_assistant_picker" -> conversation.isManager()
+            && Boolean.TRUE.equals(messenger.lines().withBotLock(bot, live::getAsBoolean))
+            && picker.show(bot, conversation)
             ? "List sent. The owner chooses." : "Error: no assistant choice here.";
         case "offer_connection" -> offerConnection(bot, conversation, call.args(), offeredCard);
         case "list_calendar_events" -> listCalendarEvents(bot, call.args());
@@ -516,7 +527,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
    *  one tap to delete), so no approval. Validated by the same {@link CreateEventGuardrail} as
    *  the customer booking path: format, no past dates, 2-year horizon, 50/day. Times are in the
    *  business zone; a missing end_time defaults to one hour after start. */
-  private String createCalendarEvent(Bot bot, Map<String, Object> args) {
+  private String createCalendarEvent(Bot bot, Conversation thread, Map<String, Object> args,
+      BooleanSupplier live) {
     Integration cal = integrations
         .findByBotIdAndType(bot.id(), com.expressai.domain.enums.IntegrationType.GOOGLE_CALENDAR)
         .filter(i -> i.tokens().isPresent())
@@ -540,8 +552,11 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       return "Error: " + check.reason();
     }
     java.time.ZoneId eventZone = businessZone(bot);
+    String token = accessToken(cal);
+    if (!OwnerThreadDelivery.isDashboard(thread)
+        && !messenger.lines().withBotLock(bot, live::getAsBoolean)) return null;
     CalendarGateway.CalendarEvent created = calendar.createEvent(
-        accessToken(cal), CalendarGateway.calendarIdOf(cal),
+        token, CalendarGateway.calendarIdOf(cal),
         new CalendarGateway.NewEvent(
             title, java.time.LocalDate.parse(date), start, end, eventZone.getId()));
     return "Created calendar event \"" + title + "\" on " + date + " " + start + "–" + end
@@ -648,7 +663,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
         return switch (call.name()) {
           case "send_email", "reply_email", "propose_knowledge_entry", "propose_automation_change" ->
-              stage(bot, dashboardThread(bot, ownerThread), call, now, ignored -> {});
+              stage(bot, dashboardThread(bot, ownerThread), call, now, ignored -> {}, () -> true);
           default -> refused;
         };
       }
@@ -672,16 +687,16 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private String stage(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Consumer<AssistantProposal> staged) {
+      Consumer<AssistantProposal> staged, BooleanSupplier live) {
     try {
       return switch (call.name()) {
         case "propose_instructions_edit", "propose_instructions_restore", "propose_settings_change" ->
-            manager.stage(bot, conversation, call, now, staged);
+            write(bot, conversation, live, () -> manager.stage(bot, conversation, call, now, staged));
         case "configure_automation", "propose_automation_change" ->
-            drafts.automationChange(bot, conversation, call.args(), now, staged);
+            write(bot, conversation, live, () -> drafts.automationChange(bot, conversation, call.args(), now, staged));
         case "propose_knowledge_entry" ->
-            drafts.knowledgeEntry(bot, conversation, call.args(), now, staged);
-        default -> stageEmailOrCalendar(bot, conversation, call, now, staged);
+            write(bot, conversation, live, () -> drafts.knowledgeEntry(bot, conversation, call.args(), now, staged));
+        default -> stageEmailOrCalendar(bot, conversation, call, now, staged, live);
       };
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[owner-agent] staging failed bot=" + bot.id().value()
@@ -691,7 +706,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private String stageEmailOrCalendar(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Consumer<AssistantProposal> staged) {
+      Consumer<AssistantProposal> staged, BooleanSupplier live) {
     Map<String, String> args = new LinkedHashMap<>();
     // Only the resolver may supply threading headers, event ids and computed event changes.
     List<String> fields = switch (call.name()) {
@@ -716,8 +731,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       if (resolveError != null) return resolveError;
     }
     String summary = summarize(bot, call.name(), args);
-    return drafts.stage(bot, conversation, proposalKind(call.name()),
-        new LinkedHashMap<>(args), summary, now, staged);
+    return write(bot, conversation, live, () -> drafts.stage(bot, conversation,
+        proposalKind(call.name()), new LinkedHashMap<>(args), summary, now, staged));
   }
 
   private static boolean isCalendarChange(String tool) {

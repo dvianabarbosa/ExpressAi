@@ -27,7 +27,7 @@ public class OneShotReminderRepositoryAdapter implements OneShotReminderReposito
             reminder.instruction(),
             reminder.menuDish().orElse(null),
             reminder.createdAt(),
-            reminder.firedAt().orElse(null)));
+            reminder.firedAt().orElse(null), reminder.forOwner()));
     // fire_at is mutable: a menu-dish reminder may be rescheduled when its dish moves day.
     row.setFireAt(reminder.fireAt());
     row.setFiredAt(reminder.firedAt().orElse(null));
@@ -62,6 +62,6 @@ public class OneShotReminderRepositoryAdapter implements OneShotReminderReposito
         row.getInstruction(),
         row.getMenuDish(),
         row.getCreatedAt(),
-        row.getFiredAt());
+        row.getFiredAt(), row.isOwner());
   }
 }

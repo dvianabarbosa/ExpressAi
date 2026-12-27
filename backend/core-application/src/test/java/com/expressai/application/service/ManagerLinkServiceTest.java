@@ -297,10 +297,10 @@ class ManagerLinkServiceTest {
     buttons.show(b, tb, List.of(pb));
     buttons.show(a, ta, List.of(pa));
     time.set(NOW.plusSeconds(10));
-    assertThat(buttons.wasShown(pb, tb)).isFalse();
-    assertThat(buttons.wasShown(pa, ta)).isTrue();
+    assertThat(buttons.wasShown(pb, tb, time.get())).isFalse();
+    assertThat(buttons.wasShown(pa, ta, time.get())).isTrue();
     delivery.send(b, tb, "another question");
-    assertThat(buttons.wasShown(pa, ta)).isFalse();
+    assertThat(buttons.wasShown(pa, ta, time.get())).isFalse();
   }
 
   @Test void managerReplyPersistsTheProviderIdForDeliveryStatus() {
@@ -311,5 +311,21 @@ class ManagerLinkServiceTest {
     when(wa.sendText(any(), any(), any())).thenReturn("reply");
     delivery.post(bot, thread, "message", NOW, false);
     verify(threads).attachWabaMessageId(MessageId.of("m"), "reply");
+  }
+
+  @Test void revokedEmployeeCannotReceiveFreeFormOrTemplateDelivery() {
+    var bot = Bot.create(BotId.of("employee"), A, "Assistant", "p", NOW);
+    bot.attachWhatsappPhoneNumber("pn", null, NOW);
+    bot.linkAdminPhone(PHONE, NOW);
+    var thread = Conversation.start(ConversationId.of("employee"), bot.id(),
+        WhatsappJid.of(PHONE + "@s.whatsapp.net"), NOW);
+    thread.markOwnerAdmin();
+    when(links.admitEmployee(bot.id(), "pn", PHONE, NOW)).thenReturn(false);
+    assertThatThrownBy(() -> delivery.send(bot, thread, "report"))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> delivery.send(bot, thread, "alert",
+        new WhatsappGateway.TemplateMessage("owner_reminder", "en", List.of(), List.of("note"))))
+        .isInstanceOf(IllegalStateException.class);
+    verifyNoInteractions(wa);
   }
 }

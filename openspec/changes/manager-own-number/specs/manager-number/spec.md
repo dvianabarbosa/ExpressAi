@@ -48,7 +48,7 @@ An owner SHALL link one phone to their account by sending a one-time code from i
 - **THEN** no code from it is accepted for the rest of that hour
 
 ### Requirement: Manager messages stay private after unlinking
-A message handled by the manager SHALL never reach an assistant, its integrations or its inbox, even if the phone is later unlinked and the message or its history is delivered again. An action requested before unlinking SHALL NOT run after it.
+A message handled by the manager SHALL never reach an assistant, its integrations or its inbox, even if the phone is later unlinked and the message or its history is delivered again. Unlink SHALL prohibit new execution admissions. An already admitted action MAY finish.
 
 #### Scenario: Redelivery after unlinking
 - **WHEN** a phone unlinks and WhatsApp delivers one of its earlier manager messages again
@@ -110,3 +110,76 @@ Manager threads SHALL NOT appear in the inbox, metrics, contacts, campaigns or p
 #### Scenario: Metrics
 - **WHEN** the owner sends 20 messages to the manager
 - **THEN** the assistant's customer counts are unchanged
+
+### Requirement: Both sides of the chat remain private
+The system SHALL filter live messages, echoes and history before customer dispatch, including on former manager numbers. A privacy observation SHALL NOT consume a live claim.
+
+#### Scenario: An assistant number writes to the manager
+- **WHEN** an assistant number sends a question to the manager and receives the answer
+- **THEN** neither direction reaches customer storage, webhooks or relay, including on history import
+
+#### Scenario: Configuration changes
+- **WHEN** settings are cleared or the manager moves to another phone ID
+- **THEN** the original number retains its private routes and intervals and the new number grants no access from the old link
+
+#### Scenario: History arrives first
+- **WHEN** the current link's question arrives in history and later as a live message
+- **THEN** the live question is processed once
+
+#### Scenario: Shared self-chat
+- **WHEN** the sharing assistant gets a self-echo
+- **THEN** its self-chat commands still work and the content stays out of storage and relay
+
+### Requirement: Retry the original work safely
+A route SHALL bind to the original verification and assistant and SHALL contain no message body. Durable changes SHALL commit with completion. Deferred effects SHALL claim completion immediately before starting.
+
+#### Scenario: Retry after a switch or restart
+- **WHEN** processing fails before admission and another assistant is selected
+- **THEN** redelivery resumes the original work on its original assistant only and never repeats a started effect
+
+#### Scenario: A held question is too long
+- **WHEN** appending would exceed 4096 characters including separators
+- **THEN** the owner is told to resend the addition and the earlier text keeps its original ten-minute deadline
+
+#### Scenario: Choice fails
+- **WHEN** enqueue fails during selection
+- **THEN** the held question remains available for retry
+
+#### Scenario: Rollback or interrupted flush
+- **WHEN** preparation rolls back or a committed notification scan is interrupted
+- **THEN** only committed work triggers delivery and a redelivery resumes any outstanding scan
+
+#### Scenario: A voice note finishes after reset
+- **WHEN** transcription ends
+- **THEN** the current thread receives only the new message and a replaced verification receives nothing
+
+### Requirement: Bound delivery and execution
+The system SHALL perform network operations outside manager claims and bot locks. It SHALL serialize authority checks and durable changes with unlink.
+
+#### Scenario: Delayed typed answer
+- **WHEN** the provider timestamp is absent, in the future, more than five seconds old, out of order or before the reading deadline, or the decision is retried or ambiguous
+- **THEN** the manager shows the waiting buttons again without settling any proposal
+
+#### Scenario: Reverification
+- **WHEN** the same digits are verified again before admission
+- **THEN** the old request cannot move a proposal to EXECUTING or authorize an employee delivery
+
+#### Scenario: Report progress fails after acceptance
+- **WHEN** Meta accepts a chunk and progress or privacy recording fails
+- **THEN** the delivery remains claimed and the accepted chunk is never sent again automatically
+
+#### Scenario: Many proactive alerts
+- **WHEN** notifications follow an unanswered burst
+- **THEN** the whole unanswered burst remains available with separately bounded alert context
+
+#### Scenario: Incompatible header
+- **WHEN** an approved template needs a media header
+- **THEN** text-only owner delivery waits for a compatible template or an open window
+
+#### Scenario: Last assistant disconnects
+- **WHEN** the manager's WABA loses its last connected assistant and the template setting is empty
+- **THEN** the subscription stays in place and the retained WABA remains eligible for repair
+
+#### Scenario: First dashboard visit
+- **WHEN** the initial greeting is reloaded
+- **THEN** the greeting counts as read

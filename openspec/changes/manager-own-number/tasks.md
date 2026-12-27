@@ -32,3 +32,13 @@
 - [x] 6.1 `CLAUDE.md` and `docs/self-hosting`; verify every setting is documented
 - [x] 6.2 All backend tests, persistence ITs, context load, frontend lint, build and tests green
 - [ ] 6.3 With the real number: link, choose, ask by text and voice, approve, alert, unlink
+
+## 7. Second review
+- [x] 7.1 Protect both sides and former phone IDs, preserve self-chat controls and isolate employee relay and voice context
+- [x] 7.2 Separate privacy from live work, pin selection, preserve held questions and resume outstanding scans and effects
+- [x] 7.3 Check provider time and link generation, reload after voice, consume legacy confirmations conditionally
+- [x] 7.4 Keep remote calls outside claims and bot locks, submit committed tasks and check employee delivery
+- [x] 7.5 Retain subscription identity, reminder audience, unanswered bursts, accepted report progress and greeting read state
+- [x] 7.6 Add regression tests and PostgreSQL integration cases for the revised behavior
+- [x] 7.7 Compile and run the backend suite and PostgreSQL integration tests against unpublished V4
+- [ ] 7.8 Track and aggregate delivery status for all chunks of one logical reply

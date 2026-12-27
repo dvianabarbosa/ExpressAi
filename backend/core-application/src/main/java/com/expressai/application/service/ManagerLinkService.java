@@ -116,7 +116,12 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   }
 
   boolean handle(String phone, Link linked, String text, Instant now, Instant inbound) {
-    if (linked != null) return refuseSecondLink(phone, linked, text, now);
+    if (linked != null) {
+      Runnable refusal = refusal(linked, text, now);
+      if (refusal == null) return false;
+      refusal.run();
+      return true;
+    }
     Attempts state = attempts(phone, now);
     boolean missed = false;
     var matches = CODE.matcher(text == null ? "" : text);
@@ -170,17 +175,17 @@ public class ManagerLinkService implements ManagerLinkUseCase {
 
   /** Only a live code is a link attempt. Anything else shaped like one ("anglo-saxon", an order
    *  number) is an ordinary message for the manager and must reach it. */
-  private boolean refuseSecondLink(String phone, Link linked, String text, Instant now) {
+  Runnable refusal(Link linked, String text, Instant now) {
     var matches = CODE.matcher(text == null ? "" : text);
     while (matches.find()) {
       if (!links.active(codeHash(matches.group()), now)) continue;
-      delivery.fixed(phone, say(language(delivery.lines().owned(linked.userId())),
+      String lang = language(delivery.lines().owned(linked.userId()));
+      return () -> delivery.fixed(linked.phone(), say(lang,
           "Este teléfono ya está vinculado. Para usar otra cuenta, envía antes /desvincular.",
           "This phone is already linked. To use another account, send /unlink first.",
           "Este telèfon ja està vinculat. Per a usar un altre compte, envia abans /desvincular."));
-      return true;
     }
-    return false;
+    return null;
   }
 
   /** Every code minted has a letter and a digit, so words and phone numbers are never one. */
@@ -264,14 +269,15 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   }
 
   @Override public void unlink(UserId user) {
-    unlink(user, null);
+    unlink(user, null).run();
   }
 
-  void unlink(UserId user, Link expected) {
+  Runnable unlink(UserId user, Link expected) {
     Instant now = clock.now();
-    links.unlink(user, expected, old -> {
+    var removed = links.unlink(user, expected, old -> {
       for (Bot bot : delivery.lines().owned(user)) teardown.manager(bot, old.phone(), now);
-    }).ifPresent(old -> notifyChange(user, old.phone(), false));
+    });
+    return () -> removed.ifPresent(old -> notifyChange(user, old.phone(), false));
   }
 
   private void notifyChange(UserId user, String phone, boolean linked) {

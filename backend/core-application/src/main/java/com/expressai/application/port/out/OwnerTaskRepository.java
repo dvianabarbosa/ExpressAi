@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface OwnerTaskRepository {
 
   void save(OwnerTask task);
+  void afterCommit(Runnable submission);
 
   Optional<OwnerTask> findById(OwnerTaskId id);
 

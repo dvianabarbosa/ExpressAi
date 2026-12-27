@@ -940,4 +940,18 @@ class BuildVoiceSessionContextServiceTest {
     assertThat(ctx.instructions() + ctx.voiceInstructions() + ctx.backendInstructions())
         .doesNotContain("SUPERVISOR NOTE");
   }
+
+  @Test void ownerThreadContributesNothingToVoicePrompts() {
+    var service = service();
+    var thread = existingConversation();
+    thread.markOwnerAdmin();
+    thread.rememberFact("secret", "private fact", NOW);
+    thread.leaveSupervisorNote("private instruction", NOW.minusSeconds(1));
+    thread.appendUserMessage(com.expressai.domain.id.MessageId.of("private"), "private history", NOW);
+    when(conversations.findByBotIdAndJid(eq(BOT_ID), any())).thenReturn(Optional.of(thread));
+    var ctx = service.build(command(CALLED, CALLER));
+    assertThat(ctx.instructions() + ctx.voiceInstructions() + ctx.backendInstructions())
+        .doesNotContain("private fact", "private instruction", "private history");
+    org.mockito.Mockito.verify(conversations, org.mockito.Mockito.never()).clearSupervisorNote(any(), any());
+  }
 }

@@ -4715,7 +4715,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     Conversation thread = linkedOwner();
     when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(proposal(thread, "p", 60)));
     when(settlements.settleWhatsapp(eq(BOT_ID), eq(SENDER), eq("p"),
-        org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);
+        org.mockito.ArgumentMatchers.anyBoolean(), eq(NOW.minusSeconds(1000)))).thenReturn(true);
     when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.shown");
     // Stored, but the turn that sends it has not finished: YES cannot be about this proposal.
     service.ingest(ownerText("YES"));
@@ -4724,10 +4724,12 @@ class IngestIncomingWhatsappMessageServiceTest {
     verifyNoInteractions(settlements);
     when(clock.now()).thenReturn(NOW.plusSeconds(6));
     for (String text : List.of("YES", " si ", "SÍ", "no")) {
-      assertThat(service.ingest(ownerText(text))).isEqualTo(IngestResult.REPLIED);
+      assertThat(service.ingest(new IngestCommand(PHONE_NUMBER_ID, "wamid-owner", SENDER,
+          false, text, null, null, null, null, null, null, null, null, null, null, null,
+          NOW.plusSeconds(6)))).isEqualTo(IngestResult.REPLIED);
     }
-    verify(settlements, times(3)).settleWhatsapp(BOT_ID, SENDER, "p", true);
-    verify(settlements).settleWhatsapp(BOT_ID, SENDER, "p", false);
+    verify(settlements, times(3)).settleWhatsapp(BOT_ID, SENDER, "p", true, NOW.minusSeconds(1000));
+    verify(settlements).settleWhatsapp(BOT_ID, SENDER, "p", false, NOW.minusSeconds(1000));
     verifyNoInteractions(pendingTurns, ownerTurns, ai);
   }
 
@@ -4813,8 +4815,8 @@ class IngestIncomingWhatsappMessageServiceTest {
     bot.linkAdminPhone("5511999999999", NOW.minusSeconds(600));
     when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
     when(processed.recordIfAbsent(anyString())).thenReturn(true);
-    when(settlements.settleWhatsapp(BOT_ID, SENDER, "a", false)).thenReturn(true);
-    when(settlements.settleWhatsapp(BOT_ID, SENDER, "b", true)).thenReturn(true);
+    when(settlements.settleWhatsapp(BOT_ID, SENDER, "a", false, NOW.minusSeconds(600))).thenReturn(true);
+    when(settlements.settleWhatsapp(BOT_ID, SENDER, "b", true, NOW.minusSeconds(600))).thenReturn(true);
     assertThat(service.ingest(tap("OWNER_DECLINE:a"))).isEqualTo(IngestResult.REPLIED);
     assertThat(service.ingest(tap("OWNER_APPROVE:b"))).isEqualTo(IngestResult.REPLIED);
     assertThat(service.ingest(tap("OWNER_UNKNOWN"))).isEqualTo(IngestResult.IGNORED_NO_CONTENT);
@@ -5460,15 +5462,24 @@ class IngestIncomingWhatsappMessageServiceTest {
       routes.add(i.getArgument(0));
       return null;
     }).when(links).remember(anyString(), any());
+    org.mockito.Mockito.lenient().doAnswer(i -> {
+      routes.add(i.getArgument(0));
+      return null;
+    }).when(links).observe(anyString(), any());
+    org.mockito.Mockito.lenient().when(links.complete(anyString(), any())).thenReturn(true);
+    // Not when(...): a second setup would run the first one's answer with null arguments.
+    org.mockito.Mockito.lenient().doAnswer(i -> i.<java.util.function.Supplier<?>>getArgument(1).get())
+        .when(links).withBotLock(any(), any());
     org.mockito.Mockito.lenient().when(links.routed(anyString()))
         .thenAnswer(i -> routes.contains(i.getArgument(0)));
     org.mockito.Mockito.lenient().doAnswer(i -> {
       if (seen.add(i.getArgument(0))) {
         i.<Runnable>getArgument(2).run();
-        i.<java.util.function.Consumer<Link>>getArgument(3).accept(i.getArgument(1));
+        i.<Runnable>getArgument(3).run();
+        i.<java.util.function.Consumer<Link>>getArgument(4).accept(i.getArgument(1));
       }
       return null;
-    }).when(links).process(anyString(), any(), any(), any());
+    }).when(links).process(anyString(), any(), any(), any(), any());
     org.mockito.Mockito.lenient().when(clock.now()).thenReturn(NOW);
     when(links.byPhone(MANAGER_PHONE)).thenReturn(Optional.ofNullable(current));
     if (current != null) {
@@ -5574,7 +5585,7 @@ class IngestIncomingWhatsappMessageServiceTest {
           Map.of(), "summary", NOW)));
       chat.receive(tap(id, "OWNER_APPROVE:" + id));
     }
-    verify(settlements).settleWhatsapp(other.id(), managerThread.jid(), "second", true);
+    verify(settlements).admitWhatsapp(other.id(), managerThread.jid(), "second", true, link.verifiedAt());
     org.mockito.Mockito.verifyNoMoreInteractions(settlements);
     verifyNoInteractions(ai, pendingTurns, whatsapp);
   }
@@ -5588,10 +5599,10 @@ class IngestIncomingWhatsappMessageServiceTest {
     verifyNoInteractions(settlements);
     when(clock.now()).thenReturn(NOW.plusSeconds(6));
     when(links.touch(link, NOW.plusSeconds(6))).thenReturn(true);
-    chat.receive(managerText("2", "SÍ"));
-    chat.receive(managerText("3", "NO"));
-    verify(settlements).settleWhatsapp(BOT_ID, managerThread.jid(), "p", true);
-    verify(settlements).settleWhatsapp(BOT_ID, managerThread.jid(), "p", false);
+    chat.receive(new Incoming("2", MANAGER_PHONE, "SÍ", null, null, null, NOW.plusSeconds(6)));
+    chat.receive(new Incoming("3", MANAGER_PHONE, "NO", null, null, null, NOW.plusSeconds(6)));
+    verify(settlements).admitWhatsapp(BOT_ID, managerThread.jid(), "p", true, link.verifiedAt());
+    verify(settlements).admitWhatsapp(BOT_ID, managerThread.jid(), "p", false, link.verifiedAt());
     chat.receive(managerText("4", "/reset"));
     verify(proposals).decide("p", AssistantProposal.Status.CANCELLED, NOW.plusSeconds(6));
     assertThat(managerThread.contextCheckpointAt()).contains(NOW.plusSeconds(6));
@@ -5632,9 +5643,9 @@ class IngestIncomingWhatsappMessageServiceTest {
       // The work runs, then the commit fails.
       org.mockito.Mockito.doAnswer(i -> {
         i.<Runnable>getArgument(2).run();
-        i.<java.util.function.Consumer<Link>>getArgument(3).accept(i.getArgument(1));
+        i.<java.util.function.Consumer<Link>>getArgument(4).accept(i.getArgument(1));
         throw new IllegalStateException("commit");
-      }).when(links).process(anyString(), any(), any(), any());
+      }).when(links).process(anyString(), any(), any(), any(), any());
       assertThatThrownBy(() -> chat.receive(message)).hasMessage("commit");
       verifyNoInteractions(whatsapp, transcription);
     }
@@ -5775,5 +5786,118 @@ class IngestIncomingWhatsappMessageServiceTest {
     chat.receive(managerText("ask", "question"));
     assertThat(managerThread.messages()).hasSize(2);
     assertThat(BurstTail.split(managerThread.messages()).text()).isEqualTo("question");
+  }
+
+  @Test void managerIsPrivateOnAnOrdinaryAssistantNumber() {
+    var chat = managerChat(null, List.of());
+    assertThat(chat.privateEvent("ordinary", "+34 999", "in", NOW)).isTrue();
+    assertThat(chat.privateEvent("ordinary", "34999", "out", NOW)).isTrue();
+    assertThat(chat.privateEvent("ordinary", "34555", "visitor", NOW)).isFalse();
+    assertThat(chat.manages("meta", MANAGER_PHONE)).isFalse();
+  }
+
+  @Test void delayedMissingOrRetriedYesOnlyRedisplaysButtons() {
+    var chat = managerChat(link, List.of(first));
+    when(proposals.findPendingByThread(managerThread.id())).thenReturn(
+        List.of(proposal(managerThread, "p", 30)));
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("shown");
+    chat.receive(managerText("show", "YES"));
+    for (int i = 1; i <= 3; i++) {
+      Instant now = NOW.plusSeconds(30L * i);
+      when(clock.now()).thenReturn(now);
+      Instant at = i == 1 ? NOW.plusSeconds(1) : i == 2 ? null : now;
+      when(links.touch(link, at == null ? now : at)).thenReturn(true);
+      if (i == 3) when(links.retried(anyString())).thenReturn(true);
+      chat.receive(new Incoming("late" + i, MANAGER_PHONE, "YES", null, null, null, at));
+    }
+    verify(whatsapp, times(4)).sendReplyButtons(any(), any(), any(), any());
+    verifyNoInteractions(settlements);
+  }
+
+  @Test void transcriptionReloadsAfterResetAndCannotCrossReverification() {
+    var chat = managerChat(link, List.of(first));
+    managerThread.rememberFact("old", "forgotten", NOW.minusSeconds(1));
+    var fresh = Conversation.startManager(managerThread.id(), BOT_ID, managerThread.jid(),
+        NOW.minusSeconds(100));
+    fresh.resetAiContext(NOW.minusSeconds(1));
+    when(whatsapp.fetchAudioMedia("meta", "media")).thenReturn(new AudioMedia("bytes", "audio/ogg"));
+    when(transcription.transcribe("bytes", "audio/ogg")).thenAnswer(i -> {
+      when(conversations.findByBotIdAndJid(BOT_ID, managerThread.jid())).thenReturn(Optional.of(fresh));
+      return "new question";
+    }).thenAnswer(i -> {
+      when(links.byUser(OWNER)).thenReturn(Optional.of(new Link(OWNER, MANAGER_PHONE, NOW, NOW, BOT_ID)));
+      return "obsolete";
+    });
+    for (String id : List.of("one", "two")) {
+      chat.receive(new Incoming(id, MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"), null, null));
+    }
+    verify(conversations).saveOwnerPost(fresh);
+    verify(conversations, never()).save(managerThread);
+    assertThat(fresh.messages()).extracting(Message::content).containsExactly("new question");
+    assertThat(fresh.customerMemory()).isEmpty();
+    verify(pendingTurns).enqueue(eq(fresh.id()), eq(BOT_ID), any(), any(), any());
+  }
+
+  @Test void realHandshakeSendsNeitherRefusalNorUnlinkNoticeOnFailedCommit() {
+    var chat = managerChat(link, List.of(first));
+    when(links.active(anyString(), eq(NOW))).thenReturn(true);
+    when(links.unlink(eq(OWNER), eq(link), any())).thenReturn(Optional.of(link));
+    org.mockito.Mockito.lenient().when(users.findById(OWNER))
+        .thenReturn(Optional.of(User.newSignup(OWNER, Email.of("owner@example.test"), NOW)));
+    org.mockito.Mockito.doAnswer(i -> {
+      i.<Runnable>getArgument(2).run();
+      i.<java.util.function.Consumer<Link>>getArgument(4).accept(link);
+      throw new IllegalStateException("rollback");
+    }).when(links).process(anyString(), any(), any(), any(), any());
+    for (String text : List.of("ABCDE-23456", "/unlink")) {
+      assertThatThrownBy(() -> chat.receive(managerText(text, text))).hasMessage("rollback");
+    }
+    verify(links).active(anyString(), eq(NOW));
+    verify(links).unlink(eq(OWNER), eq(link), any());
+    verifyNoInteractions(securityMail, whatsapp);
+  }
+
+  @Test void heldOverflowTellsOwnerWithoutSilentlyDroppingTail() {
+    var initial = new Link(OWNER, MANAGER_PHONE, NOW, NOW, null);
+    var chat = managerChat(initial, List.of(first, other));
+    when(links.hold(initial, "overflow", NOW)).thenReturn(false);
+    chat.receive(managerText("limit", "overflow"));
+    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("4096"));
+    verifyNoInteractions(pendingTurns);
+  }
+
+  @Test void verifiedEmployeeNeverPublishesCustomerRelay() {
+    var bot = bot();
+    bot.linkAdminPhone("5511999999999", NOW);
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(bot));
+    when(processed.recordIfAbsent("relay:id")).thenReturn(true);
+    var publisher = org.mockito.Mockito.mock(com.expressai.application.port.out.WebhookEventPublisher.class);
+    new RelayInboundMessageService(bots, processed, publisher, clock).relay(
+        new com.expressai.application.port.in.RelayInboundWhatsappMessageUseCase.Command(
+            PHONE_NUMBER_ID, "id", "5511999999999", "private", null, null, NOW));
+    verifyNoInteractions(publisher);
+  }
+
+  @Test void proactiveFloodKeepsTheWholeUnansweredOwnerBurst() {
+    for (int i = 0; i < 22; i++) {
+      managerThread.appendUserMessage(MessageId.of("q" + i), "question", NOW.plusSeconds(i));
+    }
+    for (int i = 0; i < 30; i++) {
+      managerThread.appendAssistantMessage(MessageId.of("a" + i), "alert", NOW.plusSeconds(30 + i),
+          com.expressai.domain.enums.MessageOrigin.PROACTIVE);
+    }
+    var turn = BurstTail.split(managerThread.recentMessagesForAiContext(20));
+    assertThat(turn.text().lines().count()).isEqualTo(22);
+    assertThat(turn.historyForAi()).hasSize(20);
+  }
+
+  @Test void voiceBudgetLookupFailureLeavesRouteRetryable() {
+    var chat = managerChat(link, List.of(first));
+    service.setSpendGuard(id -> { throw new IllegalStateException("budget unavailable"); });
+    var voice = new Incoming("voice", MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"),
+        null, null);
+    assertThatThrownBy(() -> chat.receive(voice)).hasMessage("budget unavailable");
+    verify(links, never()).complete(anyString(), any());
+    verifyNoInteractions(whatsapp, transcription, pendingTurns);
   }
 }

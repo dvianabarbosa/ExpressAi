@@ -102,6 +102,9 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
 
   private Destination destination(Bot bot, Conversation thread) {
     if (!thread.isManager()) {
+      if (thread.isOwnerAdmin() && !lines.admitEmployee(bot, thread)) {
+        throw new IllegalStateException("employee link revoked");
+      }
       return new Destination(bot.whatsappPhoneNumberId().orElseThrow(), thread.jid());
     }
     return account(lines.manager(bot, thread).orElseThrow().phone());
@@ -165,9 +168,10 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       return thread.isManager() ? sent(thread.jid(), id) : id;
     }
     if (!thread.isManager()) {
-      return whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(), text);
+      Destination to = destination(bot, thread);
+      return whatsapp.sendText(to.id(), to.jid(), text);
     }
-    return sendChunks(bot, thread, text, 0, ignored -> {});
+    return sendChunks(bot, thread, text, 0, null);
   }
 
   public String sendChunks(Bot bot, Conversation thread, String text, int offset,
@@ -179,9 +183,22 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       String chunk = OwnerLines.clip(text, 4096 - prefix.length());
       Destination to = destination(bot, thread);
       last = whatsapp.sendText(to.id(), to.jid(), prefix + chunk);
-      sent(thread.jid(), last);
       offset += chunk.length();
-      accepted.accept(offset);
+      if (accepted == null) {
+        sent(thread.jid(), last);
+      } else {
+        String id = last;
+        int next = offset;
+        try {
+          lines.withBotLock(bot, () -> {
+            sent(thread.jid(), id);
+            accepted.accept(next);
+            return next;
+          });
+        } catch (RuntimeException failure) {
+          throw new AcceptedChunkFailure(failure);
+        }
+      }
       text = text.substring(chunk.length());
     }
     return last;
@@ -192,7 +209,13 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
   }
 
   public static boolean fits(Conversation thread, TemplateSummary template, int bodyParams) {
-    return template.headerParamCount() == 0
+    return (template.headerFormat() == null || "TEXT".equalsIgnoreCase(template.headerFormat()))
+        && template.headerParamCount() == 0
         && template.bodyParamCount() == bodyParams + (thread.isManager() ? 1 : 0);
+  }
+
+  /** The provider accepted the chunk. A rollback must leave the delivery claim in place. */
+  public static final class AcceptedChunkFailure extends RuntimeException {
+    private AcceptedChunkFailure(RuntimeException cause) { super(cause); }
   }
 }

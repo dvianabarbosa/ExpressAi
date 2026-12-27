@@ -66,4 +66,10 @@ public class BotAdminLinkCodeRepositoryAdapter implements BotAdminLinkCodeReposi
   public void delete(BotId botId) {
     jpa.deleteById(botId.value());
   }
+
+  @Override
+  @org.springframework.transaction.annotation.Transactional
+  public boolean consumePending(PendingConfirmation pending, String hash, Instant now) {
+    return jpa.consumePending(pending.botId().value(), pending.phoneDigits(), hash, now) == 1;
+  }
 }

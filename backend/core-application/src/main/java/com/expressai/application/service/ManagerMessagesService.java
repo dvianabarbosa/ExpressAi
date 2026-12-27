@@ -24,10 +24,8 @@ import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.valuetype.WhatsappJid;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -82,14 +80,23 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     return matches(phoneNumberId) && phone != null && links.byPhone(phone).isPresent();
   }
 
+  @Override public boolean selfChat(String id, String phone) {
+    return matches(id) && shared() && number.number().equals(PhoneNumbers.digitsOnly(phone));
+  }
+
+  @Override public void observeWaba(String wabaId) {
+    links.retainWaba(wabaId);
+  }
+
   @Override public boolean privateEvent(String phoneNumberId, String phone, String id, Instant at) {
-    if (!matches(phoneNumberId)) return false;
     String digits = PhoneNumbers.digitsOnly(phone);
-    if (digits == null || number.number().equals(digits)) return true;
+    if (number.available() && number.number().equals(digits)) return true;
     String hash = id == null ? null : LinkTokens.sha256Hex(id);
-    if (hash != null && links.routed(hash)) return true;
-    if (!manages(phoneNumberId, digits) && !links.past(digits, at)) return false;
-    if (hash != null) links.remember(hash, null);
+    if (!matches(phoneNumberId)) return links.protectedEvent(phoneNumberId, digits, hash, at);
+    if (digits == null || (hash != null && links.routed(hash))) return true;
+    Link current = links.byPhone(digits).orElse(null);
+    if (current == null && !links.past(digits, at)) return false;
+    if (hash != null) links.observe(hash, current);
     return true;
   }
 
@@ -129,27 +136,32 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       return true;
     }
     links.remember(hash, link);
-    // Nothing leaves this server inside the transaction: a rollback would forget that it was sent
-    // and the retry would do it again. So the claim commits first and each effect runs once.
-    List<Runnable> held = new ArrayList<>();
-    List<Runnable> effects = new ArrayList<>();
-    try {
-      links.process(hash, link, () -> {
-        if (!links.touch(link, at)) throw new IllegalStateException("manager touch failed");
-        if (at.isAfter(now.minusSeconds(86400)) || link.inbound().isAfter(now.minusSeconds(86400))) {
-          var bots = lines.owned(link.userId());
-          if (!unlink(message) || forward(bots, message) != null) {
-            held.add(() -> flush(link, bots, now));
-          }
-        }
-      }, current -> respond(current, phone, message, now, effects));
-    } finally {
-      held.forEach(Runnable::run);
+    Effects effects = new Effects();
+    links.process(hash, link, () -> {
+      if (!links.touch(link, at)) throw new IllegalStateException("manager touch failed");
+    }, () -> {
+      if (lines.current(link) && (at.isAfter(now.minusSeconds(86400))
+          || link.inbound().isAfter(now.minusSeconds(86400)))) {
+        var bots = lines.owned(link.userId());
+        if (!unlink(message) || forward(bots, message) != null) flush(link, bots, now);
+      }
+    }, current -> {
+      respond(hash, current, phone, message, now, effects);
+      // Durable work, including reset, unlink and admission to EXECUTING, is the effect.
+      if (effects.deferred == null) links.complete(hash, current);
+    });
+    Runnable effect = effects.afterCommit;
+    if (effects.deferred != null) {
+      // Until this compare-and-set, a redelivery can rebuild the effect from its own payload.
+      effect = effects.deferred.get();
+      if (!lines.current(link) || !links.complete(hash, link)) return true;
     }
+    if (effect == null) return true;
     try {
-      effects.forEach(Runnable::run);
+      effect.run();
     } catch (RuntimeException failure) {
-      log.log(Level.WARNING, "[manager] effect failed", failure);
+      log.log(java.util.logging.Level.WARNING, "[manager] effect failed", failure);
+      if (!lines.current(link)) return true;
       // Never retried: it may have happened.
       delivery.fixed(phone, say(language(lines.owned(link.userId())),
           "Algo ha fallado. Antes de repetirlo, comprueba en el panel si se ha hecho.",
@@ -157,6 +169,13 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
           "Alguna cosa ha fallat. Abans de repetir-ho, comprova en el tauler si s’ha fet."));
     }
     return true;
+  }
+
+  private static final class Effects {
+    Runnable afterCommit;
+    java.util.function.Supplier<Runnable> deferred;
+
+    void defer(Runnable action) { deferred = () -> action; }
   }
 
   private static boolean unlink(Incoming message) {
@@ -172,18 +191,34 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
   }
 
   /** Runs in the claim's transaction. Whatever sends, calls a service or acts goes to effects. */
-  private void respond(Link link, String phone, Incoming message, Instant now,
-      List<Runnable> effects) {
+  private void respond(String hash, Link link, String phone, Incoming message, Instant now,
+      Effects effects) {
     List<Bot> bots = lines.owned(link.userId());
     String action = message.action();
     String text = message.text() == null ? "" : message.text().strip();
     String command = text.toLowerCase(Locale.ROOT);
     String lang = language(bots);
+    var deferred = links.deferred(hash);
+    if (deferred.isPresent()) {
+      if ("picker".equals(deferred.get())) {
+        effects.defer(() -> picker.show(link, bots, "", message.voice() != null));
+      } else if ("buttons".equals(deferred.get())) {
+        bots.stream().filter(b -> b.id().equals(link.active())).findFirst().ifPresent(b ->
+            effects.defer(ingest.redisplay(b, lines.open(b, link).orElseThrow(), now)));
+      } else if (deferred.get().startsWith("ask:")) {
+        bots.stream().filter(b -> b.id().value().equals(deferred.get().substring(4)))
+            .findFirst().ifPresent(b -> greet(link, b, effects));
+      }
+      return;
+    }
     Bot forward = forward(bots, message);
     if (forward == null && unlink(message)) {
-      handshake.unlink(link.userId(), link);
-      effects.add(() -> delivery.fixed(phone, say(lang, "Teléfono desvinculado.", "Phone unlinked.",
-          "Telèfon desvinculat.")));
+      Runnable notice = handshake.unlink(link.userId(), link);
+      effects.afterCommit = () -> {
+        notice.run();
+        delivery.fixed(phone, say(lang, "Teléfono desvinculado.", "Phone unlinked.",
+            "Telèfon desvinculat."));
+      };
       return;
     }
     if (forward != null) {
@@ -198,28 +233,32 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
         bots.stream().filter(b -> action.equals(ManagerPicker.PICK + ManagerPicker.key(b)))
             .findFirst().ifPresent(b -> select(link, b, message, now, effects));
       } else if (action.startsWith(ManagerPicker.MORE)) {
-        effects.add(() ->
+        effects.defer(() ->
             picker.show(link, bots, action.substring(ManagerPicker.MORE.length()), false));
       } else {
-        effects.add(() -> settle(link, bots, action));
+        settle(link, bots, action, effects);
       }
       return;
     }
 
-    if (handshake.handle(phone, link, text, now)) return;
+    Runnable refusal = handshake.refusal(link, text, now);
+    if (refusal != null) {
+      effects.defer(refusal);
+      return;
+    }
     if (bots.isEmpty()) {
-      effects.add(() -> delivery.fixed(phone,
+      effects.defer(() -> delivery.fixed(phone,
           "Crea un asistente en el panel. / Create an assistant here.\n" + base + "/dashboard"));
       return;
     }
     if (command.equals("/bots") || command.equals("/asistentes")) {
-      effects.add(() -> picker.show(link, bots, "", false));
+      effects.defer(() -> picker.show(link, bots, "", false));
       return;
     }
-    Bot active = bots.size() == 1 ? bots.get(0)
-        : bots.stream().filter(b -> b.id().equals(link.active())).findFirst().orElse(null);
+    Bot active = bots.stream().filter(b -> b.id().equals(link.active())).findFirst().orElse(null);
+    if (link.active() != null && active == null) return;
     if (command.equals("/reset")) {
-      if (active == null) effects.add(() -> picker.show(link, bots, "", false));
+      if (active == null) effects.defer(() -> picker.show(link, bots, "", false));
       else answer(link, active, message, text, now, effects);
       return;
     }
@@ -230,7 +269,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
         return;
       }
       if (named.size() > 1) {
-        effects.add(() -> picker.show(link, bots, "", false));
+        effects.defer(() -> picker.show(link, bots, "", false));
         return;
       }
     }
@@ -238,40 +277,54 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       if (!text.isBlank() && !links.hold(link, text, now)) {
         var current = links.byUser(link.userId()).filter(l -> link.phone().equals(l.phone())
             && link.verifiedAt().equals(l.verifiedAt())).orElseThrow();
+        if (current.active() == null) {
+          effects.defer(() -> delivery.fixed(phone, say(lang,
+              "Límite de 4096 caracteres. He conservado lo anterior. Elige un asistente y reenvía el último mensaje.",
+              "4096 character limit. I kept the earlier text. Choose an assistant and resend the last message.",
+              "Límit de 4096 caràcters. He conservat el text anterior. Tria un assistent i reenvia l’últim missatge.")));
+          return;
+        }
         Bot selected = bots.stream().filter(b -> b.id().equals(current.active()))
             .findFirst().orElseThrow();
         answer(current, selected, message, text, now, effects);
         return;
       }
-      effects.add(() -> picker.show(link, bots, "", message.voice() != null));
+      links.defer(hash, "picker");
+      effects.defer(() -> picker.show(link, bots, "", message.voice() != null));
       return;
     }
     answer(link, active, message, text, now, effects);
   }
 
-  private void settle(Link link, List<Bot> bots, String action) {
+  private void settle(Link link, List<Bot> bots, String action, Effects effects) {
     boolean yes = action.startsWith(OwnerProposalButtons.APPROVE);
     if (!yes && !action.startsWith(OwnerProposalButtons.DECLINE)) return;
     String id = action.substring(action.indexOf(':') + 1);
     proposals.findById(id).ifPresent(p -> bots.stream().filter(b -> b.id().equals(p.botId()))
         .findFirst().ifPresent(bot -> {
-          try (var scope = SpendAttribution.forBot(bot.id().value())) {
-            decisions.settleWhatsapp(bot.id(), WhatsappJid.ofManager(link.phone()), id, yes);
-          }
+          Runnable admitted = decisions.admitWhatsapp(bot.id(), WhatsappJid.ofManager(link.phone()),
+              id, yes, link.verifiedAt());
+          if (admitted != null) effects.afterCommit = scoped(bot, admitted);
         }));
   }
 
-  private void select(Link link, Bot bot, Incoming message, Instant now, List<Runnable> effects) {
+  private void select(Link link, Bot bot, Incoming message, Instant now, Effects effects) {
     if (!bot.ownerId().equals(link.userId())) return;
     links.choose(link, bot.id(), now).ifPresent(choice -> {
       if (choice.text() != null) {
-        answer(link, bot, message, choice.text(), now, effects);
+        // A held question is never a fresh command or approval. Enqueue and consume atomically.
+        ingest.managerQuestion(bot, lines.open(bot, link).orElseThrow(), choice.text(), now);
       } else {
-        lines.open(bot, link).ifPresent(thread -> effects.add(() ->
-            delivery.send(bot, thread, say(bot.language(),
-                "¿En qué te ayudo?", "How can I help?", "En què et puc ajudar?"))));
+        links.defer(LinkTokens.sha256Hex(message.id()), "ask:" + bot.id().value());
+        greet(link, bot, effects);
       }
     });
+  }
+
+  private void greet(Link link, Bot bot, Effects effects) {
+    lines.open(bot, link).ifPresent(thread -> effects.defer(() ->
+        delivery.send(bot, thread, say(bot.language(),
+            "¿En qué te ayudo?", "How can I help?", "En què et puc ajudar?"))));
   }
 
   private void flush(Link link, List<Bot> bots, Instant now) {
@@ -287,23 +340,37 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
   }
 
   private void answer(Link link, Bot bot, Incoming message, String text, Instant now,
-      List<Runnable> effects) {
+      Effects effects) {
     if (!bot.ownerId().equals(link.userId())) return;
     Conversation thread = lines.open(bot, link).orElseThrow();
-    // A question is only stored and queued, so it commits with the claim.
     if (IngestIncomingWhatsappMessageService.onlyQueues(text, message.voice())) {
-      ask(bot, thread, message, text, now);
+      ingest.managerQuestion(bot, thread, text, now);
+      return;
+    }
+    Instant sent = message.receivedAt();
+    boolean ordered = !message.retry() && sent != null && sent.isAfter(link.inbound())
+        && !links.retried(LinkTokens.sha256Hex(message.id()))
+        && links.byUser(link.userId()).filter(l -> !l.inbound().isAfter(sent)
+            && (l.active() == null || bot.id().equals(l.active()))).isPresent();
+    var command = new IngestCommand(number.phoneId(), message.id(), thread.jid(), false, text,
+        message.voice(), null, null, null, null, null, null, null, null, null,
+        message.quotedId(), ordered ? sent : null);
+    if (message.voice() != null) {
+      effects.deferred = () -> scoped(bot, ingest.prepareManagerVoice(bot, link, command));
     } else {
-      effects.add(() -> ask(bot, thread, message, text, now));
+      Runnable admitted = ingest.managerText(bot, link, thread, command, text, now, action -> {
+        if (!text.isBlank()) links.defer(LinkTokens.sha256Hex(message.id()), "buttons");
+        effects.defer(scoped(bot, action));
+      });
+      if (admitted != null) effects.afterCommit = scoped(bot, admitted);
     }
   }
 
-  private void ask(Bot bot, Conversation thread, Incoming message, String text, Instant now) {
-    try (var scope = SpendAttribution.forBot(bot.id().value())) {
-      ingest.managerMessage(bot, thread,
-          new IngestCommand(number.phoneId(), message.id(), thread.jid(), false, text,
-              message.voice(), null, null, null, null, null, null, null, null, null,
-              message.quotedId()), now);
-    }
+  private static Runnable scoped(Bot bot, Runnable action) {
+    return () -> {
+      try (var scope = SpendAttribution.forBot(bot.id().value())) {
+        action.run();
+      }
+    };
   }
 }

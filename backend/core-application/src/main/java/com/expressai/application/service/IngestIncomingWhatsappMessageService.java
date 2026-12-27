@@ -62,6 +62,7 @@ import com.expressai.application.port.out.CalendarGateway;
 import com.expressai.application.port.out.CalendarGateway.CalendarEvent;
 import com.expressai.application.port.out.CalendarGateway.NewEvent;
 import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.ManagerLinks.Link;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.DailyManualOrderRepository;
 import com.expressai.application.port.out.DailyOrderPledgeRepository;
@@ -400,7 +401,7 @@ public final class IngestIncomingWhatsappMessageService
       if (!command.fromMe() && isLiveAdminLine(bot, command.remoteJid())
           && payload.startsWith(prefix) && payload.length() > prefix.length()
           && proposals.settleWhatsapp(bot.id(), command.remoteJid(), payload.substring(prefix.length()),
-              approve)) {
+              approve, bot.adminPhoneVerifiedAt().orElseThrow())) {
         return IngestResult.REPLIED;
       }
       System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,
@@ -833,7 +834,8 @@ public final class IngestIncomingWhatsappMessageService
 
     if (bot.hasVerifiedAdminPhone() && senderDigits.equals(bot.adminPhone().orElse(null))) {
       flushOwner(bot, conversation, now);
-      return Optional.of(ownerMessage(bot, command, conversation, text, typed, now));
+      return Optional.of(ownerMessage(bot, command, conversation, text, typed, now,
+          bot.adminPhoneVerifiedAt().orElseThrow()));
     }
     return Optional.empty();
   }
@@ -845,28 +847,83 @@ public final class IngestIncomingWhatsappMessageService
     webChat.flushHeld(bot, conversation, now);
   }
 
-  /** Only called after authentication and selection, within the selected bot's spend scope. */
-  void managerMessage(Bot bot, Conversation thread, IngestCommand command, Instant now) {
-    if (ownerDelivery.lines().manager(bot, thread).isEmpty()) return;
-    boolean voice = command.audio() != null;
-    if (voice && !spendGuard.canSpend(bot.id().value(), AiProvider.OPENAI)) {
-      ownerDelivery.post(bot, thread, ManagerText.say(bot.language(),
-          "Has agotado la asignación mensual de IA. Revisa tu plan en el panel.",
-          "Your monthly AI allowance is used up. Check your plan in the dashboard.",
-          "Has esgotat l’assignació mensual d’IA. Revisa el pla al tauler."), now, false);
-      return;
-    }
-    String text = resolveText(command, bot);
+  void managerQuestion(Bot bot, Conversation thread, String text, Instant now) {
+    thread.appendUserMessage(MessageId.of(ids.newId()), text, now);
+    conversations.saveOwnerPost(thread);
+    deferOrRun(bot, thread, text, now, false);
+  }
+
+  Runnable prepareManagerVoice(Bot bot, Link link, IngestCommand command) {
+    boolean capped = !spendGuard.canSpend(bot.id().value(), AiProvider.OPENAI);
+    return () -> managerVoice(bot, link, command, capped);
+  }
+
+  /** Transcription can outlive a reset or an entire link. Only retain the identity across it. */
+  private void managerVoice(Bot bot, Link link, IngestCommand command, boolean capped) {
+    var lines = ownerDelivery.lines();
+    String text = capped ? null : resolveText(command, bot);
+    Runnable afterCommit = lines.withBotLock(bot, () -> {
+      var thread = lines.open(bot, link).orElse(null);
+      if (thread == null) return null;
+      Instant at = clock.now();
+      if (capped) {
+        return () -> ownerDelivery.post(bot, thread, ManagerText.say(bot.language(),
+            "Has agotado la asignación mensual de IA. Revisa tu plan en el panel.",
+            "Your monthly AI allowance is used up. Check your plan in the dashboard.",
+            "Has esgotat l’assignació mensual d’IA. Revisa el pla al tauler."), at, false);
+      }
+      return managerText(bot, link, thread, command, text, at, null);
+    });
+    if (afterCommit != null && lines.current(link)) afterCommit.run();
+  }
+
+  /** Called with the bot locked. Never deliver or run an admitted proposal here. */
+  Runnable managerText(Bot bot, Link link,
+      Conversation thread, IngestCommand command, String text, Instant at,
+      java.util.function.Consumer<Runnable> defer) {
     if (text == null || text.isBlank()) {
-      ownerDelivery.post(bot, thread, ManagerText.say(bot.language(),
+      Runnable unreadable = () -> ownerDelivery.post(bot, thread, ManagerText.say(bot.language(),
           "No he podido leer el mensaje. Escríbelo, por favor.",
           "I couldn't read the message. Please type it.",
-          "No he pogut llegir el missatge. Escriu-lo, per favor."), now, false);
-      return;
+          "No he pogut llegir el missatge. Escriu-lo, per favor."), at, false);
+      if (defer == null) return unreadable;
+      defer.accept(unreadable);
+      return null;
     }
-    if (ownerDelivery.lines().manager(bot, thread).isPresent()) {
-      ownerMessage(bot, command, thread, text, !voice, now);
+    boolean voice = command.audio() != null;
+    if (!voice && isResetCommand(text)) {
+      String reply = resetReply(bot, thread, text, at);
+      conversations.save(thread);
+      return () -> ownerDelivery.post(bot, thread, reply, at, false);
     }
+    if (isConfirmation(text) || "NO".equalsIgnoreCase(text.strip())) {
+      var waiting = decisions.waiting(thread, at);
+      if (!waiting.isEmpty()) {
+        thread.appendUserMessage(MessageId.of(ids.newId()), text, at);
+        conversations.saveOwnerPost(thread);
+        if (voice) return () -> proposalButtons.remindAfterVoice(bot, thread);
+        if (!canDecide(thread, command, waiting, at)) {
+          defer.accept(() -> proposalButtons.show(bot, thread, waiting));
+          return null;
+        }
+        return proposals.admitWhatsapp(bot.id(), thread.jid(), waiting.get(0).id(),
+            isConfirmation(text), link.verifiedAt());
+      }
+    }
+    managerQuestion(bot, thread, text, at);
+    return null;
+  }
+
+  Runnable redisplay(Bot bot, Conversation thread, Instant at) {
+    var waiting = decisions.waiting(thread, at);
+    return () -> proposalButtons.show(bot, thread, waiting);
+  }
+
+  private boolean canDecide(Conversation conversation, IngestCommand command,
+      List<AssistantProposal> waiting, Instant now) {
+    return waiting.size() == 1 && proposalButtons.wasShown(waiting.get(0), conversation,
+        command.providerTime())
+        && waiting.get(0).createdAt().isAfter(now.minus(Duration.ofMinutes(10)));
   }
 
   /** Once a website forward has matched, even a failed relay must never execute as a command. */
@@ -880,7 +937,7 @@ public final class IngestIncomingWhatsappMessageService
   }
 
   private IngestResult ownerMessage(Bot bot, IngestCommand command, Conversation conversation,
-      String text, boolean typed, Instant now) {
+      String text, boolean typed, Instant now, Instant verifiedAt) {
     // A swipe-reply to a web chat forward is the owner answering a website visitor, not
     // talking to the agent (§4): record it on the thread — it keeps the 24h window honest —
     // relay it, and leave all proposals waiting. Other quotes flow on unchanged.
@@ -905,9 +962,8 @@ public final class IngestIncomingWhatsappMessageService
           return IngestResult.REPLIED;
         }
         conversations.save(conversation);
-        if (waiting.size() == 1 && proposalButtons.wasShown(waiting.get(0), conversation)
-            && waiting.get(0).createdAt().isAfter(now.minus(Duration.ofMinutes(10)))) {
-          proposals.settleWhatsapp(bot.id(), command.remoteJid(), waiting.get(0).id(), yes);
+        if (canDecide(conversation, command, waiting, now)) {
+          proposals.settleWhatsapp(bot.id(), command.remoteJid(), waiting.get(0).id(), yes, verifiedAt);
         } else {
           proposalButtons.show(bot, conversation, waiting);
         }
@@ -959,6 +1015,10 @@ public final class IngestIncomingWhatsappMessageService
   /** Checkpoint both command and confirmation at the reset instant. */
   private IngestResult resetOwnerContext(
       Bot bot, IngestCommand command, Conversation conversation, String text, Instant now) {
+    return sendDeterministicText(bot, command, conversation, resetReply(bot, conversation, text, now), now);
+  }
+
+  private String resetReply(Bot bot, Conversation conversation, String text, Instant now) {
     claimAsOwnerThread(conversation, now);
     int declined = decisions.declineWhatsapp(bot, conversation, now);
     String prefix = declined == 0 ? "" : botSpeaksEnglish(bot)
@@ -975,7 +1035,7 @@ public final class IngestIncomingWhatsappMessageService
       prefix = declined == 0 ? "" : "Propostes rebutjades: " + declined + ".\n\n";
       reply = "🧹 Memòria esborrada. Comence de zero.";
     }
-    return sendDeterministicText(bot, command, conversation, prefix + reply, now);
+    return prefix + reply;
   }
 
   private static boolean isResetCommand(String text) {
@@ -1561,8 +1621,10 @@ public final class IngestIncomingWhatsappMessageService
         .orElseGet(() -> {
           Conversation started =
               Conversation.start(ConversationId.of(ids.newId()), bot.id(), jid, now);
-          webhookEvents.publish(
-              bot.id(), WebhookEventType.CUSTOMER_CREATED, WebhookPayloads.customer(started));
+          if (!isLiveAdminLine(bot, jid)) {
+            webhookEvents.publish(
+                bot.id(), WebhookEventType.CUSTOMER_CREATED, WebhookPayloads.customer(started));
+          }
           return started;
         });
   }
@@ -1728,7 +1790,8 @@ public final class IngestIncomingWhatsappMessageService
     com.expressai.domain.entity.Message replyMsg =
         conversation.appendAssistantMessage(MessageId.of(ids.newId()), reply, now);
     conversations.save(conversation);
-    String sentId = conversation.isOwnerAdmin()
+    String sentId = conversation.isManager()
+        || (conversation.isOwnerAdmin() && isLiveAdminLine(bot, command.remoteJid()))
         ? ownerDelivery.send(bot, conversation, reply)
         : whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), command.remoteJid(), reply);
     if (sentId != null) {

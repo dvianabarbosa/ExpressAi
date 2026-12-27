@@ -10,6 +10,7 @@ import com.expressai.application.port.out.ManagerLinks.Link;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.id.ConversationId;
+import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
 import com.expressai.domain.valuetype.WhatsappJid;
 import java.time.Instant;
@@ -178,7 +179,18 @@ public class OwnerLines {
         && sender.equals(b.whatsappPhoneNumberId())).isPresent();
   }
 
-  public String withBotLock(Bot bot, java.util.function.Supplier<String> action) {
+  public <T> T withBotLock(BotId id, java.util.function.Supplier<T> action) {
+    return links.withBotLock(id, action);
+  }
+
+  public <T> T withBotLock(Bot bot, java.util.function.Supplier<T> action) {
     return links.withBotLock(bot.id(), action);
+  }
+
+  /** Admission is serialized with unlink. Meta runs after the transaction ends. */
+  boolean admitEmployee(Bot bot, Conversation thread) {
+    return bound(bot, thread) && links.admitEmployee(bot.id(),
+        bot.whatsappPhoneNumberId().orElseThrow(), bot.adminPhone().orElseThrow(),
+        bot.adminPhoneVerifiedAt().orElseThrow());
   }
 }

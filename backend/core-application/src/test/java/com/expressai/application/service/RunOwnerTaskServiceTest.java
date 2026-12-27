@@ -160,6 +160,10 @@ class RunOwnerTaskServiceTest {
   void startQueuesSubmitsAndWordsTheResult() {
     when(tasks.findActiveByConversation(CONV_ID)).thenReturn(Optional.empty());
     when(rateLimits.incrementToday("owner-tasks", BOT_ID.value())).thenReturn(1L);
+    org.mockito.Mockito.doAnswer(i -> {
+      i.<Runnable>getArgument(0).run();
+      return null;
+    }).when(tasks).afterCommit(any());
     when(ids.newId()).thenReturn("t-new");
     when(tasks.claimForRun(OwnerTaskId.of("t-new"), NOW)).thenReturn(false); // stop the inline run
 
@@ -588,5 +592,21 @@ class RunOwnerTaskServiceTest {
     service.run(TASK_ID);
     verify(whatsapp, never()).sendText(eq("PN_1"), any(), any());
     verify(whatsapp).sendText(eq("manager"), eq(OwnerFixtures.OWNER), any());
+  }
+
+  @Test void acceptedChunkIsNeverReleasedOnProgressFailure() {
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
+        conversations, delivery, ids, rateLimits, clock, 5, 12, 480, 15);
+    thread = OwnerFixtures.managerThread(bot, CONV_ID, NOW);
+    task.start(NOW);
+    task.complete("report", NOW);
+    when(tasks.findUndeliveredByConversation(CONV_ID)).thenAnswer(i ->
+        task.deliveredAt().isEmpty() ? List.of(task) : List.of());
+    org.mockito.Mockito.doThrow(new IllegalStateException()).when(tasks).advanceReport(TASK_ID, 6);
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isZero();
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isZero();
+    verify(tasks, never()).releaseDelivery(any(), any());
+    verify(whatsapp).sendText(eq("manager"), any(), any());
   }
 }

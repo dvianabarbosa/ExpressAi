@@ -43,7 +43,7 @@ class DisconnectWhatsappNumberServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new DisconnectWhatsappNumberService(bots, subscription, clock, OwnerFixtures.OFF);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, OwnerFixtures.OFF, org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class));
   }
 
   /** A bot connected in coexistence mode with a WABA and phone number bound. */
@@ -150,12 +150,32 @@ class DisconnectWhatsappNumberServiceTest {
 
   @Test void managerKeepsSubscriptionAndRepairsItWithoutBots() {
     var manager = new ManagerNumber("PNID_1", "34999", "WABA_1", BOT.value());
-    service = new DisconnectWhatsappNumberService(bots, subscription, clock, manager);
+    var links = org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, manager, links);
     when(bots.findById(BOT)).thenReturn(Optional.of(connectedBot()));
     when(clock.now()).thenReturn(NOW);
     service.disconnect(cmd());
     verify(subscription, never()).unsubscribeApp(any());
-    new CheckWabaSubscriptionsService(bots, subscription, manager).run();
+    new CheckWabaSubscriptionsService(bots, subscription, manager, links).run();
+    verify(subscription).subscribeApp("WABA_1");
+  }
+
+  @Test void disconnectingLastSiblingPreservesLearnedManagerWaba() {
+    var manager = new ManagerNumber("PNID_1", "34999", "", BOT.value());
+    var links = org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, manager, links);
+    when(clock.now()).thenReturn(NOW);
+    when(bots.findById(BOT)).thenReturn(Optional.of(connectedBot()));
+    service.disconnect(cmd());
+    verify(links).retainWaba("WABA_1");
+    var other = Bot.create(BotId.of("other"), OWNER, "Other", "p", NOW);
+    other.setWhatsappBusinessAccountId("WABA_1", NOW);
+    other.attachWhatsappPhoneNumber("PNID_2", null, NOW);
+    when(bots.findById(other.id())).thenReturn(Optional.of(other));
+    when(links.managerWaba()).thenReturn(Optional.of("WABA_1"));
+    service.disconnect(new Command(OWNER, other.id()));
+    verify(subscription, never()).unsubscribeApp(any());
+    new CheckWabaSubscriptionsService(bots, subscription, manager, links).run();
     verify(subscription).subscribeApp("WABA_1");
   }
 }

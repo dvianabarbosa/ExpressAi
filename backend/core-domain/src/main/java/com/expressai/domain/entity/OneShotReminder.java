@@ -17,6 +17,7 @@ import java.util.Optional;
  *  instruction is the WHAT, the LLM picks the HOW. */
 public final class OneShotReminder {
 
+  private final boolean owner;
   private final OneShotReminderId id;
   private final ConversationId conversationId;
   private Instant fireAt;
@@ -32,7 +33,8 @@ public final class OneShotReminder {
       String instruction,
       String menuDish,
       Instant createdAt,
-      Instant firedAt) {
+      Instant firedAt, boolean owner) {
+    this.owner = owner;
     this.id = Objects.requireNonNull(id, "id");
     this.conversationId = Objects.requireNonNull(conversationId, "conversationId");
     this.fireAt = Objects.requireNonNull(fireAt, "fireAt");
@@ -49,10 +51,15 @@ public final class OneShotReminder {
       String instruction,
       String menuDish,
       Instant now) {
+    return create(id, conversationId, fireAt, instruction, menuDish, now, false);
+  }
+
+  public static OneShotReminder create(OneShotReminderId id, ConversationId conversationId,
+      Instant fireAt, String instruction, String menuDish, Instant now, boolean owner) {
     if (fireAt.isBefore(now)) {
       throw new IllegalArgumentException("fireAt must not be in the past");
     }
-    return new OneShotReminder(id, conversationId, fireAt, instruction, menuDish, now, null);
+    return new OneShotReminder(id, conversationId, fireAt, instruction, menuDish, now, null, owner);
   }
 
   public static OneShotReminder rehydrate(
@@ -62,9 +69,9 @@ public final class OneShotReminder {
       String instruction,
       String menuDish,
       Instant createdAt,
-      Instant firedAt) {
+      Instant firedAt, boolean owner) {
     return new OneShotReminder(
-        id, conversationId, fireAt, instruction, menuDish, createdAt, firedAt);
+        id, conversationId, fireAt, instruction, menuDish, createdAt, firedAt, owner);
   }
 
   public void markFired(Instant now) {
@@ -85,6 +92,7 @@ public final class OneShotReminder {
     this.fireAt = Objects.requireNonNull(newFireAt, "newFireAt");
   }
 
+  public boolean forOwner() { return owner; }
   public boolean isFired() { return firedAt != null; }
 
   public OneShotReminderId id() { return id; }

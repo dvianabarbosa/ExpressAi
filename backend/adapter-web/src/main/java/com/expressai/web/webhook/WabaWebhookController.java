@@ -144,6 +144,7 @@ public class WabaWebhookController {
         String phoneNumberId = value.metadata == null ? null : value.metadata.phone_number_id;
         String displayPhone = value.metadata == null ? null : value.metadata.display_phone_number;
         boolean reserved = manager.matches(phoneNumberId);
+        if (reserved && entry.id != null) route(null, () -> manager.observeWaba(entry.id));
         if (reserved && !manager.shared() && !"messages".equals(change.field)) continue;
         switch (change.field) {
           case "messages" -> {
@@ -152,13 +153,21 @@ public class WabaWebhookController {
                 if (message == null) continue;
                 String name = contactName(value.contacts, message.from);
                 if (reserved) {
+                  var attempted = new java.util.concurrent.atomic.AtomicBoolean();
                   route(message.id, () -> {
-                    if (!handleManager(phoneNumberId, message) && manager.shared()) {
+                    if (!handleManager(phoneNumberId, message, attempted.getAndSet(true))
+                        && manager.shared()) {
                       handleSingle(phoneNumberId, displayPhone, message, name);
                     }
                   });
                 } else {
-                  handleSingle(phoneNumberId, displayPhone, message, name);
+                  route(message.id, () -> {
+                    Instant at = parseEpochSeconds(message.timestamp);
+                    if (manager.privateEvent(phoneNumberId, message.from, message.id, at)) return;
+                    if (message.context != null && message.context.id != null
+                        && manager.privateEvent(phoneNumberId, message.from, message.context.id, at)) return;
+                    handleSingle(phoneNumberId, displayPhone, message, name);
+                  });
                 }
               }
             }
@@ -219,14 +228,15 @@ public class WabaWebhookController {
     for (EchoMessage echo : echoes) {
       if (echo == null) continue;
       route(echo.id, () -> {
-        if (manager.privateEvent(phoneNumberId, echo.to, echo.id, parseEpochSeconds(echo.timestamp))) {
+        boolean self = manager.selfChat(phoneNumberId, echo.to);
+        if (!self && manager.privateEvent(phoneNumberId, echo.to, echo.id, parseEpochSeconds(echo.timestamp))) {
           return;
         }
         String content = echo.text == null ? null : echo.text.body;
         try {
           IngestOwnerEchoUseCase.Result result = ingestOwnerEcho.ingest(
               new IngestOwnerEchoUseCase.Command(
-                  phoneNumberId, displayPhone, echo.id, echo.to, content));
+                  phoneNumberId, displayPhone, echo.id, echo.to, content, self));
           // The self-chat commands send no confirmation to WhatsApp (anything we send there reaches
           // the customer), so this log is the only trace of them. Everything else stays quiet — normal
           // echo traffic is high volume.
@@ -462,7 +472,7 @@ public class WabaWebhookController {
       ingest.ingest(new IngestCommand(
           phoneNumberId, message.id, jid, false, text, audio, catalogSelection, order, buttonReply,
           displayPhone, flowResponse, media, location, unsupportedType, contactName,
-          quotedMessageId));
+          quotedMessageId, parseEpochSeconds(message.timestamp)));
     } catch (RuntimeException e) {
       log.warn("[WABA Webhook] ingest failed for {}", message.id, e);
     }
@@ -907,7 +917,7 @@ public class WabaWebhookController {
   }
 
   /** @return false when the assistant sharing the number must handle the message. */
-  private boolean handleManager(String phoneNumberId, IncomingMessage message) {
+  private boolean handleManager(String phoneNumberId, IncomingMessage message, boolean retry) {
     if (message == null) return true;
     if (message.group_id != null || message.from_me || message.fromMe) return true;
     // A thumbs-up is not a question: answering "I couldn't read that" would be noise.
@@ -932,7 +942,7 @@ public class WabaWebhookController {
         ? new AudioPayload(message.audio.id, message.audio.mime_type) : null;
     return manager.receive(new ManagerMessagesUseCase.Incoming(message.id, message.from, text,
         voice, action, text != null && message.context != null ? message.context.id : null,
-        parseEpochSeconds(message.timestamp)));
+        parseEpochSeconds(message.timestamp), retry));
   }
 
   // The signed envelope is acknowledged even on a transient lookup failure. Retry only the

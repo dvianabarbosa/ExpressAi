@@ -98,15 +98,16 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
     var previous = new java.util.concurrent.atomic.AtomicReference<String>();
     Bot bot = changes.during(pending.botId(), () -> {
       Bot current = bots.findById(pending.botId()).orElse(null);
-      if (current == null) return null;
+      Instant verifiedAt = clock.now();
+      if (current == null || !codes.consumePending(pending, LinkTokens.sha256Hex(token),
+          verifiedAt)) return null;
       if (current.hasVerifiedAdminPhone()
           && current.adminPhone().filter(pending.phoneDigits()::equals).isEmpty()) {
         current.adminPhone().ifPresent(previous::set);
-        teardown.run(current, now);
+        teardown.run(current, verifiedAt);
       }
-      current.linkAdminPhone(pending.phoneDigits(), now);
+      current.linkAdminPhone(pending.phoneDigits(), verifiedAt);
       bots.save(current);
-      codes.delete(current.id());
       return current;
     });
     if (bot == null) return Optional.empty();

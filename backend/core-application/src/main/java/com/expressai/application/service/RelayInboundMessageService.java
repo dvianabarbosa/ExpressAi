@@ -1,6 +1,7 @@
 package com.expressai.application.service;
 
 import com.expressai.application.log.PhoneMask;
+import com.expressai.application.service.support.PhoneNumbers;
 import com.expressai.application.port.in.RelayInboundWhatsappMessageUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
@@ -52,7 +53,8 @@ public final class RelayInboundMessageService implements RelayInboundWhatsappMes
         return;
       }
       Optional<Bot> bot = bots.findByWhatsappPhoneNumberId(command.phoneNumberId());
-      if (bot.isEmpty()) {
+      if (bot.isEmpty() || (bot.get().hasVerifiedAdminPhone()
+          && bot.get().adminPhone().orElseThrow().equals(PhoneNumbers.digitsOnly(command.from())))) {
         return;
       }
       Instant receivedAt = command.receivedAt() != null ? command.receivedAt() : clock.now();

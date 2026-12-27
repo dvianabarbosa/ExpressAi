@@ -26,14 +26,25 @@ public interface ManagerLinks {
   boolean hold(Link link, String text, Instant at);
   Optional<Choice> choose(Link link, BotId bot, Instant now);
 
+  void retainWaba(String wabaId);
+  Optional<String> managerWaba();
+  boolean protectedEvent(String phoneId, String digits, String hash, Instant at);
+  void observe(String hash, Link current);
+
   /** Routing survives a rollback of the separate work transaction. */
   void remember(String hash, Link link);
   boolean routed(String hash);
   boolean past(String phone, Instant at);
   /** Commit the window and held notifications first. Claim, selection and enqueue then form
    * one retryable transaction on the same verification generation. */
-  void process(String hash, Link link, Runnable prepare, Consumer<Link> work);
+  void process(String hash, Link link, Runnable prepare, Runnable flush, Consumer<Link> work);
+  boolean complete(String hash, Link link);
+  void defer(String hash, String effect);
+  Optional<String> deferred(String hash);
+  boolean retried(String hash);
+
+  boolean admitEmployee(BotId bot, String sender, String phone, Instant verifiedAt);
 
   /** Serialize an owner write with both kinds of link teardown. */
-  String withBotLock(BotId bot, java.util.function.Supplier<String> action);
+  <T> T withBotLock(BotId bot, java.util.function.Supplier<T> action);
 }

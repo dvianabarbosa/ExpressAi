@@ -9,11 +9,18 @@ public interface ManagerMessagesUseCase {
   /** Whether an assistant answers the unlinked phones on the manager's number. */
   boolean shared();
 
+  boolean selfChat(String phoneNumberId, String recipient);
+  void observeWaba(String wabaId);
+
   /** Whether this chat on this number belongs to the manager: it is not a customer's. */
   boolean manages(String phoneNumberId, String phone);
 
   record Incoming(String id, String phone, String text, AudioPayload voice, String action,
-      String quotedId, Instant receivedAt) {
+      String quotedId, Instant receivedAt, boolean retry) {
+    public Incoming(String id, String phone, String text, AudioPayload voice, String action,
+        String quotedId, Instant receivedAt) {
+      this(id, phone, text, voice, action, quotedId, receivedAt, false);
+    }
     public Incoming(String id, String phone, String text, AudioPayload voice, String action,
         String quotedId) {
       this(id, phone, text, voice, action, quotedId, null);

@@ -318,15 +318,16 @@ public final class BuildVoiceSessionContextService implements BuildVoiceSessionC
         IngestIncomingWhatsappMessageService.buildOrderCutoffContext(bot, now, bot.language());
     String batchPreorderContext = foodOrdering.buildBatchPreorderContext(bot, now, bot.language());
     String menuContext = foodOrdering.buildMenuContext(bot, now, bot.language());
-    String mealPlannerContext = bot.hasCapability(Bot.CAPABILITY_MEAL_PLANNER)
+    boolean customer = !conversation.isOwnerAdmin();
+    String mealPlannerContext = customer && bot.hasCapability(Bot.CAPABILITY_MEAL_PLANNER)
         ? conversation.mealPlanner().map(MealPlannerSettings::promptSummary).orElse(null)
         : null;
     // What the bot remembers about the caller (spec 2026-09-07): a phone order should know the
     // address the customer typed in chat. Read-only here — the voice agent has no write tool.
-    String customerMemoryContext = conversation.customerMemoryPromptSection();
+    String customerMemoryContext = customer ? conversation.customerMemoryPromptSection() : null;
     // The supervisor's note for this caller. It is in every prompt of the call, including the
     // voice model's: under GPT-Live that model does the talking.
-    String supervisorNote = conversation.supervisorNotePromptSection(now);
+    String supervisorNote = customer ? conversation.supervisorNotePromptSection(now) : null;
     if (supervisorNote != null) {
       conversations.clearSupervisorNote(
           conversation.id(), conversation.supervisorNoteAt().orElseThrow());

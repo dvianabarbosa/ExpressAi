@@ -137,7 +137,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
           + "Nothing was queued; it resets at midnight.";
     }
     tasks.save(task);
-    submit(task.id());
+    tasks.afterCommit(() -> submit(task.id()));
     return "Task queued: «" + task.goal() + "». You will NOT see its result in this turn; tell "
         + "the owner you will write back on this chat when it is done, and do not answer the "
         + "goal yourself now.";
@@ -396,6 +396,10 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
           ? delivery.sendChunks(bot, thread, text, tasks.reportOffset(task.id()),
               offset -> tasks.advanceReport(task.id(), offset))
           : delivery.send(bot, thread, text);
+    } catch (OwnerThreadDelivery.AcceptedChunkFailure failure) {
+      log.log(Level.WARNING, "[owner-task] report send failed for " + task.id().value()
+          + " after acceptance", failure);
+      return false;
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[owner-task] report send failed for " + task.id().value(), ex);
       tasks.releaseDelivery(task.id(), now);

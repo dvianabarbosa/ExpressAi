@@ -96,4 +96,13 @@ class OneShotReminderRepositoryAdapterIT extends AbstractPostgresIntegrationTest
         .extracting(r -> r.id().value())
         .containsExactly(elsewhere.id().value());
   }
+
+  @Test void sameThreadRetainsDifferentReminderAudiences() {
+    var owner = OneShotReminder.create(OneShotReminderId.of("owner"), ownerThread,
+        T0, "private", null, T0, true);
+    reminders.save(owner);
+    reminders.save(pending("customer", ownerThread, T0));
+    assertThat(reminders.findDue(T0)).filteredOn(r -> ownerThread.equals(r.conversationId()))
+        .extracting(OneShotReminder::forOwner).containsExactlyInAnyOrder(true, false);
+  }
 }

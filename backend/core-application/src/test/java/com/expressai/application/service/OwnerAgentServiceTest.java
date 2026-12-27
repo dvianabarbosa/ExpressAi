@@ -153,8 +153,9 @@ class OwnerAgentServiceTest {
     lenient().when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.buttons");
     var number = new ManagerNumber("manager", "34999", "");
     var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
+    lenient().when(links.admitEmployee(any(), any(), any(), any())).thenReturn(true);
     lenient().when(links.withBotLock(any(), any())).thenAnswer(i ->
-        i.<java.util.function.Supplier<String>>getArgument(1).get());
+        i.<java.util.function.Supplier<?>>getArgument(1).get());
     lenient().when(bots.findById(BOT_ID)).thenAnswer(i -> Optional.of(bot));
     OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp,
         processedMessages, ids, lines, number);
@@ -1234,6 +1235,15 @@ class OwnerAgentServiceTest {
 
   @Test
   void createCalendarEventWritesToTheConnectedCalendarAndDefaultsTheEndTime() {
+    var locked = new java.util.concurrent.atomic.AtomicBoolean();
+    org.mockito.Mockito.doAnswer(i -> {
+      locked.set(true);
+      try {
+        return i.<java.util.function.Supplier<?>>getArgument(1).get();
+      } finally {
+        locked.set(false);
+      }
+    }).when(links).withBotLock(eq(BOT_ID), any());
     when(rateLimits.incrementToday(anyString(), anyString())).thenReturn(1L);
     when(automations.list(any())).thenReturn(List.of());
     when(ids.newId()).thenReturn("m-1");
@@ -1241,9 +1251,11 @@ class OwnerAgentServiceTest {
     when(integrations.findByBotIdAndType(
         BOT_ID, com.expressai.domain.enums.IntegrationType.GOOGLE_CALENDAR))
         .thenReturn(Optional.of(calendarIntegration()));
-    when(calendar.createEvent(eq("acc-1"), eq("primary"), any())).thenReturn(
-        new com.expressai.application.port.out.CalendarGateway.CalendarEvent(
-            "ev-1", "Llamar al proveedor", "2027-03-15T10:00", "2027-03-15T11:00"));
+    when(calendar.createEvent(eq("acc-1"), eq("primary"), any())).thenAnswer(i -> {
+      assertThat(locked.get()).isFalse();
+      return new com.expressai.application.port.out.CalendarGateway.CalendarEvent(
+          "ev-1", "Llamar al proveedor", "2027-03-15T10:00", "2027-03-15T11:00");
+    });
     when(ai.process(any()))
         .thenReturn(new Result("", List.of(new ToolCall("create_calendar_event", Map.of(
             "title", "Llamar al proveedor", "date", "2027-03-15", "start_time", "10:00")))))

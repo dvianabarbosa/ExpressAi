@@ -28,7 +28,17 @@ public interface IngestIncomingWhatsappMessageUseCase {
       LocationPayload location,
       String unsupportedType,
       String contactName,
-      String quotedMessageId) {
+      String quotedMessageId,
+      java.time.Instant providerTime) {
+
+    public IngestCommand(String phoneNumberId, String messageId, WhatsappJid remoteJid, boolean fromMe,
+        String text, AudioPayload audio, CatalogSelection catalogSelection, OrderPayload order,
+        ButtonReply buttonReply, String businessDisplayPhone, String flowResponse, MediaPayload media,
+        LocationPayload location, String unsupportedType, String contactName, String quotedMessageId) {
+      this(phoneNumberId, messageId, remoteJid, fromMe, text, audio, catalogSelection, order,
+          buttonReply, businessDisplayPhone, flowResponse, media, location, unsupportedType,
+          contactName, quotedMessageId, null);
+    }
 
     /** Back-compat constructor from before {@code quotedMessageId} (the wamid a swipe-reply
      *  quotes, from the webhook's {@code context.id}; text messages only) was added. */

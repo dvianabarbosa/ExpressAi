@@ -109,9 +109,14 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
         // dailyReminderEnabled governs the CUSTOMER reminder automation. The owner's own reminder
         // was scheduled with that gate waived (ScheduleReminderService), so it must be waived here
         // too — otherwise the row is stored, skipped every tick and never arrives (prod, 2026-09-02).
-        if (!convo.isOwnerAdmin() && !bot.dailyReminderEnabled()) continue;
+        if (!reminder.forOwner() && !bot.dailyReminderEnabled()) continue;
         // The dashboard owner thread needs no number.
-        var target = delivery.lines().notificationTarget(bot, convo);
+        if (reminder.forOwner() && !convo.isOwnerAdmin()) continue;
+        if (!reminder.forOwner() && (convo.channel() != ConversationChannel.WHATSAPP
+            || bot.whatsappPhoneNumberId().isEmpty()
+            || (convo.isOwnerAdmin() && delivery.lines().bound(bot, convo)))) continue;
+        var target = reminder.forOwner() ? delivery.lines().notificationTarget(bot, convo)
+            : Optional.of(convo);
         if (target.isEmpty()) continue;
         // Menu-dish reminders are revalidated against the LIVE menu here: if the owner moved the
         // dish to another day (or dropped it) after scheduling, we reschedule/cancel instead of
@@ -197,7 +202,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private boolean deliver(Bot bot, Conversation convo, OneShotReminder reminder, Instant now,
       Map<BotId, Optional<String>> approvedLanguages) {
     TemplateMessage template = null;
-    if (convo.isOwnerAdmin() && (convo.isManager() || convo.channel() == ConversationChannel.WHATSAPP)
+    if (reminder.forOwner() && (convo.isManager() || convo.channel() == ConversationChannel.WHATSAPP)
         && !delivery.reachable(bot, convo, now)) {
       Optional<String> language =
           convo.isManager() ? approvedLanguage(bot, convo, reminder)
@@ -219,7 +224,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private boolean deliverUnscoped(Bot bot, Conversation convo, OneShotReminder reminder,
       Instant now, TemplateMessage template) {
     String text;
-    if (convo.isOwnerAdmin()) {
+    if (reminder.forOwner()) {
       // The owner's own reminder, delivered word for word. Two reasons not to run it through the
       // model: bot.personality() is the CUSTOMER persona, which must never reach an owner thread
       // (spec 2026-08-29-owner-admin-agent), and an owner who wrote "llamar a la clínica a las
@@ -251,8 +256,8 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
 
     // Owner threads: a proactive post. Customer threads: a bulk send, counted apart from replies.
     Message persisted = convo.appendAssistantMessage(MessageId.of(ids.newId()), text, now,
-        convo.isOwnerAdmin() ? MessageOrigin.PROACTIVE : MessageOrigin.BULK);
-    if (convo.isOwnerAdmin()) conversations.saveOwnerPost(convo);
+        reminder.forOwner() ? MessageOrigin.PROACTIVE : MessageOrigin.BULK);
+    if (reminder.forOwner()) conversations.saveOwnerPost(convo);
     else conversations.save(convo);
 
     // Mark fired BEFORE attempting the send. If the send fails, we still consume the schedule —
@@ -263,7 +268,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
 
     String wamid;
     try {
-      wamid = convo.isOwnerAdmin()
+      wamid = reminder.forOwner()
           ? delivery.send(bot, convo, text, template)
           : whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), convo.jid(), text);
     } catch (RuntimeException ex) {

@@ -105,7 +105,7 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
   /** Compare-and-set: exactly one caller flips NULL to {@code at}; the count says who won. */
   @Modifying(clearAutomatically = true)
   @Transactional
-  @Query("UPDATE ConversationJpaEntity c SET c.ownerGreetedAt = :at"
+  @Query("UPDATE ConversationJpaEntity c SET c.ownerGreetedAt = :at, c.ownerReadAt = :at"
       + " WHERE c.id = :id AND c.ownerGreetedAt IS NULL")
   int claimOwnerGreeting(@Param("id") String id, @Param("at") Instant at);
 

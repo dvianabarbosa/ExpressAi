@@ -159,7 +159,7 @@ public final class ScheduleReminderService implements ScheduleReminderUseCase {
 
     OneShotReminder reminder = OneShotReminder.create(
         OneShotReminderId.of(ids.newId()), conversationId, fireAt, instruction.trim(), menuDish,
-        now);
+        now, !requireRemindersEnabled);
     reminders.save(reminder);
 
     return new Scheduled(reminder.id().value(), fireAt, zone);

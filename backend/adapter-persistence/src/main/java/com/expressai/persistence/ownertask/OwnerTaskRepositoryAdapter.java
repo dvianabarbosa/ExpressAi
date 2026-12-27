@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
@@ -25,18 +26,19 @@ public class OwnerTaskRepositoryAdapter implements OwnerTaskRepository {
     this.jpa = jpa;
   }
 
-  /** Runs in its own transaction ({@code REQUIRES_NEW}), matching
-   *  {@code VoiceCallRepositoryAdapter#save}: a losing insert's rollback on the
-   *  {@code owner_tasks_one_active_per_thread} partial-unique-index (two `queue` calls racing on
-   *  the same thread) must not poison an outer transaction the caller may be running in.
-   *
-   *  <p>Uses {@code saveAndFlush}, not {@code save}: {@code OwnerTaskJpaEntity}'s id is
-   *  client-assigned (no {@code @GeneratedValue}), so a plain {@code save} only queues the
-   *  insert/update in the persistence context — Hibernate would not actually send it to
-   *  Postgres, and so would not surface the constraint violation, until the surrounding
-   *  transaction commits, which happens after this method has already returned. */
   @Override
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void afterCommit(Runnable submission) {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      submission.run();
+      return;
+    }
+    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override public void afterCommit() { submission.run(); }
+    });
+  }
+
+  @Override
+  @Transactional
   public void save(OwnerTask task) {
     jpa.saveAndFlush(toRow(task));
   }

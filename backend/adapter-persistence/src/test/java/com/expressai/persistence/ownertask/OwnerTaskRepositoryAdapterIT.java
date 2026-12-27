@@ -46,12 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
     UserRepositoryAdapter.class,
     OwnerTaskRepositoryAdapterIT.Beans.class
 })
-// @DataJpaTest normally wraps each test in a transaction it rolls back afterwards. That would
-// hide the seeded bot/conversation rows from OwnerTaskRepositoryAdapter#save's own
-// REQUIRES_NEW transaction (a suspended, uncommitted outer transaction is invisible to a nested
-// one), defeating the exact behaviour under test — so this class opts out and lets everything
-// commit for real, like production (see VoiceCallRepositoryAdapterIT, same pattern). Rows are
-// left in the shared Testcontainers instance, which is fine: every id here is nanoTime-suffixed.
+// Separate commits exercise the unique index and claim races against visible seed rows.
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OwnerTaskRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
 

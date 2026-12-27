@@ -67,11 +67,14 @@ public class OwnerProposalButtons {
   /** A typed answer counts only for something the owner has been shown: the proposal is stored
    *  before the turn that sends it has finished. Not once the assistant has said something else
    *  since: a YES then may be answering that. */
-  public boolean wasShown(AssistantProposal proposal, Conversation thread) {
+  public boolean wasShown(AssistantProposal proposal, Conversation thread, Instant providerTime) {
+    Instant now = clock.now();
+    if (providerTime == null || providerTime.isAfter(now)
+        || providerTime.isBefore(now.minusSeconds(5))) return false;
     Shown last = shown.get(proposal.id());
     return last != null
         && (!thread.isManager() || messenger.latestManagerProposal(thread, proposal.id()))
-        && !clock.now().isBefore(last.at().plus(READING_TIME.multipliedBy(last.messages())))
+        && !providerTime.isBefore(last.at().plus(READING_TIME.multipliedBy(last.messages())))
         && last.saidBefore().containsAll(assistantMessages(thread));
   }
 

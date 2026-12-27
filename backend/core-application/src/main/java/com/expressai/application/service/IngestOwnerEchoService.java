@@ -124,6 +124,7 @@ public final class IngestOwnerEchoService implements IngestOwnerEchoUseCase {
     // inflate the weekly metrics, and — via findByBotId — send the owner their own broadcasts and
     // scheduled announcements.
     String ownNumber = PhoneNumbers.digitsOnly(bot.whatsappNumber().orElse(null));
+    if (command.selfChat()) return handleSelfChatCommand(bot, command.content().trim(), clock.now());
     if (ownNumber == null) {
       if (warnedMissingOwnNumber.add(bot.id().value())) {
         log.log(Level.WARNING,

@@ -72,14 +72,14 @@ class OwnerProposalButtonsTest {
     buttons.show(bot, thread, List.of(one, three));
 
     now = T.plusSeconds(4);
-    assertThat(buttons.wasShown(one, thread)).isFalse();
+    assertThat(buttons.wasShown(one, thread, now)).isFalse();
     now = T.plusSeconds(5);
-    assertThat(buttons.wasShown(one, thread)).isTrue();
-    assertThat(buttons.wasShown(three, thread)).isFalse();
+    assertThat(buttons.wasShown(one, thread, now)).isTrue();
+    assertThat(buttons.wasShown(three, thread, now)).isFalse();
     now = T.plusSeconds(14);
-    assertThat(buttons.wasShown(three, thread)).isFalse();
+    assertThat(buttons.wasShown(three, thread, now)).isFalse();
     now = T.plusSeconds(15);
-    assertThat(buttons.wasShown(three, thread)).isTrue();
+    assertThat(buttons.wasShown(three, thread, now)).isTrue();
   }
 
   @Test
@@ -89,12 +89,12 @@ class OwnerProposalButtonsTest {
     buttons.show(bot, thread, List.of(proposal));
     now = T.plusSeconds(10);
     thread.appendUserMessage(MessageId.of("owner"), "hmm", T.plusSeconds(2));
-    assertThat(buttons.wasShown(proposal, thread)).isTrue();
+    assertThat(buttons.wasShown(proposal, thread, now)).isTrue();
 
     // Stamped before the proposal was shown, as the reply to an earlier message is.
     thread.appendAssistantMessage(MessageId.of("question"), "Which day?", T);
 
-    assertThat(buttons.wasShown(proposal, thread)).isFalse();
+    assertThat(buttons.wasShown(proposal, thread, now)).isFalse();
   }
 
   @Test
@@ -103,13 +103,13 @@ class OwnerProposalButtonsTest {
     buttons.show(bot, thread, List.of(proposal));
     now = T.plusSeconds(10);
     thread.appendAssistantMessage(MessageId.of("question"), "Which day?", now);
-    assertThat(buttons.wasShown(proposal, thread)).isFalse();
+    assertThat(buttons.wasShown(proposal, thread, now)).isFalse();
 
     thread.appendAssistantMessage(MessageId.of("again"), "summary", now);
     buttons.show(bot, thread, List.of(proposal));
-    assertThat(buttons.wasShown(proposal, thread)).isFalse();
+    assertThat(buttons.wasShown(proposal, thread, now)).isFalse();
 
     now = T.plusSeconds(15);
-    assertThat(buttons.wasShown(proposal, thread)).isTrue();
+    assertThat(buttons.wasShown(proposal, thread, now)).isTrue();
   }
 }

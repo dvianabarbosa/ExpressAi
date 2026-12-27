@@ -800,4 +800,14 @@ class IngestOwnerEchoServiceTest {
     verify(contacts).save(saved.capture());
     assertThat(saved.getValue().muted()).isFalse();
   }
+
+  @Test void configuredSelfChatNeverDependsOnLearnedDigits() {
+    when(processedMessages.recordIfAbsent("self")).thenReturn(true);
+    when(bots.findByWhatsappPhoneNumberId("PNID_1")).thenReturn(Optional.of(connectedBot()));
+    when(clock.now()).thenReturn(NOW);
+    var result = service.ingest(new Command("PNID_1", null, "self", "34999", "/bot", true));
+    assertThat(result).isEqualTo(Result.IGNORED_NO_CONVERSATION);
+    verify(conversations).findPausedByBotId(any());
+    verify(conversations, never()).save(any());
+  }
 }

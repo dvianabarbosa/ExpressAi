@@ -2,6 +2,7 @@ package com.expressai.application.service;
 
 import com.expressai.application.port.in.DisconnectWhatsappNumberUseCase;
 import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
 import com.expressai.application.service.support.ManagerNumber;
@@ -24,9 +25,12 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
   private final Clock clock;
 
   private final ManagerNumber manager;
+  private final ManagerLinks links;
 
   public DisconnectWhatsappNumberService(
-      BotRepository bots, WabaAppSubscriptionGateway subscription, Clock clock, ManagerNumber manager) {
+      BotRepository bots, WabaAppSubscriptionGateway subscription, Clock clock, ManagerNumber manager,
+      ManagerLinks links) {
+    this.links = links;
     this.manager = manager;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.subscription = Objects.requireNonNull(subscription, "subscription");
@@ -43,6 +47,7 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
     String wabaId = bot.whatsappBusinessAccountId().orElse(null);
 
     boolean shared = manager.matches(bot.whatsappPhoneNumberId().orElse(null));
+    if (shared) links.retainWaba(wabaId);
     Instant now = clock.now();
     boolean changed = bot.disconnectWhatsapp(now);
     if (!changed) {
@@ -53,7 +58,8 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
     // A WABA can hold several numbers, and the subscription is per WABA: unsubscribing while
     // another bot still uses the account would silently cut that bot's inbound too.
     if (wabaId != null && !wabaId.isBlank() && (shared
-        || (manager.available() && wabaId.equals(manager.wabaId()))
+        || (manager.available() && (wabaId.equals(manager.wabaId())
+            || links.managerWaba().map(wabaId::equals).orElse(manager.wabaId().isBlank())))
         || stillUsedByAnotherBot(wabaId, bot))) {
       log.log(
           Level.INFO,

@@ -32,6 +32,11 @@ public class OneShotReminderJpaEntity {
   @Column(name = "fired_at")
   private Instant firedAt;
 
+  @Column(name = "for_owner", nullable = false)
+  private boolean owner;
+
+  public boolean isOwner() { return owner; }
+
   protected OneShotReminderJpaEntity() {}
 
   public OneShotReminderJpaEntity(
@@ -41,7 +46,8 @@ public class OneShotReminderJpaEntity {
       String instruction,
       String menuDish,
       Instant createdAt,
-      Instant firedAt) {
+      Instant firedAt, boolean owner) {
+    this.owner = owner;
     this.id = id;
     this.conversationId = conversationId;
     this.fireAt = fireAt;

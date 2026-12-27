@@ -14,12 +14,12 @@
 
 ### D1. Configuration switches it on
 `MANAGER_WHATSAPP_PHONE_NUMBER_ID` (Meta id) and `MANAGER_WHATSAPP_NUMBER` (digits for `wa.me`). Both
-set = on. One set = startup fails with a clear message. None = today's behaviour exactly.
+set = on. One set = startup fails with a clear message. With both empty, new links use the per-assistant flow. Replay protection remains active.
 No assistant may be connected to the manager's phone number id, except the one named in
 `MANAGER_WHATSAPP_ASSISTANT_ID` (D10); every connect path refuses it.
 
 ### D2. The link belongs to the account
-`account_manager_links(user_id PK, phone UNIQUE, verified_at, last_inbound_at, active_bot_id,
+`account_manager_links(user_id PK, phone_id, phone UNIQUE, verified_at, last_inbound_at, active_bot_id,
 held_text, held_at)`; user delete cascades, bot delete sets `active_bot_id` to null. One phone per
 account and one account per phone. The account of a message is found only by its sender's phone,
 and `bot.ownerId() == link.userId()` is checked again for every turn, button and delivery.
@@ -91,8 +91,41 @@ later replay never reaches the sharing assistant, its relay or its inbox. Both o
 account and are deleted after one year. A failed message is retried five times, thirty seconds apart, in
 memory. Every action checks that the same link is still verified just before it runs.
 
-The database work of a message commits first; messages, transcriptions and approved actions run after it,
-once. If one of them fails the owner is told to check before repeating it, because it may have happened.
+The registry retains each manager phone ID and digits. Signed webhook entries and the sharing
+assistant supply the WABA used by the subscription repair job. A disconnect preserves a possible
+manager subscription while its identity is unresolved. The optional WABA setting still selects
+templates. Codes, links, intervals and route hashes belong to their original phone ID. Every
+assistant drops the manager as a counterpart before dispatch. Shared self-echoes use the existing
+control handler even if the assistant has yet to learn its own digits.
+
+### D12. Claims, retries and external effects
+History records privacy without claiming a live inbound. The first live claim snapshots the selected
+or sole assistant, generation and preceding inbound time. Routes carry no message text. Window
+preparation commits before the account-wide notification scan, which has its own completion marker.
+The scan can resume after interruption using the individual notification claims. Selection and
+enqueue of a held question commit together. Hold at most 4096 characters including separators for
+ten minutes from the first message. Reject a whole addition that would overflow and tell the owner.
+
+A database effect completes the route in the same transaction. Deferred sends and voice work
+claim completion immediately before starting. Until then a redelivery can reconstruct the work.
+After that point an uncertain effect stays claimed. A crash after admission can lose an effect.
+A confirmation email uses a committed token reservation. Mail failure restores the original code
+and expiry only if the reservation still belongs to that token.
+
+### D13. Authority and delivery
+Typed decisions require the provider time, a unique current proposal, the physical chat's latest
+display and five seconds of reading time per message. Allow at most five seconds of delivery delay.
+Missing, future, stale, reordered or retried decisions redisplay the buttons. The bot lock serializes
+a fresh check of the phone and verification instant with admission to EXECUTING. An admitted action
+can finish after unlink. Remote reads and sends run outside the transaction. Direct calendar writes
+recheck after token resolution. Task insertion joins the lock transaction and submits after commit.
+
+Transcription reloads the same generation under lock and appends to the current thread. Employee
+delivery verifies the employee generation at admission. Owner bursts keep the unanswered tail
+and bound proactive context separately. Reminder rows retain their audience. V4 conservatively
+classifies existing reminders on owner threads as owner work. Text-only templates reject media
+headers. A report's accepted ID hash and offset commit together. Failure after acceptance keeps
+the claim for manual inspection. The dashboard greeting claim sets the read marker.
 
 ## Risks / Trade-offs
 
