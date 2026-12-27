@@ -14,6 +14,14 @@ class ManagerNumberTest {
     assertThatThrownBy(() -> new ManagerNumber("", "34555", ""))
         .hasMessageContaining("MANAGER_WHATSAPP_PHONE_NUMBER_ID");
     assertThat(new ManagerNumber("meta", "34555", "").matches("meta")).isTrue();
+    assertThatThrownBy(() -> new ManagerNumber("", "", "", "front")).isInstanceOf(IllegalArgumentException.class);
+    var shared = new ManagerNumber("meta", "34555", "", "front");
+    shared.requireAssistantNumber("meta", com.expressai.domain.id.BotId.of("front"));
+    shared.requireAssistantNumber("free", null);
+    for (var bot : new com.expressai.domain.id.BotId[] {null, com.expressai.domain.id.BotId.of("x")}) {
+      assertThatThrownBy(() -> shared.requireAssistantNumber("meta", bot))
+          .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
+    }
   }
 
   @Test void managerAddressIsNeverAPhone() {

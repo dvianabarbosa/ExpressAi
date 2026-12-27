@@ -145,9 +145,10 @@ public class WabaWebhookController {
         String displayPhone = value.metadata == null ? null : value.metadata.display_phone_number;
         if (manager.matches(phoneNumberId)) {
           if ("messages".equals(change.field) && value.messages != null) {
-            for (IncomingMessage message : value.messages) handleManager(message);
+            value.messages.removeIf(message -> handleManager(phoneNumberId, message));
           }
-          continue;
+          // What is left is for the assistant sharing the number, and only if there is one.
+          if (!manager.shared()) continue;
         }
         switch (change.field) {
           case "messages" -> {
@@ -212,7 +213,7 @@ public class WabaWebhookController {
       String phoneNumberId, String displayPhone, List<EchoMessage> echoes) {
     if (phoneNumberId == null || echoes == null) return;
     for (EchoMessage echo : echoes) {
-      if (echo == null) continue;
+      if (echo == null || manager.manages(phoneNumberId, echo.to)) continue;
       String content = echo.text == null ? null : echo.text.body;
       try {
         IngestOwnerEchoUseCase.Result result = ingestOwnerEcho.ingest(
@@ -257,7 +258,8 @@ public class WabaWebhookController {
     for (HistoryItem item : history) {
       if (item == null || item.threads == null) continue;
       for (HistoryThread thread : item.threads) {
-        if (thread == null || thread.id == null || thread.messages == null) continue;
+        if (thread == null || thread.id == null || thread.messages == null
+            || manager.manages(phoneNumberId, thread.id)) continue;
         for (HistoryMsg m : thread.messages) {
           if (m == null) continue;
           String content = m.text == null ? null : m.text.body;
@@ -882,15 +884,21 @@ public class WabaWebhookController {
     public String currency;
   }
 
-  private void handleManager(IncomingMessage message) {
-    if (message == null || message.group_id != null || message.from_me || message.fromMe) return;
+  /** @return false when the assistant sharing the number must handle the message. */
+  private boolean handleManager(String phoneNumberId, IncomingMessage message) {
+    if (message == null) return true;
+    if (message.group_id != null || message.from_me || message.fromMe) return !manager.shared();
     // A thumbs-up is not a question: answering "I couldn't read that" would be noise.
-    if ("reaction".equals(message.type)) return;
+    if ("reaction".equals(message.type)) {
+      return !manager.shared() || manager.manages(phoneNumberId, message.from);
+    }
     String action = null;
     if ("interactive".equals(message.type) && message.interactive != null) {
       ListReply row = message.interactive.list_reply != null
           ? message.interactive.list_reply : message.interactive.button_reply;
-      if (row == null || row.id == null) return;
+      if (row == null || row.id == null) {
+        return !manager.shared() || manager.manages(phoneNumberId, message.from);
+      }
       action = row.id;
     } else if ("button".equals(message.type) && message.button != null) {
       action = message.button.payload;
@@ -899,10 +907,11 @@ public class WabaWebhookController {
     AudioPayload voice = "audio".equals(message.type) && message.audio != null
         ? new AudioPayload(message.audio.id, message.audio.mime_type) : null;
     try {
-      manager.receive(new ManagerMessagesUseCase.Incoming(message.id, message.from, text, voice,
+      return manager.receive(new ManagerMessagesUseCase.Incoming(message.id, message.from, text, voice,
           action, text != null && message.context != null ? message.context.id : null));
     } catch (RuntimeException failure) {
       log.warn("[manager] message failed id={}", message.id, failure);
+      return true;
     }
   }
 }

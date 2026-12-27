@@ -1,27 +1,49 @@
 package com.expressai.application.service.support;
 
 import com.expressai.domain.exception.AssistantConflictException;
+import com.expressai.domain.id.BotId;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-public record ManagerNumber(String phoneId, String number, String wabaId) {
+public record ManagerNumber(String phoneId, String number, String wabaId, String assistantId) {
+  @Autowired
   public ManagerNumber(
       @Value("${expressai.manager.phone-number-id:}") String phoneId,
       @Value("${expressai.manager.number:}") String number,
-      @Value("${expressai.manager.waba-id:}") String wabaId) {
+      @Value("${expressai.manager.waba-id:}") String wabaId,
+      @Value("${expressai.manager.assistant-id:}") String assistantId) {
     phoneId = phoneId.strip();
     number = number.strip();
     this.phoneId = phoneId;
     this.number = number;
     this.wabaId = wabaId.strip();
+    this.assistantId = assistantId.strip();
     if (phoneId.isEmpty() != number.isEmpty()) {
       throw new IllegalArgumentException(
           "Set MANAGER_WHATSAPP_PHONE_NUMBER_ID and MANAGER_WHATSAPP_NUMBER together");
     }
+    if (phoneId.isEmpty() && !this.assistantId.isEmpty()) {
+      throw new IllegalArgumentException(
+          "MANAGER_WHATSAPP_ASSISTANT_ID needs MANAGER_WHATSAPP_PHONE_NUMBER_ID");
+    }
     if (!number.isEmpty() && !number.matches("[1-9][0-9]{1,14}")) {
       throw new IllegalArgumentException("MANAGER_WHATSAPP_NUMBER must be international digits");
     }
+  }
+
+  public ManagerNumber(String phoneId, String number, String wabaId) {
+    this(phoneId, number, wabaId, "");
+  }
+
+  /** One assistant answers on this number too, for every phone that is not linked. */
+  public boolean shared() {
+    return !assistantId.isEmpty();
+  }
+
+  public boolean sharedWith(BotId bot) {
+    return shared() && bot != null && assistantId.equals(bot.value());
   }
 
   public boolean available() {
@@ -32,8 +54,9 @@ public record ManagerNumber(String phoneId, String number, String wabaId) {
     return available() && id != null && phoneId.equals(id.strip());
   }
 
-  public void requireAssistantNumber(String id) {
-    if (matches(id)) {
+  /** @param bot the assistant asking for the number, or null while it is being created */
+  public void requireAssistantNumber(String id, BotId bot) {
+    if (matches(id) && !sharedWith(bot)) {
       throw new AssistantConflictException("manager_number_reserved",
           "This number is reserved for account management.");
     }

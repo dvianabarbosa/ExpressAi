@@ -196,6 +196,29 @@ class WabaWebhookRelayTest {
     }
   }
 
+  @Test void sharedNumberPassesOnOnlyWhatTheManagerLeaves() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.manages("PNID_1", "34555")).thenReturn(true);
+    org.mockito.Mockito.when(manager.receive(any())).thenAnswer(
+        i -> "34555".equals(i.<ManagerMessagesUseCase.Incoming>getArgument(0).phone()));
+    send(message("a", "34555", "text", "\"text\":{\"body\":\"private\"}", null, null));
+    send(message("b", "34555", "reaction", "\"reaction\":{\"message_id\":\"a\"}", null, null));
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay);
+    send(message("c", "34666", "text", "\"text\":{\"body\":\"hello\"}", null, null));
+    assertThat(captured().messageId()).isEqualTo("c");
+    verify(ingest).ingest(any());
+    String echo = "{\"id\":\"e\",\"from\":\"34999\",\"to\":\"%s\",\"type\":\"text\",\"text\":{\"body\":\"x\"}}";
+    for (String to : java.util.List.of("34555", "34666")) {
+      sendRaw(wrap(echo.formatted(to)).replace("\"field\":\"messages\"", "\"field\":\"smb_message_echoes\"")
+          .replace("\"messages\":", "\"message_echoes\":"));
+    }
+    var sent = ArgumentCaptor.forClass(
+        com.expressai.application.port.in.IngestOwnerEchoUseCase.Command.class);
+    verify(ingestOwnerEcho).ingest(sent.capture());
+    assertThat(sent.getValue().recipientWaId()).isEqualTo("34666");
+  }
+
   @Test void managerBypassesCustomerRelayAndCoexistence() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
     String row = message("msg", "34555", "interactive",

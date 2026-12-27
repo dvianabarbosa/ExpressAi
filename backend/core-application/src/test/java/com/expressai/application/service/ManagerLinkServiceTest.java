@@ -89,7 +89,12 @@ class ManagerLinkServiceTest {
         ex -> assertThat(ex.code()).isEqualTo("confirmation_email_unavailable"));
     when(mail.available()).thenReturn(true);
     var code = service.mint(A);
-    assertThat(code.code()).matches("[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}");
+    for (int i = 0; i < 200; i++) {
+      var minted = service.mint(A).code();
+      assertThat(minted).matches("[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}");
+      assertThat(ManagerLinkService.holdsCode("Vincular: " + minted.toLowerCase() + ".")).isTrue();
+    }
+    assertThat(ManagerLinkService.holdsCode("anglo-saxon necesitaba 1234567890")).isFalse();
     verify(links).mint(A, LinkTokens.sha256Hex(code.code().replace("-", "")), NOW.plusSeconds(600));
     assertThat(service.status(B).linked()).isFalse();
   }

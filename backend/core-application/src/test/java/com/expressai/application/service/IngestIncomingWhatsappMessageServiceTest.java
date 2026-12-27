@@ -5438,7 +5438,11 @@ class IngestIncomingWhatsappMessageServiceTest {
       BOT_ID, WhatsappJid.ofManager(MANAGER_PHONE), NOW.minusSeconds(100));
 
   private ManagerMessagesService managerChat(Link current, List<Bot> owned) {
-    var number = new ManagerNumber("meta", "34999", "business");
+    return managerChat(current, owned, "");
+  }
+
+  private ManagerMessagesService managerChat(Link current, List<Bot> owned, String assistantId) {
+    var number = new ManagerNumber("meta", "34999", "business", assistantId);
     var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
     var delivery = new OwnerThreadDelivery(conversations, whatsapp, processed, ids, lines, number);
     wire(delivery);
@@ -5476,7 +5480,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     chat.receive(voice);
     chat.receive(voice);
     chat.receive(managerText("2", "hello"));
-    verify(links, times(2)).byPhone(MANAGER_PHONE);
+    verify(links, times(3)).byPhone(MANAGER_PHONE);
     verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("/dashboard"));
     verify(whatsapp, never()).fetchAudioMedia(any(), any());
     verifyNoInteractions(conversations, bots, transcription, ai, pendingTurns);
@@ -5585,6 +5589,31 @@ class IngestIncomingWhatsappMessageServiceTest {
     assertThat(service.runAiTurn(first, managerThread, List.of(), "hello", NOW, NOW))
         .isEqualTo(IngestResult.IGNORED_NO_BOT);
     verifyNoInteractions(ai);
+  }
+
+  @Test void sharedNumberLeavesEveryoneWhoIsNotLinkedToItsAssistant() {
+    var chat = managerChat(null, List.of(), "front");
+    var voice = new Incoming("v", MANAGER_PHONE, null, new AudioPayload("media", "audio/ogg"), null, null);
+    assertThat(chat.receive(managerText("1", "Hola, ¿qué precio tiene? 96412-34567"))).isFalse();
+    assertThat(chat.receive(voice)).isFalse();
+    assertThat(chat.receive(tap("2", "OWNER_APPROVE:p"))).isFalse();
+    assertThat(chat.receive(new Incoming(null, null, null, null, null, null))).isFalse();
+    // Untouched, or the assistant's own path would take them for duplicates.
+    verifyNoInteractions(processed, whatsapp);
+    assertThat(chat.receive(tap("3", "MANAGER_BOT:x"))).isTrue();
+    verifyNoInteractions(whatsapp);
+    assertThat(chat.manages("meta", MANAGER_PHONE)).isFalse();
+  }
+
+  @Test void sharedNumberStillLinksAndServesLinkedPhones() {
+    var stranger = managerChat(null, List.of(), "front");
+    assertThat(stranger.receive(managerText("1", "Vincular mi cuenta de ExpressAi: abcde-23456"))).isTrue();
+    verify(links).stage(any(), eq(MANAGER_PHONE), any(), any(), any());
+    var chat = managerChat(link, List.of(first), "front");
+    assertThat(chat.receive(managerText("2", "hello"))).isTrue();
+    assertThat(managerThread.messages()).extracting(Message::content).contains("hello");
+    assertThat(chat.manages("meta", MANAGER_PHONE)).isTrue();
+    assertThat(chat.manages("another", MANAGER_PHONE)).isFalse();
   }
 
   @Test void unlinkCommandRevokesOnlyTheAuthenticatedAccountAndCurrentLink() {

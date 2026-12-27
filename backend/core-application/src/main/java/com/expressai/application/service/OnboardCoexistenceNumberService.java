@@ -47,7 +47,7 @@ public final class OnboardCoexistenceNumberService implements OnboardCoexistence
     Bot bot = bots.findById(command.botId())
         .orElseThrow(() -> new BotNotFoundException(command.botId()));
     bot.assertOwnedBy(command.ownerId());
-    manager.requireAssistantNumber(command.phoneNumberId());
+    manager.requireAssistantNumber(command.phoneNumberId(), bot.id());
 
     // Idempotency: this number is already attached to THIS bot in coexistence mode → no-op. The
     // embedded-signup code is single-use, so we must not try to exchange it again on a retry.

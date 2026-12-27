@@ -82,7 +82,10 @@ public class ManagerLinkService implements ManagerLinkUseCase {
           "Platform email unavailable.");
     }
     StringBuilder code = new StringBuilder();
-    for (int i = 0; i < 10; i++) code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+    do {
+      code.setLength(0);
+      for (int i = 0; i < 10; i++) code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+    } while (!codeLike(code.toString()));
     Instant expires = clock.now().plusSeconds(600);
     links.mint(user, LinkTokens.sha256Hex(code.toString()), expires);
     return new Code(code.insert(5, '-').toString(), expires);
@@ -114,6 +117,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
     boolean missed = false;
     var matches = CODE.matcher(text == null ? "" : text);
     while (matches.find()) {
+      if (!codeLike(matches.group())) continue;
       synchronized (state) {
         if (!state.until.isAfter(now)) {
           state.until = now.plusSeconds(3600);
@@ -129,8 +133,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       try {
         if (!links.stage(hash, phone, LinkTokens.sha256Hex(token), now,
             user -> confirmMail(user, phone, token))) {
-          // Letters alone may be any ten-letter word.
-          missed |= matches.group().matches(".*[0-9-].*");
+          missed = true;
           continue;
         }
       } catch (RuntimeException failed) {
@@ -174,6 +177,17 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       return true;
     }
     return false;
+  }
+
+  /** Every code minted has a letter and a digit, so words and phone numbers are never one. */
+  private static boolean codeLike(String value) {
+    String code = value.replace("-", "").toUpperCase(Locale.ROOT);
+    return code.chars().allMatch(c -> ALPHABET.indexOf(c) >= 0)
+        && code.chars().anyMatch(Character::isDigit) && code.chars().anyMatch(Character::isLetter);
+  }
+
+  static boolean holdsCode(String text) {
+    return text != null && CODE.matcher(text).results().anyMatch(m -> codeLike(m.group()));
   }
 
   private static String codeHash(String code) {

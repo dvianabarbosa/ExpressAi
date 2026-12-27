@@ -4,8 +4,17 @@ import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.Au
 
 public interface ManagerMessagesUseCase {
   boolean matches(String phoneNumberId);
+
+  /** Whether an assistant answers the unlinked phones on the manager's number. */
+  boolean shared();
+
+  /** Whether this chat on this number belongs to the manager: it is not a customer's. */
+  boolean manages(String phoneNumberId, String phone);
+
   record Incoming(String id, String phone, String text, AudioPayload voice, String action,
       String quotedId) {}
 
-  void receive(Incoming message);
+  /** @return false when the message is for the assistant sharing the number. Nothing was done with
+   *  it, so the customer path must handle it. */
+  boolean receive(Incoming message);
 }

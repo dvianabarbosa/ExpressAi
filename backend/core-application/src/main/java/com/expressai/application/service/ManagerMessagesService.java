@@ -70,18 +70,41 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     return number.matches(phoneNumberId);
   }
 
-  @Override public void receive(Incoming message) {
+  @Override public boolean shared() {
+    return number.shared();
+  }
+
+  @Override public boolean manages(String phoneNumberId, String phone) {
+    return matches(phoneNumberId) && phone != null && links.byPhone(phone).isPresent();
+  }
+
+  @Override public boolean receive(Incoming message) {
+    if (!number.available()) return true;
     String phone = message.phone();
-    if (!number.available() || message.id() == null || message.id().isBlank()
-        || !processed.recordIfAbsent(message.id()) || phone == null
-        || !phone.matches("[1-9][0-9]{1,14}") || phone.equals(number.number())) return;
+    if (message.id() == null || message.id().isBlank() || phone == null
+        || !phone.matches("[1-9][0-9]{1,14}") || phone.equals(number.number())) {
+      return !number.shared();
+    }
     Instant now = clock.now();
     Link link = links.byPhone(phone).filter(l -> phone.equals(l.phone())).orElse(null);
     if (link == null) {
-      handshake.handle(phone, null, message.text(), now);
-      return;
+      // A list left over from before an unlink is never a customer's choice.
+      boolean stale = message.action() != null && (message.action().startsWith(ManagerPicker.PICK)
+          || message.action().startsWith(ManagerPicker.MORE));
+      // Decided before the message is marked as processed: the assistant's own path does that.
+      if (number.shared() && !stale && !ManagerLinkService.holdsCode(message.text())) return false;
+      if (processed.recordIfAbsent(message.id()) && !(number.shared() && stale)) {
+        handshake.handle(phone, null, message.text(), now);
+      }
+      return true;
     }
-    if (!links.touch(link, now)) return;
+    if (processed.recordIfAbsent(message.id()) && links.touch(link, now)) {
+      respond(link, phone, message, now);
+    }
+    return true;
+  }
+
+  private void respond(Link link, String phone, Incoming message, Instant now) {
     List<Bot> bots = lines.owned(link.userId());
     String action = message.action();
     if (action != null) {

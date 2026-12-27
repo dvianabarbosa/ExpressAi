@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: An instance can have one manager number
-The operator SHALL be able to configure one WhatsApp number as the manager for every account. Without it the manager SHALL be offered as before. No assistant SHALL be connectable to that number.
+The operator SHALL be able to configure one WhatsApp number as the manager for every account. Without it the manager SHALL be offered as before. No assistant SHALL be connectable to that number, except one named by the operator to share it.
 
 #### Scenario: Not configured
 - **WHEN** the instance has no manager number
@@ -12,6 +12,21 @@ The operator SHALL be able to configure one WhatsApp number as the manager for e
 #### Scenario: Assistant on the manager's number
 - **WHEN** an owner tries to connect the manager's number to an assistant
 - **THEN** it is refused
+
+### Requirement: One assistant can share the manager number
+When the operator names an assistant for it, that assistant SHALL keep answering every phone that is not linked, as on any other number. A linked phone SHALL always reach the manager and never that assistant. Its chat with the manager SHALL NOT enter that assistant's inbox.
+
+#### Scenario: New visitor
+- **WHEN** an unknown phone asks for prices on a shared number
+- **THEN** the assistant answers as before, and nothing about linking is sent
+
+#### Scenario: Linking on a shared number
+- **WHEN** an unknown phone sends its code there
+- **THEN** linking starts and the assistant does not answer
+
+#### Scenario: After unlinking
+- **WHEN** a phone unlinks and writes again
+- **THEN** the assistant answers it as any other visitor
 
 ### Requirement: A phone is linked to an account
 An owner SHALL link one phone to their account by sending a one-time code from it to the manager number and accepting the confirmation emailed to their login address. A phone SHALL belong to at most one account. Linking SHALL NOT require any assistant to have WhatsApp connected.
@@ -59,7 +74,7 @@ With one assistant the manager SHALL use it without asking. With several it SHAL
 - **THEN** a fixed reply links to the dashboard to create one
 
 ### Requirement: Unknown phones cost nothing
-A phone that is not linked SHALL get a fixed explanation of how to link, at most once an hour, without a model call, transcription, download or stored message.
+Unless an assistant shares the number, a phone that is not linked SHALL get a fixed explanation of how to link, at most once an hour, without a model call, transcription, download or stored message.
 
 A code that is wrong or expired SHALL be answered as such, within the limit on wrong codes.
 

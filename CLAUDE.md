@@ -394,7 +394,8 @@ OpenSpec change `openspec/changes/manager-own-number/`. See
 [operator setup and template parameters](docs/self-hosting/configuration.md#shared-whatsapp-manager).
 `MANAGER_WHATSAPP_PHONE_NUMBER_ID` and `MANAGER_WHATSAPP_NUMBER` enable the account path together.
 The optional `MANAGER_WHATSAPP_WABA_ID` is read only for approved templates. No assistant may
-attach this number. Both required values empty keeps the per-assistant flow below.
+attach this number, except the one in `MANAGER_WHATSAPP_ASSISTANT_ID`: it answers every phone that is
+not linked (`ManagerMessagesService.receive` returns false and marks nothing as processed). Both required values empty keeps the per-assistant flow below.
 
 `ManagerLinkService` uses the session user for `/api/account/manager-link`. V4 stores only SHA-256
 hashes of the ten-character code and random confirmation token. The code claim rolls back on mail

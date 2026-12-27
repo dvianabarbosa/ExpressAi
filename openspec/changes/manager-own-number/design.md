@@ -15,7 +15,8 @@
 ### D1. Configuration switches it on
 `MANAGER_WHATSAPP_PHONE_NUMBER_ID` (Meta id) and `MANAGER_WHATSAPP_NUMBER` (digits for `wa.me`). Both
 set = on. One set = startup fails with a clear message. None = today's behaviour exactly.
-No assistant may be connected to the manager's phone number id; every connect path refuses it.
+No assistant may be connected to the manager's phone number id, except the one named in
+`MANAGER_WHATSAPP_ASSISTANT_ID` (D10); every connect path refuses it.
 
 ### D2. The link belongs to the account
 `account_manager_links(user_id PK, phone UNIQUE, verified_at, last_inbound_at, active_bot_id,
@@ -73,7 +74,21 @@ Outside the window, the approved alert or reminder template is used if it exists
 `MANAGER_WHATSAPP_WABA_ID`. The app never submits one there: the operator does. Without it, messages wait
 for the owner's next message, as today.
 
+### D10. One assistant may share the number
+The operator's contact number is usually taken already, by the assistant that answers people from the
+website. `MANAGER_WHATSAPP_ASSISTANT_ID` lets that one assistant keep it. The sender decides: a linked
+phone always reaches the manager; a message holding something shaped like a code starts linking; all
+the rest takes the assistant's normal path untouched, including deduplication, relay and voice. Codes
+always contain a letter and a digit, so words and phone numbers are not mistaken for one. D8 then
+applies only to codes. Copies of messages typed in the WhatsApp Business app, and imported history, are
+skipped for linked phones, so an owner's chat never enters the assistant's inbox.
+- *Alternative: a second number.* Still possible, by leaving the setting empty.
+
 ## Risks / Trade-offs
+
+- **[Risk] A shared number that is also in the WhatsApp Business app shows every manager chat on that
+  phone**, with customers' data of other businesses. → Documented for operators; a number used only
+  through the API avoids it.
 
 - **[Risk] Routing one account's data to another phone.** → D2: identity from the phone only, ownership
   checked at every step, and tests with two accounts for each path.

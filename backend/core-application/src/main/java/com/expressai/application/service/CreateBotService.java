@@ -54,7 +54,7 @@ public final class CreateBotService implements CreateBotUseCase {
 
   @Override
   public Bot create(Command command) {
-    manager.requireAssistantNumber(command.whatsappPhoneNumberId());
+    manager.requireAssistantNumber(command.whatsappPhoneNumberId(), null);
     Instant now = clock.now();
     BotId botId = BotId.of(ids.newId());
     Bot bot =

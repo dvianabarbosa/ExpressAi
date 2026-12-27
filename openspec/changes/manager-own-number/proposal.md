@@ -42,5 +42,5 @@ wakes and briefs on WhatsApp (they stay on the dashboard).
 - **Frontend**: a card on the account page and in the assistant's Integrations tab, confirmation page.
 - **Database**: migration V4, two tables. No existing table changes.
 - **Configuration**: `MANAGER_WHATSAPP_PHONE_NUMBER_ID`, `MANAGER_WHATSAPP_NUMBER`, and optional
-  `MANAGER_WHATSAPP_WABA_ID`.
+  `MANAGER_WHATSAPP_WABA_ID` and `MANAGER_WHATSAPP_ASSISTANT_ID`.
 - **Operator**: a phone number registered in the same Meta app as the instance.

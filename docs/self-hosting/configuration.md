@@ -65,8 +65,8 @@ dashboard uses it to hide what would not work, so it is also a quick check after
 Leave the three settings empty to keep per-assistant linking. To offer one WhatsApp contact for
 all owners, register a dedicated Cloud API number in the [same Meta app](meta-app.md). Subscribe
 its WABA to the existing webhook and give the system user access. The backend uses the existing
-`WABA_ACCESS_TOKEN`, signature secret and verification token. Keep this number separate from
-assistant numbers. Disconnect any assistant already using its phone number ID before enabling it.
+`WABA_ACCESS_TOKEN`, signature secret and verification token. Use a number no assistant
+has, or let the one assistant that already has it share it, as described below.
 
 Set these in `backend.env` and restart the backend.
 
@@ -75,6 +75,7 @@ Set these in `backend.env` and restart the backend.
 | `MANAGER_WHATSAPP_PHONE_NUMBER_ID` | Meta's phone number ID for the dedicated number |
 | `MANAGER_WHATSAPP_NUMBER` | International phone digits for the dashboard's `wa.me` link, including country code, without spaces or a plus sign |
 | `MANAGER_WHATSAPP_WABA_ID` | Optional WhatsApp Business Account ID for template lookup on this number |
+| `MANAGER_WHATSAPP_ASSISTANT_ID` | Optional id of the assistant already connected to this number |
 
 The first two settings must be supplied together. A partial pair prevents startup. Check
 `managerWhatsapp` on `GET /api/instance/features`. Enable platform SMTP and `MAIL_FROM` and check
@@ -88,6 +89,17 @@ per-assistant links on that account to the shared number. Existing links to othe
 receive that assistant's alerts. Test first with an operator account. Send a question, choose an
 assistant, switch with `/bots`, and verify delivery for the other assistant. Use `/reset` to clear
 the active chat's memory and `/unlink` to remove account access.
+
+### Sharing the number with an assistant
+
+Set `MANAGER_WHATSAPP_ASSISTANT_ID` when the number already belongs to an assistant, such as the one
+that answers visitors of your website. Linked phones reach the manager. Everyone else keeps reaching
+that assistant. Without the setting the manager takes over the whole number and that assistant stops
+answering.
+
+If the number is also open in the WhatsApp Business app (Coexistence), whoever holds that phone sees
+every owner's chat with the manager, including their customers' data. Use a number that is only on
+the API if that is not acceptable. The phone with that number cannot link itself.
 
 ### Delivery outside the 24-hour window
 

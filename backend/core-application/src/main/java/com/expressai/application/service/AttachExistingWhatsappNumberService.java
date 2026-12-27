@@ -49,7 +49,7 @@ public final class AttachExistingWhatsappNumberService
     Bot bot = bots.findById(command.botId())
         .orElseThrow(() -> new BotNotFoundException(command.botId()));
     bot.assertOwnedBy(command.ownerId());
-    manager.requireAssistantNumber(command.phoneNumberId());
+    manager.requireAssistantNumber(command.phoneNumberId(), bot.id());
 
     if (bot.whatsappPhoneNumberId().filter(command.phoneNumberId()::equals).isPresent()) {
       return bot;

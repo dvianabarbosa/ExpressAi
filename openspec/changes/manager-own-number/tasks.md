@@ -17,6 +17,8 @@
 - [x] 3.3 Text, voice, `/reset`, `/unlink`, typed YES/NO and buttons on manager threads; verify tests with two accounts
 - [x] 3.4 Unknown phones; verify no store, download or model call
 
+- [x] 3.5 Share the number with one named assistant; verify that unlinked phones reach it untouched and linked ones never do
+
 ## 4. Delivery
 - [x] 4.1 `OwnerLines` and delivery from the manager number with the assistant's name; verify alerts, reminders, reports, email notices and web chat forwards
 - [x] 4.2 Window from the link, templates from the manager's WABA; verify inside, outside with and without template
