@@ -576,7 +576,8 @@ public class OwnerAgentToolkit {
     try {
       recent = actionLog.recentByConversation(conversation.id(), ACTION_LOG_WINDOW);
     } catch (RuntimeException ex) {
-      log.log(Level.WARNING, "[owner-agent] could not read the action log", ex);
+      log.log(Level.WARNING, "[owner-agent] could not read the action log cause="
+          + ex.getClass().getSimpleName());
       // Say so rather than render an empty log, which reads as "nothing ever ran".
       return "  unavailable this turn — do not state what has or has not been done";
     }

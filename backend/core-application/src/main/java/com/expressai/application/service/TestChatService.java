@@ -1,20 +1,24 @@
 package com.expressai.application.service;
 
 import com.expressai.application.port.in.TestChatUseCase;
-import com.expressai.application.port.out.AiGateway;
 import com.expressai.application.port.out.AiGateway.AiRequest;
 import com.expressai.application.port.out.AiGateway.AiResult;
 import com.expressai.application.port.out.AiGateway.ToolCall;
 import com.expressai.application.port.out.AiGateway.ToolResult;
+import com.expressai.application.port.out.AiGateway;
+import com.expressai.application.port.out.AssistantProposalRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.spend.AiSpendRefusedException;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.application.spend.SpendGuard;
+import com.expressai.domain.entity.AssistantProposal.Status;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.enums.AiProvider;
 import com.expressai.domain.enums.MessageRole;
+import com.expressai.domain.exception.AssistantConflictException;
+import com.expressai.domain.exception.AssistantNotFoundException;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.id.MessageId;
@@ -42,6 +46,7 @@ public class TestChatService implements TestChatUseCase {
   /** Synthetic ids for the transient history; these messages are never saved. */
   private static final ConversationId TEST_THREAD = ConversationId.of("test-chat");
 
+  private final AssistantProposalRepository proposals;
   private final BotRepository bots;
   private final AiGateway ai;
   private final CustomerTurnContext.Source context;
@@ -50,7 +55,9 @@ public class TestChatService implements TestChatUseCase {
   private SpendGuard spendGuard = SpendGuard.OPEN;
 
   public TestChatService(
-      BotRepository bots, AiGateway ai, CustomerTurnContext.Source context, Clock clock) {
+      BotRepository bots, AiGateway ai, CustomerTurnContext.Source context, Clock clock,
+      AssistantProposalRepository proposals) {
+    this.proposals = Objects.requireNonNull(proposals);
     this.bots = Objects.requireNonNull(bots, "bots");
     this.ai = Objects.requireNonNull(ai, "ai");
     this.context = Objects.requireNonNull(context, "context");
@@ -80,6 +87,10 @@ public class TestChatService implements TestChatUseCase {
     }
 
     Instant now = clock.now();
+    if (command.proposalId() != null) {
+      // Before admission: trying a decided proposal must not use up the owner's messages.
+      bot = preview(bot, command.proposalId(), now);
+    }
     long retryAfter = limiter.tryAdmit(bot.id().value(), now);
     if (retryAfter > 0) {
       return new RateLimited(retryAfter);
@@ -111,13 +122,30 @@ public class TestChatService implements TestChatUseCase {
         // The allowance ran out during the call.
         return new SpendCapReached();
       } catch (RuntimeException e) {
-        // Logged here because nothing else would: the owner only sees "try again".
+        // Provider errors can contain the submitted instructions.
         log.log(System.Logger.Level.WARNING,
-            "[test-chat] model call failed for bot {0}: {1}", bot.id().value(), e.toString());
+            "[test-chat] model call failed bot={0} cause={1}",
+            bot.id().value(), e.getClass().getSimpleName());
         return new Unavailable();
       }
       return new Replied(reply == null || reply.isBlank() ? "…" : reply);
     }
+  }
+
+  private Bot preview(Bot live, String id, Instant now) {
+    var proposal = proposals.findById(id)
+        .filter(p -> p.botId().equals(live.id()) && p.kind().instructions())
+        .orElseThrow(() -> new AssistantNotFoundException("Instruction proposal not found."));
+    if (proposal.status() == Status.EXPIRED
+        || (proposal.status() == Status.PENDING && !proposal.expiresAt().isAfter(now))) {
+      throw new AssistantConflictException("proposal_expired", "That proposal has expired.");
+    }
+    if (proposal.status() != Status.PENDING) {
+      throw new AssistantConflictException("proposal_decided", "That proposal was already decided.");
+    }
+    Bot copy = live.previewCopy();
+    copy.changePersonality(proposal.text("result"), now);
+    return copy;
   }
 
   /** The last {@link #MAX_HISTORY} turns as transient messages, oldest first, each capped. */

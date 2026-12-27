@@ -9,6 +9,7 @@ import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
 import com.expressai.web.security.CurrentUser;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -92,8 +93,15 @@ public class OwnerThreadController {
   record ProposalDto(String id, String kind, String summary, String status,
       Map<String, Object> payload, Instant createdAt, Instant expiresAt) {
     static ProposalDto from(AssistantProposal p) {
+      Map<String, Object> payload = p.payload();
+      if (p.kind().instructions()) {
+        // The card shows the changed passages. The full text would travel on every poll.
+        payload = new LinkedHashMap<>(payload);
+        payload.remove("result");
+        payload.remove("baseHash");
+      }
       return new ProposalDto(p.id(), p.kind().name(), p.summary(), p.status().name(),
-          p.payload(), p.createdAt(), p.expiresAt());
+          payload, p.createdAt(), p.expiresAt());
     }
   }
 }

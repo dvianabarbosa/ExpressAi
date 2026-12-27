@@ -3,12 +3,16 @@ package com.expressai.web.bot;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.expressai.application.port.in.AssistantProposalUseCase;
+import com.expressai.application.port.in.InstructionVersionsUseCase;
 import com.expressai.application.port.in.KnowledgeEntryUseCase;
+import com.expressai.domain.entity.InstructionVersion;
+import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.BotKnowledgeEntry;
 import com.expressai.domain.exception.AssistantConflictException;
@@ -37,7 +41,8 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(controllers = {AssistantProposalController.class, KnowledgeEntryController.class})
+@WebMvcTest(controllers = {AssistantProposalController.class, KnowledgeEntryController.class,
+    InstructionVersionsController.class})
 @Import({WebSecurityConfig.class, RestExceptionHandler.class, WebMvcConfig.class,
     CurrentUserArgumentResolver.class})
 class AssistantControllersTest {
@@ -47,6 +52,7 @@ class AssistantControllersTest {
 
   @Autowired MockMvc mvc;
   @MockitoBean AssistantProposalUseCase proposals;
+  @MockitoBean InstructionVersionsUseCase history;
   @MockitoBean KnowledgeEntryUseCase entries;
   @MockitoBean AuthenticationManager authenticationManager;
   @MockitoBean UserDetailsService userDetailsService;
@@ -103,5 +109,38 @@ class AssistantControllersTest {
             .contentType("application/json")
             .content("{\"title\":\"Parking\",\"body\":\"long\"}"))
         .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void instructionHistoryAndRestore() throws Exception {
+    BotId bot = BotId.of("b_1");
+    String path = "/api/bots/b_1/instruction-versions";
+    when(history.list(USER, bot)).thenReturn(new InstructionVersionsUseCase.History(false,
+        List.of(new InstructionVersion("v", bot, "old", InstructionVersion.Source.MANAGER, NOW))));
+    mvc.perform(get(path)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.locked").value(false))
+        .andExpect(jsonPath("$.versions[0].id").value("v"))
+        .andExpect(jsonPath("$.versions[0].source").value("MANAGER"))
+        .andExpect(jsonPath("$.versions[0].body").value("old"))
+        .andExpect(jsonPath("$.versions[0].createdAt").exists())
+        .andExpect(jsonPath("$.versions[0].botId").doesNotExist());
+    when(history.restore(USER, bot, "v")).thenReturn("old")
+        .thenThrow(new AssistantConflictException("instructions_locked", "fixed"));
+    mvc.perform(post(path + "/v/restore").with(csrf())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.personality").value("old"));
+    mvc.perform(post(path + "/v/restore").with(csrf())).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("instructions_locked"));
+    when(history.restore(USER, bot, "other")).thenThrow(new AssistantNotFoundException("missing"));
+    mvc.perform(post(path + "/other/restore").with(csrf())).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void anotherAccountsHistoryIsHidden() throws Exception {
+    BotId bot = BotId.of("b_other");
+    when(history.list(USER, bot)).thenThrow(new BotNotFoundException(bot));
+    when(history.restore(USER, bot, "v")).thenThrow(new BotNotFoundException(bot));
+    String path = "/api/bots/b_other/instruction-versions";
+    mvc.perform(get(path)).andExpect(status().isNotFound());
+    mvc.perform(post(path + "/v/restore").with(csrf())).andExpect(status().isNotFound());
   }
 }

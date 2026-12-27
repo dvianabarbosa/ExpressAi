@@ -16,6 +16,10 @@ Open your assistant, select **Settings**, then **General**. Have your preferred 
 
 Email notifications also require a connected [Email integration](/settings/integrations/). The recipient restriction applies to customer-triggered emails; owner-assistant emails follow their separate confirmation rules.
 
+## Go back to an earlier prompt
+
+Open **Earlier versions** under **Personality prompt** to see the texts it had before, with the date and whether you or the owner assistant replaced them. Select **Restore** to use one again; customers get it from their next message. The newest 50 are kept, and a restore can also be undone. You can also [ask the owner assistant](/owner-assistant/capabilities/) to change or undo the instructions.
+
 ## Check the result
 
 Send a fresh test message after saving. Instagram needs **All** because it has no customer phone numbers to whitelist. Muted or paused contacts can still remain silent even with **All** selected.

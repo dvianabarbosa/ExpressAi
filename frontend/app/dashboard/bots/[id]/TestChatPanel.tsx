@@ -20,13 +20,14 @@ type Turn = { role: "customer" | "assistant"; text: string };
 const MAX_HISTORY = 20;
 const MAX_CHARS = 2000;
 
-function storageKey(botId: string) {
-  return `xai-test-chat:${botId}`;
+/** A trial of proposed text keeps its own transcript: answers from two versions must not mix. */
+function storageKey(botId: string, proposalId: string | null) {
+  return `xai-test-chat:${botId}${proposalId ? `:${proposalId}` : ""}`;
 }
 
-function loadTranscript(botId: string): Turn[] {
+function loadTranscript(botId: string, proposalId: string | null): Turn[] {
   try {
-    const raw = sessionStorage.getItem(storageKey(botId));
+    const raw = sessionStorage.getItem(storageKey(botId, proposalId));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
       ? parsed.filter(
@@ -44,11 +45,16 @@ export default function TestChatPanel({
   botName,
   avatarUrl,
   pet,
+  proposalId = null,
+  onLeaveTrial,
 }: {
   botId: string;
   botName: string;
   avatarUrl: string | null;
   pet?: PetLook | null;
+  /** Set while the owner tests instructions they have not approved. The text stays on the server. */
+  proposalId?: string | null;
+  onLeaveTrial?: () => void;
 }) {
   const { lang } = useLanguage();
   const t = translations[lang];
@@ -66,18 +72,18 @@ export default function TestChatPanel({
 
   // sessionStorage only exists in the browser; read it after mount.
   useEffect(() => {
-    setTurns(loadTranscript(botId));
+    setTurns(loadTranscript(botId, proposalId));
     setLoaded(true);
-  }, [botId]);
+  }, [botId, proposalId]);
 
   useEffect(() => {
     if (!loaded) return;
     try {
-      sessionStorage.setItem(storageKey(botId), JSON.stringify(turns));
+      sessionStorage.setItem(storageKey(botId, proposalId), JSON.stringify(turns));
     } catch {
       /* storage full or blocked: the chat still works for this page view */
     }
-  }, [botId, turns, loaded]);
+  }, [botId, proposalId, turns, loaded]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -98,7 +104,7 @@ export default function TestChatPanel({
       const res = await fetch(`/api/bots/${botId}/test-chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ history, message }),
+        body: JSON.stringify({ history, message, proposalId: proposalId ?? undefined }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && typeof data.reply === "string") {
@@ -111,6 +117,8 @@ export default function TestChatPanel({
         } else if (res.status === 402) {
           setError(t.testChatCapReached);
           setCapReached(true);
+        } else if (proposalId && (res.status === 409 || res.status === 404)) {
+          setError(t.testChatDraftDecided);
         } else {
           setError(t.testChatError);
         }
@@ -163,6 +171,19 @@ export default function TestChatPanel({
           </button>
         )}
       </header>
+
+      {proposalId && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
+          <p className="min-w-0 flex-1 basis-60">{t.testChatDraftNotice}</p>
+          <button
+            type="button"
+            onClick={onLeaveTrial}
+            className="min-h-[2.75rem] shrink-0 rounded font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]"
+          >
+            {t.testChatDraftLeave}
+          </button>
+        </div>
+      )}
 
       <div
         ref={scrollRef}

@@ -12,6 +12,7 @@ import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase.Command;
 import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
 import com.expressai.application.product.ProductFlavorPolicy;
@@ -41,6 +42,7 @@ class UpdateBotSettingsPetTest {
   private static final String PET_JPEG = "data:image/jpeg;base64,PET";
 
   @Mock private BotRepository bots;
+  @Mock private InstructionVersionRepository versions;
   @Mock private Clock clock;
   @Mock private RefreshWebsiteKnowledgeUseCase websiteKnowledge;
   @Mock private WabaAppSubscriptionGateway wabaSubscription;
@@ -51,7 +53,8 @@ class UpdateBotSettingsPetTest {
   @BeforeEach
   void setUp() {
     service = new UpdateBotSettingsService(
-        bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription);
+        bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription,
+        versions, () -> "v1", (id, change) -> change.get());
     bot = Bot.create(BOT_ID, OWNER, "Luna", "Be kind.", NOW.minusSeconds(3600));
     bot.changeAvatar("https://cdn.example/old.png", NOW.minusSeconds(3600));
     lenient().when(clock.now()).thenReturn(NOW);

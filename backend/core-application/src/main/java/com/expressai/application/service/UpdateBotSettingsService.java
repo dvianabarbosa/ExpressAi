@@ -3,18 +3,26 @@ package com.expressai.application.service;
 import com.expressai.application.port.in.Patch;
 import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase;
+import com.expressai.application.port.out.BotChangeLock;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
 import com.expressai.application.product.ProductFlavorPolicy;
+import com.expressai.application.service.support.InstructionEdits;
+import com.expressai.application.service.support.ManagerSettings;
 import com.expressai.domain.entity.Bot;
+import com.expressai.domain.entity.InstructionVersion.Source;
+import com.expressai.domain.entity.InstructionVersion;
+import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.valuetype.BrandColors;
 import com.expressai.domain.valuetype.Email;
 import com.expressai.domain.valuetype.PetLook;
-import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.lang.System.Logger;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -29,6 +37,9 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
 
   private static final int MAX_EMAIL_ALLOWLIST = 50;
 
+  private final InstructionVersionRepository versions;
+  private final IdGenerator ids;
+  private final BotChangeLock lock;
   private final BotRepository bots;
   private final Clock clock;
   private final ProductFlavorPolicy productFlavor;
@@ -38,7 +49,11 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
   public UpdateBotSettingsService(
       BotRepository bots, Clock clock, ProductFlavorPolicy productFlavor,
       RefreshWebsiteKnowledgeUseCase websiteKnowledge,
-      WabaAppSubscriptionGateway wabaSubscription) {
+      WabaAppSubscriptionGateway wabaSubscription,
+      InstructionVersionRepository versions, IdGenerator ids, BotChangeLock lock) {
+    this.lock = Objects.requireNonNull(lock);
+    this.versions = Objects.requireNonNull(versions);
+    this.ids = Objects.requireNonNull(ids);
     this.bots = Objects.requireNonNull(bots, "bots");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.productFlavor = Objects.requireNonNull(productFlavor, "productFlavor");
@@ -49,23 +64,28 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
   @Override
   public Bot update(Command command) {
     BotId botId = command.botId();
-    Bot bot = bots.findById(botId).orElseThrow(() -> new BotNotFoundException(botId));
-    bot.assertOwnedBy(command.requesterId());
-
-    validate(command);
-
-    Instant now = clock.now();
-    String wabaBefore = bot.whatsappBusinessAccountId().orElse(null);
-    apply(command, bot, now);
-
-    Bot saved = bots.save(bot);
+    Instant[] at = new Instant[1];
+    String[] wabaBefore = new String[1];
+    // Load, check, history and save together: two approvals, or an approval and a dashboard save,
+    // cannot both pass the check, and history can never disagree with the bot.
+    Bot saved = lock.during(botId, () -> {
+      Instant now = at[0] = clock.now();
+      Bot bot = bots.findById(botId).orElseThrow(() -> new BotNotFoundException(botId));
+      bot.assertOwnedBy(command.requesterId());
+      validate(command);
+      refuseStale(command, bot);
+      wabaBefore[0] = bot.whatsappBusinessAccountId().orElse(null);
+      apply(command, bot, now);
+      changeInstructions(command, bot, now);
+      return bots.save(bot);
+    });
     String wabaAfter = saved.whatsappBusinessAccountId().orElse(null);
-    if (wabaAfter != null && !wabaAfter.equals(wabaBefore)) {
+    if (wabaAfter != null && !wabaAfter.equals(wabaBefore[0])) {
       subscribeToWaba(wabaAfter, botId);
     }
     // The setter stamps requestedAt = now only when the website itself changed this call, so
     // this is exactly "a fetch was just queued" — not "a fetch is pending from earlier".
-    if (saved.websiteKnowledge().isPending() && now.equals(saved.websiteKnowledge().requestedAt())) {
+    if (saved.websiteKnowledge().isPending() && at[0].equals(saved.websiteKnowledge().requestedAt())) {
       websiteKnowledge.submit(botId);
     }
     return saved;
@@ -86,6 +106,36 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     }
   }
 
+  private void refuseStale(Command command, Bot bot) {
+    if (productFlavor.botIdentityLocked() && command.source() != Source.OWNER) {
+      throw new AssistantConflictException("instructions_locked", "Instructions are fixed.");
+    }
+    if (command.expectedBaseHash() != null
+        && !InstructionEdits.hash(bot.personality()).equals(command.expectedBaseHash())) {
+      throw new AssistantConflictException("instructions_stale", "Instructions have changed.");
+    }
+    command.expectedValues().forEach((field, shown) -> {
+      if (!ManagerSettings.read(bot, field).equals(shown)) {
+        throw new AssistantConflictException("settings_stale", "Settings have changed.");
+      }
+    });
+  }
+
+  private void changeInstructions(Command command, Bot bot, Instant now) {
+    if (productFlavor.botIdentityLocked()
+        || !(command.personality() instanceof Patch.Set<String>(String next))
+        || bot.personality().equals(next)) {
+      return;
+    }
+    if (next == null || next.isBlank()) {
+      throw new IllegalArgumentException("personality must not be blank");
+    }
+    versions.insert(new InstructionVersion(
+        ids.newId(), bot.id(), bot.personality(), command.source(), now));
+    versions.trim(bot.id(), InstructionVersionRepository.KEEP);
+    bot.changePersonality(next, now);
+  }
+
   private void validate(Command command) {
     if (command.emailAllowlist() instanceof Patch.Set<List<Email>>(List<Email> emails)
         && emails.size() > MAX_EMAIL_ALLOWLIST) {
@@ -96,11 +146,6 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
 
   private void apply(Command command, Bot bot, Instant now) {
     onSet(command.name(), value -> bot.rename(value, now));
-    // In the HR flavor the personality (system prompt) and category are platform-fixed:
-    // owner patches to either field are dropped, everything else stays editable.
-    if (!productFlavor.botIdentityLocked()) {
-      onSet(command.personality(), value -> bot.changePersonality(value, now));
-    }
     if (command.avatarPet() instanceof Patch.Set<PetLook>(PetLook pet)) {
       // The pet's JPEG render rides in avatarUrl; choosePet refuses anything else.
       String render = command.avatarUrl() instanceof Patch.Set<String>(String value) ? value : null;
@@ -127,6 +172,9 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     onSet(command.language(), value -> bot.setLanguage(value, now));
     onSet(command.timezone(), value -> bot.setTimezone(value, now));
     onSet(command.businessProfile(), value -> bot.setBusinessProfile(value, now));
+    if (!command.profileChanges().isEmpty()) {
+      bot.setBusinessProfile(ManagerSettings.merge(bot.businessProfile(), command.profileChanges()), now);
+    }
     if (!productFlavor.botIdentityLocked()) {
       onSet(command.category(), value -> bot.setCategory(value, now));
     }

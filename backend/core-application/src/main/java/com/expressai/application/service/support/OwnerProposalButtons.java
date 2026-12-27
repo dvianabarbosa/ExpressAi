@@ -9,8 +9,13 @@ import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.enums.ConversationChannel;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.springframework.stereotype.Component;
@@ -26,6 +31,15 @@ public class OwnerProposalButtons {
   private final ProposalDecisions decisions;
   private final ProcessedMessageStore processed;
   private final Clock clock;
+  /** Proposals whose full text and buttons reached WhatsApp. In memory on purpose: after a restart a
+   *  typed YES shows the proposal again instead of approving it. */
+  private final Map<String, Instant> shown = Collections.synchronizedMap(new LinkedHashMap<>() {
+    @Override protected boolean removeEldestEntry(Map.Entry<String, Instant> eldest) {
+      return size() > 5_000;
+    }
+  });
+  /** An answer this soon was typed before the proposal could be read. */
+  private static final Duration READING_TIME = Duration.ofSeconds(5);
 
   public OwnerProposalButtons(OwnerThreadMessenger messenger, ProposalDecisions decisions,
       ProcessedMessageStore processed, Clock clock) {
@@ -41,6 +55,13 @@ public class OwnerProposalButtons {
     return List.of(
         new ReplyButton(APPROVE + id, en ? "Approve" : va ? "Aprovar" : "Aprobar"),
         new ReplyButton(DECLINE + id, en ? "Decline" : va ? "Rebutjar" : "Rechazar"));
+  }
+
+  /** A typed answer counts only for something the owner has been shown: the proposal is stored
+   *  before the turn that sends it has finished. */
+  public boolean wasShown(String proposalId) {
+    Instant at = shown.get(proposalId);
+    return at != null && !clock.now().isBefore(at.plus(READING_TIME));
   }
 
   /** A voice answer only points to the existing buttons. Even a failed reminder leaves
@@ -73,8 +94,10 @@ public class OwnerProposalButtons {
               : "¿Apruebas la propuesta anterior?";
         }
         sent(messenger.sendButtons(bot, thread, body, buttons(bot.language(), proposal.id())));
+        shown.putIfAbsent(proposal.id(), clock.now());
       } catch (RuntimeException failure) {
-        log.log(Level.WARNING, "[proposals] delivery failed proposal=" + proposal.id(), failure);
+        log.log(Level.WARNING, "[proposals] delivery failed proposal=" + proposal.id()
+            + " cause=" + failure.getClass().getSimpleName());
         if (decisions.decline(proposal, clock.now())) {
           try {
             messenger.post(bot, thread, en

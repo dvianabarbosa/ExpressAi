@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.expressai.application.port.in.OwnerThreadUseCase;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.enums.ActionCard;
 import com.expressai.domain.enums.MessageRole;
@@ -27,6 +28,7 @@ import com.expressai.web.security.WebMvcConfig;
 import com.expressai.web.security.WebSecurityConfig;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -141,5 +143,29 @@ class OwnerThreadControllerTest {
 
     mvc.perform(post("/api/bots/b_1/owner-thread/reset").with(csrf()))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void proposalCardsExposeStructuredPayloadsIncludingEmptyPassages() throws Exception {
+    Instant now = Instant.parse("2026-12-26T10:00:00Z");
+    var thread = ConversationId.of("c");
+    var changes = List.of(Map.of("before", "", "after", "added"));
+    var edit = AssistantProposal.pending("p1", BOT, thread, AssistantProposal.Kind.EDIT_INSTRUCTIONS,
+        Map.of("changes", changes, "result", "new", "baseHash", "hash"), "edit", now);
+    var restore = AssistantProposal.pending("p2", BOT, thread, AssistantProposal.Kind.RESTORE_INSTRUCTIONS,
+        Map.of("changes", changes, "result", "prior", "baseHash", "hash", "versionId", "v"), "undo", now);
+    var settings = AssistantProposal.pending("p3", BOT, thread, AssistantProposal.Kind.CHANGE_SETTINGS,
+        Map.of("values", Map.of("city", "Madrid"), "changes",
+            List.of(Map.of("field", "city", "before", "Paris", "after", "Madrid"))), "move", now);
+    when(ownerThread.view(USER, BOT, null)).thenReturn(new OwnerThreadUseCase.View(
+        "c", List.of(), List.of(edit, restore, settings), 0, false, true, true));
+    mvc.perform(get("/api/bots/b_1/owner-thread")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.proposals[0].kind").value("EDIT_INSTRUCTIONS"))
+        .andExpect(jsonPath("$.proposals[0].payload.changes[0].before").value(""))
+        .andExpect(jsonPath("$.proposals[0].payload.result").doesNotExist())
+        .andExpect(jsonPath("$.proposals[0].payload.baseHash").doesNotExist())
+        .andExpect(jsonPath("$.proposals[1].payload.versionId").value("v"))
+        .andExpect(jsonPath("$.proposals[2].payload.values.city").value("Madrid"))
+        .andExpect(jsonPath("$.proposals[2].payload.changes[0].field").value("city"));
   }
 }

@@ -46,7 +46,8 @@ public class BotTestChatController {
         .map(t -> new Turn(role(t.role()), t.text()))
         .toList();
     var result = testChat.reply(
-        new TestChatUseCase.Command(userId, BotId.of(botId), history, request.message()));
+        new TestChatUseCase.Command(userId, BotId.of(botId), history, request.message(),
+            request.proposalId()));
     return switch (result) {
       case Replied r -> ResponseEntity.ok(new TestChatReply(r.reply()));
       case RateLimited r -> ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
@@ -73,7 +74,7 @@ public class BotTestChatController {
 
   record TestChatTurn(String role, String text) {}
 
-  record TestChatRequest(List<TestChatTurn> history, String message) {}
+  record TestChatRequest(List<TestChatTurn> history, String message, String proposalId) {}
 
   record TestChatReply(String reply) {}
 

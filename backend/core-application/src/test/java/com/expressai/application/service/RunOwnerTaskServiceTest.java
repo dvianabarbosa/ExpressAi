@@ -188,13 +188,18 @@ class RunOwnerTaskServiceTest {
     when(ai.process(any()))
         .thenReturn(new Result("", List.of(
             new ToolCall("send_email", Map.of()), new ToolCall("configure_automation", Map.of()),
+            new ToolCall("read_assistant_instructions", Map.of()),
+            new ToolCall("preview_instructions", Map.of()),
+            new ToolCall("propose_instructions_edit", Map.of()),
+            new ToolCall("propose_instructions_restore", Map.of()),
+            new ToolCall("propose_settings_change", Map.of()),
             new ToolCall("delete_assistant", Map.of()))))
         .thenReturn(new Result("Sin cambios.", List.of()));
     service.run(TASK_ID);
 
     ArgumentCaptor<Request> requests = ArgumentCaptor.forClass(Request.class);
     verify(ai, org.mockito.Mockito.times(2)).process(requests.capture());
-    assertThat(requests.getValue().outcomes()).hasSize(3)
+    assertThat(requests.getValue().outcomes()).hasSize(8)
         .allMatch(outcome -> outcome.result().startsWith("Error: action not available"));
     verify(actionLog, never()).append(any());
   }

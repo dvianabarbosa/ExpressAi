@@ -29,7 +29,14 @@ public record AssistantProposal(
     UPDATE_CALENDAR_EVENT("update_calendar_event"),
     CANCEL_CALENDAR_EVENT("cancel_calendar_event"),
     CONFIGURE_AUTOMATION("configure_automation"),
-    ADD_KNOWLEDGE_ENTRY("add_knowledge_entry");
+    ADD_KNOWLEDGE_ENTRY("add_knowledge_entry"),
+    EDIT_INSTRUCTIONS("propose_instructions_edit"),
+    RESTORE_INSTRUCTIONS("propose_instructions_restore"),
+    CHANGE_SETTINGS("propose_settings_change");
+
+    public boolean instructions() {
+      return this == EDIT_INSTRUCTIONS || this == RESTORE_INSTRUCTIONS;
+    }
 
     private final String tool;
 

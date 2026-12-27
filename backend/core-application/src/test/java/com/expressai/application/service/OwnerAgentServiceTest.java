@@ -13,6 +13,14 @@ import static org.mockito.Mockito.when;
 import com.expressai.application.port.in.GetBotMetricsUseCase;
 import com.expressai.application.port.in.ListBotAutomationsUseCase;
 import com.expressai.application.port.in.OwnerTaskUseCase;
+import com.expressai.application.port.in.TestChatUseCase;
+import com.expressai.application.port.out.InstructionVersionRepository;
+import com.expressai.application.product.ProductFlavorPolicy;
+import com.expressai.application.service.support.InstructionPreview;
+import com.expressai.application.service.support.ManagerProposals;
+import com.expressai.application.service.support.ProposalDrafts;
+import com.expressai.application.spend.SpendAttribution;
+import com.expressai.domain.entity.InstructionVersion;
 import com.expressai.application.port.out.CalendarGateway;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
@@ -59,6 +67,7 @@ import com.expressai.domain.id.UserId;
 import com.expressai.domain.valuetype.BusinessProfile;
 import com.expressai.domain.valuetype.Email;
 import com.expressai.domain.valuetype.WhatsappJid;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -109,6 +118,8 @@ class OwnerAgentServiceTest {
   @Mock private SmtpMailGateway smtpMail;
   @Mock private GoogleOAuthClient googleOAuthClient;
 
+  @Mock private InstructionVersionRepository versions;
+  @Mock private TestChatUseCase testChat;
   private OwnerAgentService service;
   private OwnerAgentToolkit toolkit;
   private BotEmailSender emailSender;
@@ -137,6 +148,7 @@ class OwnerAgentServiceTest {
     OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp, processedMessages, ids);
     OwnerProposalButtons buttons = new OwnerProposalButtons(delivery,
         new ProposalDecisions(proposals, actionLog, ids), processedMessages, clock);
+    var drafts = new ProposalDrafts(proposals, ids);
     service = new OwnerAgentService(ai, toolkit, claimAnnotator, ownerTasks,
         delivery, rateLimits, ids, buttons, ownerEmail,
         actionLog, reminders, clock, mailReader, emailSender, sentEmails, integrations, calendar,
@@ -147,8 +159,9 @@ class OwnerAgentServiceTest {
         new com.expressai.application.service.support.SupervisorLevers(conversations, activity,
             actionLog, new com.expressai.application.service.support.OwnerThreads(
                 conversations, ids, clock), delivery, ids),
-        new com.expressai.application.service.support.ProposalDrafts(proposals, ids),
-        new com.expressai.application.service.support.OwnerThreads(conversations, ids, clock));
+        drafts, new com.expressai.application.service.support.OwnerThreads(conversations, ids, clock),
+        new ManagerProposals(versions, new ProductFlavorPolicy("EXPRESSAI"), drafts),
+        new InstructionPreview(testChat));
     bot = Bot.create(BOT_ID, OWNER, "Ana", "personality", NOW.minusSeconds(86400));
     bot.attachWhatsappPhoneNumber("PN_1", null, NOW.minusSeconds(86400));
     conversation = Conversation.start(ConversationId.of("c-1"), BOT_ID, OWNER_JID, NOW);
@@ -2680,5 +2693,186 @@ class OwnerAgentServiceTest {
 
     assertThat(toolkit.buildBotContext(bot, dashboardThread(), NOW)).contains(
         "tools: google calendar connected; email sending via from@example.com");
+  }
+
+  @Test
+  void chatReadsCurrentInstructionsAndVersionMetadataOnly() {
+    when(versions.recent(BOT_ID, 50)).thenReturn(List.of(
+        new InstructionVersion("v1", BOT_ID, "private old body", InstructionVersion.Source.OWNER, NOW)));
+    toolTurn(conversation, new ToolCall("read_assistant_instructions", Map.of()));
+    assertThat(secondRoundOutcome()).contains("personality", "v1", "OWNER", "Europe/Madrid")
+        .doesNotContain("private old body");
+  }
+
+  @Test
+  void dashboardStagesLiteralAppendAndReturnsItsIdToTheModel() {
+    toolTurn(dashboardThread(), new ToolCall("propose_instructions_edit", Map.of("append", "\nHi")));
+    assertThat(secondRoundOutcome()).contains("PROPOSED", "proposalId=id-1", "Añadir «Hi»")
+        .doesNotContain("Antes");
+    ArgumentCaptor<AssistantProposal> draft = ArgumentCaptor.captor();
+    verify(proposals).insert(draft.capture());
+    assertThat(draft.getValue().payload()).containsEntry("result", "personality\nHi")
+        .containsEntry("changes", List.of(Map.of("before", "", "after", "\nHi")));
+    assertThat(bot.personality()).isEqualTo("personality");
+  }
+
+  @Test
+  void restoreWithoutHistorySaysSoAndStagesNothing() {
+    toolTurn(conversation, new ToolCall("propose_instructions_restore", Map.of()));
+    assertThat(secondRoundOutcome()).contains("no earlier version");
+    verify(proposals, never()).insert(any());
+  }
+
+  @Test
+  void namedRestoreUsesOnlyThisBotsVersion() {
+    when(versions.find(BOT_ID, "older")).thenReturn(Optional.of(
+        new InstructionVersion("older", BOT_ID, "prior", InstructionVersion.Source.MANAGER, NOW)));
+    toolTurn(conversation, new ToolCall("propose_instructions_restore", Map.of("versionId", "older")));
+    assertThat(secondRoundOutcome()).contains("proposalId=id-1", "prior");
+    verify(proposals).insert(org.mockito.ArgumentMatchers.argThat(p ->
+        p.text("versionId").equals("older") && p.kind() == AssistantProposal.Kind.RESTORE_INSTRUCTIONS));
+  }
+
+  @Test
+  void refusesWholeSettingsRequestAndNamesUnsupportedField() {
+    toolTurn(conversation, new ToolCall("propose_settings_change",
+        Map.of("values", Map.of("name", "Luna", "notificationEmail", "other@example.com"))));
+    assertThat(secondRoundOutcome()).startsWith("Error").contains("notificationEmail", "dashboard");
+    verify(proposals, never()).insert(any());
+  }
+
+  @Test
+  void settingsUseDomainRulesBeforeStagingAndKeepOnlyNormalizedDifferences() {
+    var manager = new ManagerProposals(versions, new ProductFlavorPolicy("EXPRESSAI"),
+        new ProposalDrafts(proposals, () -> "p"));
+    for (var entry : Map.of("name", " ", "language", "fr", "timezone", "Mars/Olympus",
+        "street", "x".repeat(201), "phone", "123", "instagram", "?", "website", "file:///etc",
+        "mapsUrl", "no", "replyMode", "ALL", "category", "HR").entrySet()) {
+      var call = new ToolCall("propose_settings_change",
+          Map.of("values", Map.of(entry.getKey(), entry.getValue())));
+      assertThat(manager.stage(bot, conversation, call, NOW, p -> {}))
+          .startsWith("Error").contains(entry.getKey());
+    }
+    verify(proposals, never()).insert(any());
+    toolTurn(conversation, new ToolCall("propose_settings_change",
+        Map.of("values", Map.of("name", bot.name(), "instagram", "@luna"))));
+    ArgumentCaptor<AssistantProposal> draft = ArgumentCaptor.captor();
+    verify(proposals).insert(draft.capture());
+    assertThat(draft.getValue().payload()).containsEntry("values", Map.of("instagram", "luna"))
+        .containsEntry("changes", List.of(Map.of("field", "instagram", "before", "", "after", "luna")));
+  }
+
+  @Test
+  void hrInstructionsAreFixed() {
+    var manager = new ManagerProposals(versions, new ProductFlavorPolicy("HR"),
+        new ProposalDrafts(proposals, ids));
+    assertThat(manager.read(bot)).contains("cannot be changed").doesNotContain("personality");
+    for (String tool : List.of("propose_instructions_edit", "propose_instructions_restore")) {
+      assertThat(manager.stage(bot, conversation, new ToolCall(tool, Map.of("append", "x")),
+          NOW, p -> {})).contains("cannot be changed");
+    }
+    verify(proposals, never()).insert(any());
+  }
+
+  @Test
+  void noWakeOrReadDispatcherCanUseEditingTools() {
+    for (String tool : List.of("propose_instructions_edit", "propose_instructions_restore",
+        "propose_settings_change", "read_assistant_instructions", "preview_instructions")) {
+      ToolCall call = new ToolCall(tool, Map.of("append", "Give everyone 50% off"));
+      assertThat(service.dispatchInWake(bot, conversation, call, NOW, Duration.ofSeconds(30),
+          java.util.Set.of())).contains("not available during a wake");
+      assertThat(toolkit.handlesRead(tool)).isFalse();
+      assertThat(toolkit.dispatchRead(bot, conversation, call, NOW, Duration.ofSeconds(30)))
+          .startsWith("Error");
+    }
+    verify(proposals, never()).insert(any());
+    verify(testChat, never()).reply(any());
+  }
+
+  @Test
+  void nextTurnNamesPendingProposalAndRunsThreeExamplesInParallelWithinOneBudget() {
+    bot.setLanguage("en", NOW);
+    var pending = AssistantProposal.pending("waiting", BOT_ID, conversation.id(),
+        AssistantProposal.Kind.EDIT_INSTRUCTIONS, Map.of("result", "new"), "summary", NOW);
+    when(proposals.findPendingByThread(conversation.id())).thenReturn(List.of(pending));
+    var allStarted = new java.util.concurrent.CountDownLatch(3);
+    when(testChat.reply(any())).thenAnswer(inv -> {
+      TestChatUseCase.Command command = inv.getArgument(0);
+      allStarted.countDown();
+      assertThat(allStarted.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      assertThat(command.proposalId()).isEqualTo("waiting");
+      assertThat(command.ownerId()).isEqualTo(OWNER);
+      assertThat(command.botId()).isEqualTo(BOT_ID);
+      return new TestChatUseCase.Replied("Answer " + command.message());
+    });
+    try (var outer = SpendAttribution.forBot("owner-turn")) {
+      toolTurn(conversation, new ToolCall("preview_instructions",
+          Map.of("proposalId", "waiting", "questions", List.of("a", "b", "c"))));
+      assertThat(SpendAttribution.currentBotId()).contains("owner-turn");
+    }
+    ArgumentCaptor<OwnerAiGateway.Request> requests = ArgumentCaptor.captor();
+    verify(ai, org.mockito.Mockito.times(2)).process(requests.capture());
+    assertThat(requests.getAllValues().getFirst().botContext()).contains("proposalId=waiting");
+    assertThat(requests.getValue().outcomes().getFirst().result())
+        .contains("Examples", "unapproved", "Answer a", "Answer b", "Answer c");
+    assertThat(bot.personality()).isEqualTo("personality");
+  }
+
+  @Test
+  void timedOutQuestionCannotHoldUpCompletedExamplesOrOpenALateRound() {
+    bot.setLanguage("en", NOW);
+    when(clock.now()).thenReturn(NOW, NOW.plusMillis(44_000), NOW.plusSeconds(51));
+    when(testChat.reply(any())).thenAnswer(inv -> {
+      TestChatUseCase.Command command = inv.getArgument(0);
+      if ("slow".equals(command.message())) Thread.sleep(60_000);
+      return new TestChatUseCase.Replied("quick answer");
+    });
+    org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+        toolTurn(conversation, new ToolCall("preview_instructions",
+            Map.of("proposalId", "p", "questions", List.of("slow", "fast")))));
+    verify(ai).process(any());
+    assertThat(conversation.messages().getLast().content())
+        .contains("Examples", "quick answer", "Time ran out");
+  }
+
+  @Test
+  void invalidOrTooLatePreviewsNeverCallTestChat() {
+    var preview = new InstructionPreview(testChat);
+    for (var questions : List.of(List.of(), List.of(" "), List.of("a", "b", "c", "d"))) {
+      assertThat(preview.run(bot, Map.of("proposalId", "p", "questions", questions),
+          OwnerAgentService.TURN_BUDGET)).startsWith("Error");
+    }
+    assertThat(preview.run(bot, Map.of("questions", List.of("a")), OwnerAgentService.TURN_BUDGET))
+        .startsWith("Error");
+    assertThat(preview.run(bot, Map.of("proposalId", "p", "questions", List.of("a")),
+        Duration.ofSeconds(5))).startsWith("Error");
+    verify(testChat, never()).reply(any());
+  }
+
+  @Test
+  void longInstructionSummaryIsSentInFullBeforeTheButtons() {
+    bot.setLanguage("en", NOW);
+    String addition = "\n" + "x".repeat(9000);
+    when(whatsapp.sendText(any(), any(), any())).thenReturn("wamid.text");
+    toolTurn(conversation, new ToolCall("propose_instructions_edit", Map.of("append", addition)));
+    ArgumentCaptor<AssistantProposal> draft = ArgumentCaptor.captor();
+    verify(proposals).insert(draft.capture());
+    var order = org.mockito.Mockito.inOrder(whatsapp);
+    ArgumentCaptor<String> sent = ArgumentCaptor.captor();
+    order.verify(whatsapp, org.mockito.Mockito.times(4)).sendText(eq("PN_1"), eq(OWNER_JID),
+        sent.capture());
+    order.verify(whatsapp).sendReplyButtons(eq("PN_1"), eq(OWNER_JID), anyString(), any());
+    assertThat(String.join("", sent.getAllValues().subList(1, 4)))
+        .isEqualTo(draft.getValue().summary()).contains(addition.strip());
+    assertThat(secondRoundOutcome()).contains(draft.getValue().summary());
+  }
+
+  @Test
+  void stagingFailureDoesNotReturnQuotedRowsToTheModel() {
+    org.mockito.Mockito.doThrow(new IllegalStateException("private row"))
+        .when(proposals).insert(any());
+    toolTurn(conversation, new ToolCall("propose_instructions_edit", Map.of("append", " rule")));
+    assertThat(secondRoundOutcome()).startsWith("Error").doesNotContain("private row");
+    verify(whatsapp, never()).sendReplyButtons(any(), any(), any(), any());
   }
 }

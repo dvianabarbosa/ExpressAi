@@ -9,6 +9,7 @@ import ScheduledAnnouncementsPanel from "./ScheduledAnnouncementsPanel";
 import IntegrationsApiPanel from "./IntegrationsApiPanel";
 import AdminAccessCard from "../AdminAccessCard";
 import AssistantNotes from "../AssistantNotes";
+import InstructionVersions from "../InstructionVersions";
 import ContactsCard from "../ContactsCard";
 import VoiceCallsPanel from "./VoiceCallsPanel";
 import CatalogAssetCard from "./CatalogAssetCard";
@@ -99,6 +100,21 @@ const TIMEZONE_OPTIONS = [
 // Shared input styling — copied verbatim from the timezone <select> so every field in the
 // Business profile group matches the rest of the General tab.
 const inputCls = "w-full border border-zinc-200 dark:border-zinc-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#25D366] transition-colors bg-white dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500";
+
+// Fields that only make sense together: a change to one sends the whole group.
+const FIELD_GROUPS = [
+  ["avatarUrl", "avatarMascot", "avatarHair", "avatarHairColor", "avatarGlasses"],
+  ["brandBackground", "brandText", "brandAccent"],
+];
+
+/** The fields the owner has not touched since the page loaded them. The assistant (with approval) or
+ *  another tab can change them meanwhile, so saving must never send their old value back. */
+function untouchedFields<T extends object>(form: T, loaded: T | null): Partial<Record<keyof T, undefined>> {
+  if (!loaded) return {};
+  const same = (key: string) => JSON.stringify(form[key as keyof T]) === JSON.stringify(loaded[key as keyof T]);
+  const keys = Object.keys(form).filter((key) => (FIELD_GROUPS.find((group) => group.includes(key)) ?? [key]).every(same));
+  return Object.fromEntries(keys.map((key) => [key, undefined])) as Partial<Record<keyof T, undefined>>;
+}
 
 interface Bot {
   whatsappNumber?: string | null;
@@ -1824,6 +1840,8 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
     businessInstagram: "",
     businessMapsUrl: "",
   });
+  // The form as last loaded. Not `bot`: the website poll refreshes that without touching the form.
+  const loadedForm = useRef<typeof form | null>(null);
   const [newNumber, setNewNumber] = useState("");
   const [numberError, setNumberError] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -2001,7 +2019,7 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
     {
       const data = await res.json();
       setBot(data);
-      setForm({
+      const loaded = {
         name: data.name,
         personality: data.personality,
         avatarUrl: data.avatarUrl || "",
@@ -2028,7 +2046,9 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
         businessPhone: data.businessPhone || "",
         businessInstagram: data.businessInstagram || "",
         businessMapsUrl: data.businessMapsUrl || "",
-      });
+      };
+      setForm(loaded);
+      loadedForm.current = loaded;
       setWabaIdInput(data.whatsappBusinessAccountId || "");
       setReminderForm({
         enabled: Boolean(data.dailyReminderEnabled),
@@ -2480,6 +2500,8 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
     setEmailError("");
     setSaving(true);
     setSaveMessage(null);
+    const sent = form;
+    const untouched = untouchedFields(sent, loadedForm.current);
     try {
       const res = await fetch(`/api/bots/${id}`, {
         method: "PUT",
@@ -2494,9 +2516,12 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
           avatarHairColor: form.avatarMascot && form.avatarHair ? form.avatarHairColor || undefined : undefined,
           avatarGlasses: form.avatarMascot && form.avatarGlasses ? form.avatarGlasses : undefined,
           notificationEmail: emailTrimmed,
+          ...untouched,
         }),
       });
       if (!res.ok) throw new Error();
+      // Saved: these are now the values to compare with, even if the reload below fails.
+      loadedForm.current = sent;
       setSaveMessage({ kind: "ok", text: t.savedOk });
       fetchBot();
     } catch {
@@ -2515,14 +2540,15 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
       if (!res.ok) throw new Error(data?.error);
       // The backend already persisted the imported avatar; mirror it into the form so the
       // preview updates and a later "Save" doesn't overwrite it with the stale value.
-      setForm((f) => ({
-        ...f,
+      const imported = {
         avatarUrl: data?.avatarUrl || "",
         avatarMascot: "",
         avatarHair: "",
         avatarHairColor: "",
         avatarGlasses: "",
-      }));
+      };
+      setForm((f) => ({ ...f, ...imported }));
+      if (loadedForm.current) loadedForm.current = { ...loadedForm.current, ...imported };
       setAvatarSyncMessage({ kind: "ok", text: t.avatarImportOk });
       fetchBot();
     } catch (err) {
@@ -3209,6 +3235,15 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
             value={form.personality}
             onChange={(e) => setForm({ ...form, personality: e.target.value })}
             className="w-full border border-zinc-200 dark:border-zinc-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#25D366] transition-colors resize-none dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500"
+          />
+          <InstructionVersions
+            botId={id}
+            current={bot?.personality ?? ""}
+            onRestored={(personality) => {
+              setForm((f) => ({ ...f, personality }));
+              if (loadedForm.current) loadedForm.current = { ...loadedForm.current, personality };
+              setBot((b) => (b ? { ...b, personality } : b));
+            }}
           />
         </div>
         )}

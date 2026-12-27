@@ -41,6 +41,7 @@ export default function OwnerThreadPanel({
   active,
   onRead,
   onTryAsCustomer,
+  onTryProposal,
 }: {
   botId: string;
   botName: string;
@@ -49,6 +50,7 @@ export default function OwnerThreadPanel({
   active: boolean;
   onRead: () => void;
   onTryAsCustomer: () => void;
+  onTryProposal: (proposalId: string) => void;
 }) {
   const { lang } = useLanguage();
   const t = translations[lang];
@@ -218,7 +220,7 @@ export default function OwnerThreadPanel({
         )}
         {items.map(({ message, proposal }) =>
           proposal ? (
-            <ProposalCard key={proposal.id} botId={botId} proposal={proposal} onDecided={refresh} />
+            <ProposalCard key={proposal.id} botId={botId} proposal={proposal} onDecided={refresh} onTry={() => onTryProposal(proposal.id)} />
           ) : message!.role === "owner" ? (
             <div key={message!.id} className="flex justify-end">
               <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-zinc-900 text-zinc-50 dark:bg-zinc-100 dark:text-zinc-900 px-3.5 py-2 text-sm">

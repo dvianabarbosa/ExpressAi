@@ -26,7 +26,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     `/api/bots/${encodeURIComponent(id)}/test-chat`,
     {
       method: "POST",
-      body: JSON.stringify({ history: Array.isArray(body.history) ? body.history : [], message: body.message }),
+      body: JSON.stringify({
+        history: Array.isArray(body.history) ? body.history : [],
+        message: body.message,
+        proposalId: typeof body.proposalId === "string" ? body.proposalId : undefined,
+      }),
     },
     session.user.email,
   );

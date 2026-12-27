@@ -28,7 +28,12 @@ public interface TestChatUseCase {
     }
   }
 
-  record Command(UserId ownerId, BotId botId, List<Turn> history, String message) {
+  record Command(UserId ownerId, BotId botId, List<Turn> history, String message,
+      String proposalId) {
+    public Command(UserId ownerId, BotId botId, List<Turn> history, String message) {
+      this(ownerId, botId, history, message, null);
+    }
+
     public Command {
       Objects.requireNonNull(ownerId, "ownerId");
       Objects.requireNonNull(botId, "botId");

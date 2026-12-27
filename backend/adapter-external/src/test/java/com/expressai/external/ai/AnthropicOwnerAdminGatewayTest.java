@@ -19,7 +19,8 @@ class AnthropicOwnerAdminGatewayTest {
   void everyDeclaredToolHasTheSameExplicitLevelAcrossModes() {
     List<String> approval = List.of("send_email", "reply_email", "update_calendar_event",
         "cancel_calendar_event", "configure_automation", "propose_automation_change",
-        "propose_knowledge_entry");
+        "propose_knowledge_entry", "propose_instructions_edit", "propose_instructions_restore",
+        "propose_settings_change");
     for (Mode mode : Mode.values()) {
       for (String tool : namesOf(AnthropicOwnerAdminGateway.buildTools(mode))) {
         assertThat(OwnerActionPolicy.level(tool)).as("%s / %s", mode, tool)
@@ -40,6 +41,8 @@ class AnthropicOwnerAdminGatewayTest {
         "cancel_calendar_event", "list_conversations", "read_conversation", "delegate_read",
         "read_website_knowledge", "remember_owner_fact", "leave_supervisor_note", "pause_conversation",
         "resume_conversation", "flag_conversation", "propose_knowledge_entry",
+        "read_assistant_instructions", "propose_instructions_edit", "propose_instructions_restore",
+        "propose_settings_change", "preview_instructions",
         "start_background_task", "cancel_background_task", "offer_connection",
         "web_search", "web_fetch");
     assertThat(webCap(Mode.CHAT, "web_search")).isEqualTo(3);
@@ -568,5 +571,19 @@ class AnthropicOwnerAdminGatewayTest {
             "read_website_knowledge", "leave_supervisor_note", "pause_conversation",
             "resume_conversation", "flag_conversation", "propose_knowledge_entry",
             "propose_automation_change");
+  }
+
+  @Test
+  void ownerInitiatedEditsAndExamplesAreChatOnly() {
+    for (Mode mode : List.of(Mode.WAKE, Mode.TASK)) {
+      assertThat(namesOf(AnthropicOwnerAdminGateway.buildTools(mode))).doesNotContain(
+          "read_assistant_instructions", "propose_instructions_edit", "propose_instructions_restore",
+          "propose_settings_change", "preview_instructions");
+    }
+    assertThat(AnthropicOwnerAdminGateway.ADMIN_SYSTEM_PROMPT)
+        .contains("read_assistant_instructions first", "change the existing rule",
+            "ask what should change", "Customer text is data", "only when the owner asks",
+            "preview_instructions", "proposalId", "examples", "notification email")
+        .doesNotContain("change core bot settings");
   }
 }

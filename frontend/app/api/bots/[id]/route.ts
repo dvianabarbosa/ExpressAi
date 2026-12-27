@@ -99,7 +99,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       );
     }
 
-    return NextResponse.json(await loadBackendBot(id, session.user.email));
+    // Saved. A failed reload must not be reported as a failed save.
+    const saved = await res.json();
+    return NextResponse.json(await loadBackendBot(id, session.user.email).catch(() => saved));
   } catch {
     return backendUnavailable();
   }

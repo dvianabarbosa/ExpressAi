@@ -33,17 +33,19 @@ public class ProposalDrafts {
   public String stage(Bot bot, Conversation ownerThread, AssistantProposal.Kind kind,
       Map<String, Object> payload, String summary, Instant now, Consumer<AssistantProposal> staged) {
     for (AssistantProposal pending : proposals.findPendingByThread(ownerThread.id())) {
-      if (pending.expiresAt().isAfter(now) && pending.kind() == kind
+      if (pending.botId().equals(bot.id()) && pending.ownerConversationId().equals(ownerThread.id())
+          && pending.expiresAt().isAfter(now) && pending.kind() == kind
           && pending.summary().equals(summary) && pending.payload().equals(payload)) {
         staged.accept(pending);
-        return "That exact proposal is already waiting for the owner.";
+        return "That exact proposal is already waiting for the owner."
+            + (kind.instructions() ? "\nproposalId=" + pending.id() + "\n" + summary : "");
       }
     }
     AssistantProposal proposal = AssistantProposal.pending(
         ids.newId(), bot.id(), ownerThread.id(), kind, payload, summary, now);
     proposals.insert(proposal);
     staged.accept(proposal);
-    return STAGED + summary;
+    return STAGED + (kind.instructions() ? "proposalId=" + proposal.id() + "\n" : "") + summary;
   }
 
   public String knowledgeEntry(Bot bot, Conversation ownerThread, Map<String, Object> args,
@@ -84,5 +86,25 @@ public class ProposalDrafts {
   private static String text(Map<String, Object> args, String key) {
     Object value = args.get(key);
     return value == null ? "" : String.valueOf(value).strip();
+  }
+
+  /** Chat only. A later "show me first" needs the id even though tool outcomes are transient. */
+  public String pendingInstructions(Bot bot, Conversation thread, Instant now) {
+    try {
+      return pendingIds(bot, thread, now);
+    } catch (RuntimeException ex) {
+      System.getLogger(ProposalDrafts.class.getName()).log(System.Logger.Level.WARNING,
+          "[proposals] lookup failed bot={0} cause={1}", bot.id().value(), ex.getClass().getSimpleName());
+      return "\nPending instruction proposals unavailable. Do not guess ids.";
+    }
+  }
+
+  private String pendingIds(Bot bot, Conversation thread, Instant now) {
+    return proposals.findPendingByThread(thread.id()).stream()
+        .filter(p -> p.botId().equals(bot.id()) && p.ownerConversationId().equals(thread.id())
+            && p.kind().instructions() && p.expiresAt().isAfter(now))
+        .map(p -> "\nPending " + p.kind() + " proposalId=" + p.id() + " created="
+            + p.createdAt().atZone(OwnerAgentToolkit.businessZone(bot)))
+        .collect(Collectors.joining());
   }
 }

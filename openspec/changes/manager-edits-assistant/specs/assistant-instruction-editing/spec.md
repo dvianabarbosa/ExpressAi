@@ -52,6 +52,10 @@ With approval, the manager SHALL be able to change the assistant's name, languag
 - **WHEN** the owner writes "we moved to Calle Mayor 12" and approves the proposal
 - **THEN** the business profile has the new street
 
+#### Scenario: Setting edited meanwhile
+- **WHEN** the owner edits the street by hand while a street proposal is waiting, and then approves it
+- **THEN** the hand-made value is kept and the owner is told the proposal is out of date
+
 #### Scenario: Setting not allowed
 - **WHEN** the owner asks the manager to change the notification email
 - **THEN** nothing is proposed and the manager points to the dashboard

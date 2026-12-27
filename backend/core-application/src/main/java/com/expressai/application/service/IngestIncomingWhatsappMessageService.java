@@ -861,7 +861,7 @@ public final class IngestIncomingWhatsappMessageService
             return Optional.of(IngestResult.REPLIED);
           }
           conversations.save(conversation);
-          if (waiting.size() == 1
+          if (waiting.size() == 1 && proposalButtons.wasShown(waiting.get(0).id())
               && waiting.get(0).createdAt().isAfter(now.minus(Duration.ofMinutes(10)))) {
             proposals.settleWhatsapp(bot.id(), command.remoteJid(), waiting.get(0).id(), yes);
           } else {

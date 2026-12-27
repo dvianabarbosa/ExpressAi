@@ -286,6 +286,103 @@ public final class Bot {
    *  hold it. */
   public static final String CAPABILITY_VOICE_CALLS = "VOICE_CALLS";
 
+  /** What the owner's manager can change. */
+  public enum Editable { NAME, PERSONALITY, LANGUAGE, TIMEZONE, BUSINESS_PROFILE,
+    /** Follows the website, so it needs the same care. */
+    WEBSITE_KNOWLEDGE }
+
+  private final java.util.Set<Editable> edited = java.util.EnumSet.noneOf(Editable.class);
+
+  /** Whether this copy, since it was loaded, changed that field. */
+  public boolean edited(Editable field) { return edited.contains(field); }
+
+  /** For the persistence layer, once a stored bot has been rebuilt. */
+  public void markUnedited() { edited.clear(); }
+
+  private boolean preview;
+
+  /** A detached snapshot for test chat and proposal validation. Copy mutable collections too,
+   *  so a validation setter can never alter an aggregate held by the owner turn. */
+  public Bot previewCopy() {
+    Bot copy = new Bot(id, ownerId, name, personality, createdAt);
+    copy.preview = true;
+    copy.edited.addAll(edited);
+    copy.avatarUrl = avatarUrl;
+    copy.avatarLook = avatarLook;
+    copy.supervisorBriefEmail = supervisorBriefEmail;
+    copy.supervisorUrgentEmail = supervisorUrgentEmail;
+    copy.brandColors = brandColors;
+    copy.whatsappPhoneNumberId = whatsappPhoneNumberId;
+    copy.whatsappNumber = whatsappNumber;
+    copy.whatsappRegisterPin = whatsappRegisterPin;
+    copy.whatsappBusinessAccountId = whatsappBusinessAccountId;
+    copy.coexistence = coexistence;
+    copy.phoneContactsSync = phoneContactsSync;
+    copy.inboundRelayOnly = inboundRelayOnly;
+    copy.phoneContactsSyncedAt = phoneContactsSyncedAt;
+    copy.status = status;
+    copy.replyMode = replyMode;
+    copy.whitelist.addAll(whitelist);
+    copy.dailyMessageLimit = dailyMessageLimit;
+    copy.language = language;
+    copy.timezone = timezone;
+    copy.businessProfile = businessProfile;
+    copy.websiteKnowledge = websiteKnowledge;
+    copy.notificationEmail = notificationEmail;
+    copy.adminPhone = adminPhone;
+    copy.adminPhoneVerifiedAt = adminPhoneVerifiedAt;
+    copy.emailAllowlist.addAll(emailAllowlist);
+    copy.dailyReminderEnabled = dailyReminderEnabled;
+    copy.dailyReminderTimezone = dailyReminderTimezone;
+    copy.dailyReminderInstruction = dailyReminderInstruction;
+    copy.dailyReminderTemplateName = dailyReminderTemplateName;
+    copy.dailyReminderTemplateLanguage = dailyReminderTemplateLanguage;
+    copy.dailyReminderTemplateParams.addAll(dailyReminderTemplateParams);
+    copy.dailyReminderFeedUrl = dailyReminderFeedUrl;
+    copy.dailyReminderWeeklyValues.putAll(dailyReminderWeeklyValues);
+    copy.dailyReminderDateOverrides.putAll(dailyReminderDateOverrides);
+    copy.dailyReminderWeeklyPriceMinor.putAll(dailyReminderWeeklyPriceMinor);
+    copy.dailyReminderDatePriceOverrides.putAll(dailyReminderDatePriceOverrides);
+    copy.orderCutoffEnabled = orderCutoffEnabled;
+    copy.orderCutoffHour = orderCutoffHour;
+    copy.orderCutoffMinute = orderCutoffMinute;
+    copy.orderCutoffTimezone = orderCutoffTimezone;
+    copy.batchPreorderEnabled = batchPreorderEnabled;
+    copy.batchMinRations = batchMinRations;
+    copy.batchPrepayEnabled = batchPrepayEnabled;
+    copy.batchPrepayPriceMinor = batchPrepayPriceMinor;
+    copy.batchPrepayDeliveryFeeMinor = batchPrepayDeliveryFeeMinor;
+    copy.batchPickupAddress = batchPickupAddress;
+    copy.checkoutPaymentMethods.addAll(checkoutPaymentMethods);
+    copy.operatingHoursEnabled = operatingHoursEnabled;
+    copy.operatingHoursTimezone = operatingHoursTimezone;
+    copy.operatingHours.putAll(operatingHours);
+    copy.vacationEnabled = vacationEnabled;
+    copy.vacation = vacation;
+    copy.ownerAlertsEnabled = ownerAlertsEnabled;
+    copy.ownerAlertsScope = ownerAlertsScope;
+    copy.referralCampaign = referralCampaign;
+    copy.surveys.addAll(surveys);
+    copy.voiceCalls = voiceCalls;
+    copy.voicemail = voicemail;
+    copy.appointmentRemindersEnabled = appointmentRemindersEnabled;
+    copy.appointmentReminderLeadHours = appointmentReminderLeadHours;
+    copy.appointmentTemplateName = appointmentTemplateName;
+    copy.appointmentTemplateLanguage = appointmentTemplateLanguage;
+    copy.appointmentTemplateParams.addAll(appointmentTemplateParams);
+    copy.instagramUserId = instagramUserId;
+    copy.instagramUsername = instagramUsername;
+    copy.instagramAccessToken = instagramAccessToken;
+    copy.instagramTokenExpiresAt = instagramTokenExpiresAt;
+    copy.instagramConnectedAt = instagramConnectedAt;
+    copy.category = category;
+    copy.capabilities.addAll(capabilities);
+    copy.updatedAt = updatedAt;
+    return copy;
+  }
+
+  public boolean isPreview() { return preview; }
+
   private Bot(BotId id, UserId ownerId, String name, String personality, Instant createdAt) {
     this.id = Objects.requireNonNull(id, "id");
     this.ownerId = Objects.requireNonNull(ownerId, "ownerId");
@@ -606,12 +703,14 @@ public final class Bot {
 
   public void rename(String name, Instant now) {
     this.name = requireNonBlank(name, "name");
+    edited.add(Editable.NAME);
     syncVoicemailRequest(now); // the announcement names the business
     this.updatedAt = now;
   }
 
   public void changePersonality(String personality, Instant now) {
     this.personality = requireNonBlank(personality, "personality");
+    edited.add(Editable.PERSONALITY);
     this.updatedAt = now;
   }
 
@@ -763,6 +862,7 @@ public final class Bot {
     if (!SUPPORTED_LANGUAGES.contains(language)) {
       throw new IllegalArgumentException("unsupported language: " + language);
     }
+    edited.add(Editable.LANGUAGE);
     this.language = language;
     syncVoicemailRequest(now); // the announcement is spoken in the bot's language
     this.updatedAt = now;
@@ -777,6 +877,7 @@ public final class Bot {
     } catch (DateTimeException ex) {
       throw new IllegalArgumentException("unknown timezone: " + timezone);
     }
+    edited.add(Editable.TIMEZONE);
     this.timezone = timezone;
     this.updatedAt = now;
   }
@@ -789,8 +890,10 @@ public final class Bot {
     Objects.requireNonNull(profile, "profile");
     String before = this.businessProfile.website();
     String after = profile.website();
+    edited.add(Editable.BUSINESS_PROFILE);
     this.businessProfile = profile;
     if (!Objects.equals(before, after)) {
+      edited.add(Editable.WEBSITE_KNOWLEDGE);
       this.websiteKnowledge = after == null ? WebsiteKnowledge.NONE : WebsiteKnowledge.pending(now);
     }
     this.updatedAt = now;
@@ -801,16 +904,19 @@ public final class Bot {
     if (businessProfile.website() == null) {
       throw new IllegalStateException("bot has no website to refresh");
     }
+    edited.add(Editable.WEBSITE_KNOWLEDGE);
     this.websiteKnowledge = WebsiteKnowledge.pending(now);
     this.updatedAt = now;
   }
 
   public void completeWebsiteFetch(String brief, Instant now) {
+    edited.add(Editable.WEBSITE_KNOWLEDGE);
     this.websiteKnowledge = this.websiteKnowledge.ready(brief, now);
     this.updatedAt = now;
   }
 
   public void failWebsiteFetch(String error, Instant now) {
+    edited.add(Editable.WEBSITE_KNOWLEDGE);
     this.websiteKnowledge = this.websiteKnowledge.failed(error, now);
     this.updatedAt = now;
   }
