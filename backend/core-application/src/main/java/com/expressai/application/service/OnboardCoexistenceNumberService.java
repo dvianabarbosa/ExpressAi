@@ -63,7 +63,11 @@ public final class OnboardCoexistenceNumberService implements OnboardCoexistence
     // Complete Meta's handshake: exchange the code, then subscribe our app to the client's WABA so
     // its webhooks reach us and our system-user token can operate on it. The exchanged token is not
     // persisted — ongoing Cloud API calls use the system-user token.
-    embeddedSignup.exchangeCodeForToken(command.code());
+    String businessToken = embeddedSignup.exchangeCodeForToken(command.code());
+    if (!embeddedSignup.grants(businessToken, command.wabaId(), command.phoneNumberId())) {
+      throw new IllegalArgumentException(
+          "Meta did not share that WhatsApp number in this sign-up. Connect it again.");
+    }
     subscription.subscribeApp(command.wabaId());
 
     // Attach the existing number in coexistence mode. No /register call: the number stays live on

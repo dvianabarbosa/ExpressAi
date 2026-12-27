@@ -70,7 +70,7 @@ class ApprovedChangeRaceIT extends AbstractPostgresIntegrationTest {
   private UpdateBotSettingsService service(InstructionVersionRepository history) {
     return new UpdateBotSettingsService(bots, () -> T, new ProductFlavorPolicy("EXPRESSAI"),
         mock(RefreshWebsiteKnowledgeUseCase.class), mock(WabaAppSubscriptionGateway.class),
-        history, () -> UUID.randomUUID().toString(), lock);
+        org.mockito.Mockito.mock(com.expressai.application.port.out.WabaPhoneNumberDirectory.class), history, () -> UUID.randomUUID().toString(), lock);
   }
 
   private Command approval(String text) {

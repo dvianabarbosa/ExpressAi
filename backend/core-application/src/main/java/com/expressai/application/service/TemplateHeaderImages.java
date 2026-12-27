@@ -43,4 +43,18 @@ final class TemplateHeaderImages {
   static String folderFor(String botId) {
     return botId + "/template-headers";
   }
+
+  /** The key travels through the browser, so it is only accepted for the bot it was staged for. */
+  static boolean belongsTo(String botId, String storageKey) {
+    int slash = storageKey.lastIndexOf('/');
+    if (slash < 0 || storageKey.contains("..")) return false;
+    String folder = storageKey.substring(0, slash);
+    return folder.equals(folderFor(botId)) || folder.endsWith("/" + folderFor(botId));
+  }
+
+  static void requireOwn(String botId, String storageKey) {
+    if (!belongsTo(botId, storageKey)) {
+      throw new IllegalArgumentException("unknown header image: upload it again");
+    }
+  }
 }

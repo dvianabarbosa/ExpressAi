@@ -43,19 +43,26 @@ public final class EditMessageTemplateService implements EditMessageTemplateUseC
     Bot bot = bots.findById(command.botId())
         .orElseThrow(() -> new BotNotFoundException(command.botId()));
     bot.assertOwnedBy(command.requesterId());
-    CreateMessageTemplateService.requireWaba(bot); // template management requires a WABA on the bot
+    String wabaId = CreateMessageTemplateService.requireWaba(bot);
     if (command.category() == null) {
       throw new IllegalArgumentException("category is required");
+    }
+    // Meta edits by template id alone, with a token that reaches every connected account.
+    if (templates.listTemplates(wabaId).stream().noneMatch(t ->
+        command.templateId().equals(t.id()) && command.templateName().equals(t.name()))) {
+      throw new IllegalArgumentException("template not found on this bot's WhatsApp Business Account");
     }
 
     // An edit resends the full component set, so an IMAGE header needs a fresh Meta upload handle
     // even when the image itself is unchanged (keepHeaderImage re-reads the stored copy).
     Optional<TemplateHeaderImage> existing =
-        headerImages.findByBotIdAndTemplateName(bot.id(), command.templateName());
+        headerImages.findByBotIdAndTemplateName(bot.id(), command.templateName())
+            .filter(image -> TemplateHeaderImages.belongsTo(bot.id().value(), image.storageKey()));
     String newImageKey = CreateMessageTemplateService.normalizeKey(command.headerImageKey());
     String headerImageHandle = null;
     TemplateHeaderImage headerImage = null;
     if (newImageKey != null) {
+      TemplateHeaderImages.requireOwn(bot.id().value(), newImageKey);
       String mimeType = TemplateHeaderImages.mimeFromKey(newImageKey);
       headerImageHandle = templates.uploadHeaderImage(storage.download(newImageKey), mimeType);
       headerImage = new TemplateHeaderImage(

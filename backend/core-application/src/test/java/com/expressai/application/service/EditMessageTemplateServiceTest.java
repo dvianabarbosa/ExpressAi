@@ -45,6 +45,9 @@ class EditMessageTemplateServiceTest {
   @BeforeEach
   void setUp() {
     service = new EditMessageTemplateService(bots, templates, buttonActions, headerImages, storage);
+    org.mockito.Mockito.lenient().when(templates.listTemplates("WABA_1")).thenReturn(List.of(
+        new WhatsappTemplateGateway.TemplateSummary("tmpl-id-9", "promo", "APPROVED", "MARKETING", "es_ES"),
+        new WhatsappTemplateGateway.TemplateSummary("tmpl-id-8", "other", "APPROVED", "MARKETING", "es_ES")));
   }
 
   private Bot botWithWaba() {
@@ -170,5 +173,33 @@ class EditMessageTemplateServiceTest {
     verify(headerImages).deleteByBotIdAndTemplateName(BOT_ID, "promo");
     verify(storage).delete("bot-1/template-headers/old.jpg");
     verify(templates, never()).uploadHeaderImage(any(), any());
+  }
+
+  @Test
+  void refusesATemplateIdFromAnotherAccountOrUnderAnotherName() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(botWithWaba()));
+    for (String id : List.of("someone-elses", "tmpl-id-8")) {
+      assertThatThrownBy(() -> service.edit(new Command(OWNER, BOT_ID, id, "promo",
+          TemplateCategory.MARKETING, "Cuerpo", null, null, List.of(), List.of(), List.of())))
+          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not found");
+    }
+    verify(templates, never()).editTemplate(any());
+    org.mockito.Mockito.verifyNoInteractions(storage, headerImages, buttonActions);
+  }
+
+  @Test
+  void refusesAnotherBotsPictureAndNeverReadsOrDeletesOne() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(botWithWaba()));
+    when(headerImages.findByBotIdAndTemplateName(BOT_ID, "promo")).thenReturn(Optional.of(
+        new com.expressai.domain.entity.TemplateHeaderImage(
+            BOT_ID, "promo", "bot-2/template-headers/theirs.jpg", "image/jpeg")));
+    for (boolean keep : List.of(false, true)) {
+      assertThatThrownBy(() -> service.edit(new Command(OWNER, BOT_ID, "tmpl-id-9", "promo",
+          TemplateCategory.MARKETING, "Cuerpo", null, null, List.of(), List.of(), List.of(),
+          keep ? null : "bot-2/template-headers/theirs.jpg", keep)))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    service.edit(command());
+    org.mockito.Mockito.verifyNoInteractions(storage);
   }
 }

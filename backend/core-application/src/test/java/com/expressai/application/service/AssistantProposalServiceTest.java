@@ -79,7 +79,7 @@ class AssistantProposalServiceTest {
       new ManagerProposals(versions, flavor, new ProposalDrafts(proposals, () -> "p"));
   private final UpdateBotSettingsService settings = new UpdateBotSettingsService(bots, clock,
       flavor, mock(RefreshWebsiteKnowledgeUseCase.class), mock(WabaAppSubscriptionGateway.class),
-      versions, () -> "v", (id, change) -> change.get());
+      org.mockito.Mockito.mock(com.expressai.application.port.out.WabaPhoneNumberDirectory.class), versions, () -> "v", (id, change) -> change.get());
   private final Bot bot = Bot.create(BOT, OWNER, "S", "p", NOW);
   private final WhatsappJid phone = WhatsappJid.of("34600111222@s.whatsapp.net");
   private final Conversation whatsapp = Conversation.start(ConversationId.of("c_phone"), BOT, phone, NOW);
