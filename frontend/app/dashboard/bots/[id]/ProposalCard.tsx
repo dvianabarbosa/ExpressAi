@@ -12,25 +12,61 @@ export type Proposal = {
     | "UPDATE_CALENDAR_EVENT"
     | "CANCEL_CALENDAR_EVENT"
     | "CONFIGURE_AUTOMATION"
-    | "ADD_KNOWLEDGE_ENTRY";
+    | "ADD_KNOWLEDGE_ENTRY"
+    | "EDIT_INSTRUCTIONS"
+    | "RESTORE_INSTRUCTIONS"
+    | "CHANGE_SETTINGS";
   summary: string;
   status: "PENDING" | "EXECUTING" | "EXECUTED" | "CANCELLED" | "FAILED" | "EXPIRED";
   payload: Record<string, unknown>;
   createdAt: string;
 };
 
+type Change = { field?: string; before: string; after: string };
+
+/** The passages a proposal changes, or none when the payload is not the expected shape: the card
+ *  then falls back to the summary, which always says what will happen. */
+function changesOf(proposal: Proposal): Change[] {
+  const raw = proposal.payload.changes;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((c) => ({
+    field: typeof c?.field === "string" ? c.field : undefined,
+    before: String(c?.before ?? ""),
+    after: String(c?.after ?? ""),
+  }));
+}
+
 /** Something the assistant may not do on its own. Nothing runs until Approve. */
 export default function ProposalCard({
   botId,
   proposal,
   onDecided,
+  onTry,
 }: {
   botId: string;
   proposal: Proposal;
   onDecided: () => void;
+  /** Opens the test chat on the proposed text. */
+  onTry: () => void;
 }) {
   const { lang } = useLanguage();
   const t = translations[lang];
+  const isText = proposal.kind === "EDIT_INSTRUCTIONS" || proposal.kind === "RESTORE_INSTRUCTIONS";
+  const isSettings = proposal.kind === "CHANGE_SETTINGS";
+  const changes = isText || isSettings ? changesOf(proposal) : [];
+  const fieldNames: Record<string, string> = {
+    name: t.proposalFieldName,
+    language: t.proposalFieldLanguage,
+    timezone: t.proposalFieldTimezone,
+    website: t.proposalFieldWebsite,
+    description: t.proposalFieldDescription,
+    street: t.proposalFieldStreet,
+    city: t.proposalFieldCity,
+    postalCode: t.proposalFieldPostal,
+    phone: t.proposalFieldPhone,
+    instagram: t.proposalFieldInstagram,
+    mapsUrl: t.proposalFieldMaps,
+  };
   const isNote = proposal.kind === "ADD_KNOWLEDGE_ENTRY";
   const [text, setText] = useState(String(proposal.payload.body ?? ""));
   const [busy, setBusy] = useState(false);
@@ -77,6 +113,31 @@ export default function ProposalCard({
             className="mt-2 w-full border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[#25D366] dark:bg-zinc-900 dark:text-zinc-100"
           />
         </>
+      ) : changes.length > 0 ? (
+        <>
+          <p className="mt-1 font-medium">
+            {isSettings
+              ? t.proposalSettingsTitle
+              : proposal.kind === "RESTORE_INSTRUCTIONS"
+                ? t.proposalRestoreTitle
+                : t.proposalEditTitle}
+          </p>
+          <ul className="mt-2 max-h-80 space-y-3 overflow-y-auto">
+            {changes.map((change, i) => (
+              <li key={i} className="space-y-1">
+                {change.field && (
+                  <p className="font-medium">{fieldNames[change.field] ?? change.field}</p>
+                )}
+                {(change.before || isSettings) && (
+                  <Passage label={change.after || isSettings ? t.proposalBefore : t.proposalRemoved} text={change.before || t.proposalEmptyValue} old />
+                )}
+                {(change.after || isSettings) && (
+                  <Passage label={change.before || isSettings ? t.proposalAfter : t.proposalAdded} text={change.after || t.proposalEmptyValue} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
         <p className="mt-1 whitespace-pre-wrap break-words">{proposal.summary}</p>
       )}
@@ -84,7 +145,7 @@ export default function ProposalCard({
         <p role="alert" className="mt-2 text-red-600 dark:text-red-400">{t.ownerThreadSendError}</p>
       )}
       {pending && (
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => decide("approve")}
@@ -101,8 +162,31 @@ export default function ProposalCard({
           >
             {t.proposalDecline}
           </button>
+          {isText && (
+            <button
+              type="button"
+              onClick={onTry}
+              disabled={busy}
+              className="rounded-lg px-3 py-2 font-medium text-green-700 dark:text-[#25D366] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] disabled:opacity-50"
+            >
+              {t.proposalTry}
+            </button>
+          )}
         </div>
       )}
     </article>
+  );
+}
+
+function Passage({ label, text, old = false }: { label: string; text: string; old?: boolean }) {
+  return (
+    <div
+      className={`rounded-lg px-3 py-2 ${
+        old ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" : "bg-green-50 text-green-950 dark:bg-green-950/40 dark:text-green-100"
+      }`}
+    >
+      <p className="text-xs font-medium">{label}</p>
+      <p className="whitespace-pre-wrap break-words">{text}</p>
+    </div>
   );
 }

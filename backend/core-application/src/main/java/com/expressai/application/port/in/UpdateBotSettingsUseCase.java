@@ -1,6 +1,7 @@
 package com.expressai.application.port.in;
 
 import com.expressai.domain.entity.Bot;
+import com.expressai.domain.entity.InstructionVersion.Source;
 import com.expressai.domain.enums.BotCategory;
 import com.expressai.domain.enums.ReplyMode;
 import com.expressai.domain.id.BotId;
@@ -11,11 +12,10 @@ import com.expressai.domain.valuetype.E164Phone;
 import com.expressai.domain.valuetype.Email;
 import com.expressai.domain.valuetype.PetLook;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
-/** Updates a bot's mutable settings. After a successful update, all conversation history
- *  for the bot is cleared so it can start fresh with the new configuration. Mirrors the
- *  MVP {@code PUT /api/bots/[id]} contract. */
+/** Updates a bot's mutable settings without resetting conversations. */
 public interface UpdateBotSettingsUseCase {
 
   Bot update(Command command);
@@ -26,6 +26,9 @@ public interface UpdateBotSettingsUseCase {
 
     private final UserId requesterId;
     private final BotId botId;
+    private String expectedBaseHash;
+    private Source source = Source.OWNER;
+    private Map<String, String> profileChanges = Map.of();
     private Patch<String> name = Patch.unchanged();
     private Patch<String> personality = Patch.unchanged();
     private Patch<String> avatarUrl = Patch.unchanged();
@@ -50,6 +53,24 @@ public interface UpdateBotSettingsUseCase {
       this.botId = Objects.requireNonNull(botId, "botId");
     }
 
+    public Command expectedBaseHash(String hash) {
+      this.expectedBaseHash = Objects.requireNonNull(hash);
+      return this;
+    }
+
+    public Command source(Source source) {
+      this.source = Objects.requireNonNull(source);
+      return this;
+    }
+
+    public Command profileChanges(Map<String, String> changes) {
+      this.profileChanges = Map.copyOf(changes);
+      return this;
+    }
+
+    public String expectedBaseHash() { return expectedBaseHash; }
+    public Source source() { return source; }
+    public Map<String, String> profileChanges() { return profileChanges; }
     public Command name(String value) { this.name = Patch.set(value); return this; }
     public Command personality(String value) { this.personality = Patch.set(value); return this; }
     public Command avatarUrl(String value) { this.avatarUrl = Patch.set(value); return this; }

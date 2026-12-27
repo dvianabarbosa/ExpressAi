@@ -18,8 +18,10 @@ public final class OwnerActionPolicy {
           "web_fetch", "remember_owner_fact", "set_owner_reminder", "create_calendar_event",
           "start_background_task", "cancel_background_task", "note_progress", "offer_connection",
           "leave_supervisor_note", "pause_conversation", "resume_conversation",
-          "flag_conversation" -> Optional.of(Level.DIRECT);
+          "flag_conversation", "read_assistant_instructions", "preview_instructions" ->
+          Optional.of(Level.DIRECT);
       case "send_email", "reply_email", "update_calendar_event", "cancel_calendar_event",
+          "propose_instructions_edit", "propose_instructions_restore", "propose_settings_change",
           "configure_automation", "propose_automation_change", "propose_knowledge_entry" ->
           Optional.of(Level.APPROVAL);
       default -> Optional.empty();

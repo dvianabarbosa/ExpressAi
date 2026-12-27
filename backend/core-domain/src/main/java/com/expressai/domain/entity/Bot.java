@@ -286,6 +286,89 @@ public final class Bot {
    *  hold it. */
   public static final String CAPABILITY_VOICE_CALLS = "VOICE_CALLS";
 
+  private boolean preview;
+
+  /** A detached snapshot for test chat and proposal validation. Copy mutable collections too,
+   *  so a validation setter can never alter an aggregate held by the owner turn. */
+  public Bot previewCopy() {
+    Bot copy = new Bot(id, ownerId, name, personality, createdAt);
+    copy.preview = true;
+    copy.avatarUrl = avatarUrl;
+    copy.avatarLook = avatarLook;
+    copy.supervisorBriefEmail = supervisorBriefEmail;
+    copy.supervisorUrgentEmail = supervisorUrgentEmail;
+    copy.brandColors = brandColors;
+    copy.whatsappPhoneNumberId = whatsappPhoneNumberId;
+    copy.whatsappNumber = whatsappNumber;
+    copy.whatsappRegisterPin = whatsappRegisterPin;
+    copy.whatsappBusinessAccountId = whatsappBusinessAccountId;
+    copy.coexistence = coexistence;
+    copy.phoneContactsSync = phoneContactsSync;
+    copy.inboundRelayOnly = inboundRelayOnly;
+    copy.phoneContactsSyncedAt = phoneContactsSyncedAt;
+    copy.status = status;
+    copy.replyMode = replyMode;
+    copy.whitelist.addAll(whitelist);
+    copy.dailyMessageLimit = dailyMessageLimit;
+    copy.language = language;
+    copy.timezone = timezone;
+    copy.businessProfile = businessProfile;
+    copy.websiteKnowledge = websiteKnowledge;
+    copy.notificationEmail = notificationEmail;
+    copy.adminPhone = adminPhone;
+    copy.adminPhoneVerifiedAt = adminPhoneVerifiedAt;
+    copy.emailAllowlist.addAll(emailAllowlist);
+    copy.dailyReminderEnabled = dailyReminderEnabled;
+    copy.dailyReminderTimezone = dailyReminderTimezone;
+    copy.dailyReminderInstruction = dailyReminderInstruction;
+    copy.dailyReminderTemplateName = dailyReminderTemplateName;
+    copy.dailyReminderTemplateLanguage = dailyReminderTemplateLanguage;
+    copy.dailyReminderTemplateParams.addAll(dailyReminderTemplateParams);
+    copy.dailyReminderFeedUrl = dailyReminderFeedUrl;
+    copy.dailyReminderWeeklyValues.putAll(dailyReminderWeeklyValues);
+    copy.dailyReminderDateOverrides.putAll(dailyReminderDateOverrides);
+    copy.dailyReminderWeeklyPriceMinor.putAll(dailyReminderWeeklyPriceMinor);
+    copy.dailyReminderDatePriceOverrides.putAll(dailyReminderDatePriceOverrides);
+    copy.orderCutoffEnabled = orderCutoffEnabled;
+    copy.orderCutoffHour = orderCutoffHour;
+    copy.orderCutoffMinute = orderCutoffMinute;
+    copy.orderCutoffTimezone = orderCutoffTimezone;
+    copy.batchPreorderEnabled = batchPreorderEnabled;
+    copy.batchMinRations = batchMinRations;
+    copy.batchPrepayEnabled = batchPrepayEnabled;
+    copy.batchPrepayPriceMinor = batchPrepayPriceMinor;
+    copy.batchPrepayDeliveryFeeMinor = batchPrepayDeliveryFeeMinor;
+    copy.batchPickupAddress = batchPickupAddress;
+    copy.checkoutPaymentMethods.addAll(checkoutPaymentMethods);
+    copy.operatingHoursEnabled = operatingHoursEnabled;
+    copy.operatingHoursTimezone = operatingHoursTimezone;
+    copy.operatingHours.putAll(operatingHours);
+    copy.vacationEnabled = vacationEnabled;
+    copy.vacation = vacation;
+    copy.ownerAlertsEnabled = ownerAlertsEnabled;
+    copy.ownerAlertsScope = ownerAlertsScope;
+    copy.referralCampaign = referralCampaign;
+    copy.surveys.addAll(surveys);
+    copy.voiceCalls = voiceCalls;
+    copy.voicemail = voicemail;
+    copy.appointmentRemindersEnabled = appointmentRemindersEnabled;
+    copy.appointmentReminderLeadHours = appointmentReminderLeadHours;
+    copy.appointmentTemplateName = appointmentTemplateName;
+    copy.appointmentTemplateLanguage = appointmentTemplateLanguage;
+    copy.appointmentTemplateParams.addAll(appointmentTemplateParams);
+    copy.instagramUserId = instagramUserId;
+    copy.instagramUsername = instagramUsername;
+    copy.instagramAccessToken = instagramAccessToken;
+    copy.instagramTokenExpiresAt = instagramTokenExpiresAt;
+    copy.instagramConnectedAt = instagramConnectedAt;
+    copy.category = category;
+    copy.capabilities.addAll(capabilities);
+    copy.updatedAt = updatedAt;
+    return copy;
+  }
+
+  public boolean isPreview() { return preview; }
+
   private Bot(BotId id, UserId ownerId, String name, String personality, Instant createdAt) {
     this.id = Objects.requireNonNull(id, "id");
     this.ownerId = Objects.requireNonNull(ownerId, "ownerId");

@@ -5,16 +5,23 @@ import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
 import com.expressai.application.product.ProductFlavorPolicy;
+import com.expressai.application.service.support.InstructionEdits;
+import com.expressai.application.service.support.ManagerSettings;
 import com.expressai.domain.entity.Bot;
+import com.expressai.domain.entity.InstructionVersion.Source;
+import com.expressai.domain.entity.InstructionVersion;
+import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.valuetype.BrandColors;
 import com.expressai.domain.valuetype.Email;
 import com.expressai.domain.valuetype.PetLook;
-import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.lang.System.Logger;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -29,6 +36,8 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
 
   private static final int MAX_EMAIL_ALLOWLIST = 50;
 
+  private final InstructionVersionRepository versions;
+  private final IdGenerator ids;
   private final BotRepository bots;
   private final Clock clock;
   private final ProductFlavorPolicy productFlavor;
@@ -38,7 +47,10 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
   public UpdateBotSettingsService(
       BotRepository bots, Clock clock, ProductFlavorPolicy productFlavor,
       RefreshWebsiteKnowledgeUseCase websiteKnowledge,
-      WabaAppSubscriptionGateway wabaSubscription) {
+      WabaAppSubscriptionGateway wabaSubscription,
+      InstructionVersionRepository versions, IdGenerator ids) {
+    this.versions = Objects.requireNonNull(versions);
+    this.ids = Objects.requireNonNull(ids);
     this.bots = Objects.requireNonNull(bots, "bots");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.productFlavor = Objects.requireNonNull(productFlavor, "productFlavor");
@@ -53,12 +65,38 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     bot.assertOwnedBy(command.requesterId());
 
     validate(command);
+    if (productFlavor.botIdentityLocked() && command.source() != Source.OWNER) {
+      throw new AssistantConflictException("instructions_locked", "Instructions are fixed.");
+    }
+    if (command.expectedBaseHash() != null
+        && !InstructionEdits.hash(bot.personality()).equals(command.expectedBaseHash())) {
+      throw new AssistantConflictException("instructions_stale", "Instructions have changed.");
+    }
 
     Instant now = clock.now();
     String wabaBefore = bot.whatsappBusinessAccountId().orElse(null);
     apply(command, bot, now);
+    boolean changed = false;
+    if (!productFlavor.botIdentityLocked()
+        && command.personality() instanceof Patch.Set<String>(String next)
+        && !bot.personality().equals(next)) {
+      if (next == null || next.isBlank()) {
+        throw new IllegalArgumentException("personality must not be blank");
+      }
+      remember(bot, command.source(), now);
+      bot.changePersonality(next, now);
+      changed = true;
+    }
 
     Bot saved = bots.save(bot);
+    if (changed) {
+      try {
+        versions.trim(botId, InstructionVersionRepository.KEEP);
+      } catch (RuntimeException ex) {
+        log.log(Level.WARNING, "[settings] history trim failed bot={0} cause={1}",
+            botId.value(), ex.getClass().getSimpleName());
+      }
+    }
     String wabaAfter = saved.whatsappBusinessAccountId().orElse(null);
     if (wabaAfter != null && !wabaAfter.equals(wabaBefore)) {
       subscribeToWaba(wabaAfter, botId);
@@ -86,6 +124,17 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     }
   }
 
+  private void remember(Bot bot, Source source, Instant now) {
+    var recent = versions.recent(bot.id(), 1);
+    if (!recent.isEmpty() && recent.getFirst().body().equals(bot.personality())) {
+      // A previous attempt wrote history but failed to save the bot.
+      InstructionVersion previous = recent.getFirst();
+      if (previous.source() != source) versions.replaceSource(bot.id(), previous.id(), source);
+      return;
+    }
+    versions.insert(new InstructionVersion(ids.newId(), bot.id(), bot.personality(), source, now));
+  }
+
   private void validate(Command command) {
     if (command.emailAllowlist() instanceof Patch.Set<List<Email>>(List<Email> emails)
         && emails.size() > MAX_EMAIL_ALLOWLIST) {
@@ -96,11 +145,6 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
 
   private void apply(Command command, Bot bot, Instant now) {
     onSet(command.name(), value -> bot.rename(value, now));
-    // In the HR flavor the personality (system prompt) and category are platform-fixed:
-    // owner patches to either field are dropped, everything else stays editable.
-    if (!productFlavor.botIdentityLocked()) {
-      onSet(command.personality(), value -> bot.changePersonality(value, now));
-    }
     if (command.avatarPet() instanceof Patch.Set<PetLook>(PetLook pet)) {
       // The pet's JPEG render rides in avatarUrl; choosePet refuses anything else.
       String render = command.avatarUrl() instanceof Patch.Set<String>(String value) ? value : null;
@@ -127,6 +171,9 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     onSet(command.language(), value -> bot.setLanguage(value, now));
     onSet(command.timezone(), value -> bot.setTimezone(value, now));
     onSet(command.businessProfile(), value -> bot.setBusinessProfile(value, now));
+    if (!command.profileChanges().isEmpty()) {
+      bot.setBusinessProfile(ManagerSettings.merge(bot.businessProfile(), command.profileChanges()), now);
+    }
     if (!productFlavor.botIdentityLocked()) {
       onSet(command.category(), value -> bot.setCategory(value, now));
     }

@@ -341,6 +341,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
       }
       return "Noted: " + fresh.progress().orElse("(empty)");
     }
+    if (!toolkit.handlesRead(call.name())) return "Error: action not available during a task.";
     return toolkit.dispatchRead(bot, thread, call, now, remaining);
   }
 

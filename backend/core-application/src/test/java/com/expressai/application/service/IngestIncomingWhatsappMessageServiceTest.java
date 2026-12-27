@@ -42,6 +42,13 @@ import com.expressai.application.port.out.MailGateway;
 import com.expressai.application.port.out.MetaCatalogGateway;
 import com.expressai.application.port.out.MetaCatalogGateway.CatalogProduct;
 import com.expressai.application.port.in.AssistantProposalUseCase;
+import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
+import com.expressai.application.port.in.UpdateBotSettingsUseCase;
+import com.expressai.application.port.out.InstructionVersionRepository;
+import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.product.ProductFlavorPolicy;
+import com.expressai.application.service.support.InstructionEdits;
+import com.expressai.domain.entity.InstructionVersion.Source;
 import com.expressai.application.port.out.PendingAiTurnRepository;
 import com.expressai.application.port.out.AccountSecurityNotifier;
 import com.expressai.application.port.out.AssistantProposalRepository;
@@ -5366,5 +5373,35 @@ class IngestIncomingWhatsappMessageServiceTest {
     ArgumentCaptor<AiGateway.AiRequest> req = ArgumentCaptor.forClass(AiGateway.AiRequest.class);
     verify(ai).processMessage(req.capture());
     return req.getValue().supervisorNoteContext();
+  }
+
+  @Test
+  void nextCustomerTurnUsesApprovedInstructionsAndKeepsEarlierMessages() {
+    Bot live = bot();
+    var settings = new UpdateBotSettingsService(bots, clock, new ProductFlavorPolicy("EXPRESSAI"),
+        org.mockito.Mockito.mock(RefreshWebsiteKnowledgeUseCase.class),
+        org.mockito.Mockito.mock(WabaAppSubscriptionGateway.class),
+        org.mockito.Mockito.mock(InstructionVersionRepository.class), () -> "version");
+    Conversation existing = Conversation.start(ConversationId.of("c"), BOT_ID, SENDER, NOW.minusSeconds(30));
+    existing.appendUserMessage(MessageId.of("earlier"), "Hello", NOW.minusSeconds(20));
+    existing.appendAssistantMessage(MessageId.of("answer"), "Welcome", NOW.minusSeconds(10));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(live));
+    when(bots.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    when(clock.now()).thenReturn(NOW);
+    Bot saved = settings.update(new UpdateBotSettingsUseCase.Command(OWNER, BOT_ID)
+        .source(Source.MANAGER).expectedBaseHash(InstructionEdits.hash(live.personality()))
+        .personality("Close at 6 on Fridays"));
+    when(processed.recordIfAbsent(anyString())).thenReturn(true);
+    when(bots.findByWhatsappPhoneNumberId(PHONE_NUMBER_ID)).thenReturn(Optional.of(saved));
+    when(conversations.findByBotIdAndJid(BOT_ID, SENDER)).thenReturn(Optional.of(existing));
+    when(ids.newId()).thenReturn("question", "reply");
+    when(ai.processMessage(any())).thenReturn(new AiResult("Six", List.of()));
+    when(conversations.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    when(whatsapp.sendText(eq(PHONE_NUMBER_ID), eq(SENDER), anyString())).thenReturn("wa-out");
+    assertThat(ingestAndRunQueuedTurn(text("Friday hours?"))).isEqualTo(IngestResult.REPLIED);
+    ArgumentCaptor<AiGateway.AiRequest> request = ArgumentCaptor.captor();
+    verify(ai).processMessage(request.capture());
+    assertThat(request.getValue().personality()).isEqualTo("Close at 6 on Fridays");
+    assertThat(request.getValue().history()).extracting(Message::content).contains("Hello", "Welcome");
   }
 }

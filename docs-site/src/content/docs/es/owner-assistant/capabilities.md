@@ -2,7 +2,7 @@
 title: Qué puede hacer el asistente del propietario
 description: Comprenda las herramientas, acciones inmediatas y límites de permisos del asistente del propietario.
 translation: generated
-source_hash: 4756f9eeb2de61ac45a002f83741a38e6aef22db9d7c2f431c18778ae332bcfc
+source_hash: f6b43505eabb92a1ce61fa7e26db1525a976494b777d3d937825a11e62dbed03
 ---
 
 El asistente del propietario responde en el panel, en **Pregunta por tu negocio**, y en el teléfono que [vincule a este bot](/es/owner-assistant/link-number/), por texto o nota de voz. Es independiente del asistente de clientes y trabaja con los datos de este bot y las cuentas conectadas.
@@ -20,6 +20,16 @@ El asistente del propietario responde en el panel, en **Pregunta por tu negocio*
 Cuando una respuesta se basa en páginas web, las fuentes del asistente se verifican automáticamente. Una afirmación que la página citada no respalde claramente se incluye al final de la respuesta bajo **⚠️ Couldn't confirm from the source:**; compruébelas antes de actuar en consecuencia.
 
 Sea específico sobre fechas, destinatarios y qué configuración cambiar. Las horas usan el reloj del negocio; los cambios de zona horaria para recordatorios, cierre de pedidos u horario de atención pueden afectar a ese reloj. Pida al asistente que indique la zona horaria si una hora es relevante.
+
+## Cambiar cómo responde su asistente
+
+Pida el cambio con sus palabras: «los viernes ahora cerramos a las 6» o «sé más formal». El asistente muestra cada pasaje de las instrucciones antes y después, y todo lo demás se queda como está. Sus clientes reciben el texto nuevo desde su próximo mensaje, después de que usted lo apruebe.
+
+- **Pruébelo antes.** En el panel, seleccione **Probarlo** en la propuesta y escriba como un cliente. En WhatsApp, pregunte «¿cómo responderías a alguien que pregunta por el viernes?» para ver hasta tres respuestas de ejemplo. Los ejemplos no son una garantía y cuentan para su presupuesto de IA.
+- **Deshágalo.** Pida «deshaz el último cambio de las instrucciones» o restaure un texto desde **Versiones anteriores** en [Configuración general](/es/settings/general/).
+- **Cambie algunos ajustes.** Con su aprobación también puede cambiar el nombre, el idioma, la zona horaria y el [perfil de empresa](/es/settings/business-profile/) del asistente.
+
+Si edita usted las instrucciones mientras hay una propuesta esperando, su edición gana: aprobar la propuesta antigua no cambia nada y puede volver a pedirla.
 
 ## Le recuerda a usted
 
@@ -39,7 +49,7 @@ Para algo más grande que una sola respuesta —una búsqueda larga de proveedor
 
 ## Respetar los límites
 
-Leer información, programar su recordatorio y crear un evento de calendario se ejecutan directamente. Los correos, los cambios de automatización, los cambios y cancelaciones de calendario y los conocimientos nuevos esperan su aprobación. La facturación, las claves de API, eliminar el bot y vincular un teléfono solo están en el panel. Existe un límite de seguridad de 200 turnos de IA del propietario al día; las búsquedas pueden tardar más que un chat normal.
+Leer información, programar su recordatorio y crear un evento de calendario se ejecutan directamente. Los correos, los cambios de automatización, los cambios y cancelaciones de calendario, los conocimientos nuevos y los cambios en las instrucciones o los ajustes esperan su aprobación. El modo de respuesta, los destinatarios de correo, la facturación, las claves de API, eliminar el bot y vincular un teléfono solo están en el panel. Existe un límite de seguridad de 200 turnos de IA del propietario al día; las búsquedas pueden tardar más que un chat normal.
 
 El asistente no puede usar un número de teléfono buscado para contacto en frío por WhatsApp. WhatsApp exige una autorización previa (opt-in), y la mensajería de Instagram solo puede responder a conversaciones iniciadas por la otra persona. Un identificador público no constituye permiso ni un destino de API para mensajes directos no solicitados.
 

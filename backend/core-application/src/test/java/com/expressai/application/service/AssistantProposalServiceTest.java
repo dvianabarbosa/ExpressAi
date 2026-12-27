@@ -13,23 +13,31 @@ import static org.mockito.Mockito.when;
 
 import com.expressai.application.port.in.ConfigureAutomationUseCase;
 import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
+import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.out.AssistantProposalRepository;
 import com.expressai.application.port.out.BotKnowledgeEntryRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.OwnerActionLogRepository;
+import com.expressai.application.port.out.OwnerAiGateway.ToolCall;
 import com.expressai.application.port.out.OwnerThreadMessenger;
-import com.expressai.domain.entity.AssistantProposal;
-import com.expressai.domain.entity.AssistantProposal.Kind;
-import com.expressai.domain.entity.AssistantProposal.Status;
+import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.product.ProductFlavorPolicy;
+import com.expressai.application.service.support.InstructionEdits;
+import com.expressai.application.service.support.ManagerProposals;
 import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.application.service.support.ProposalDrafts;
-import com.expressai.domain.entity.Conversation;
-import com.expressai.domain.valuetype.WhatsappJid;
+import com.expressai.domain.entity.AssistantProposal.Kind;
+import com.expressai.domain.entity.AssistantProposal.Status;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.BotKnowledgeEntry;
+import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.entity.InstructionVersion.Source;
+import com.expressai.domain.entity.InstructionVersion;
 import com.expressai.domain.entity.OwnerActionRecord;
 import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.exception.AssistantNotFoundException;
@@ -37,6 +45,8 @@ import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.BusinessProfile;
+import com.expressai.domain.valuetype.WhatsappJid;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,6 +73,13 @@ class AssistantProposalServiceTest {
   private final Clock clock = mock(Clock.class);
   private final FakeProposals proposals = new FakeProposals();
   private AssistantProposalService service;
+  private final InstructionVersionRepository versions = mock(InstructionVersionRepository.class);
+  private final ProductFlavorPolicy flavor = new ProductFlavorPolicy("EXPRESSAI");
+  private final ManagerProposals manager =
+      new ManagerProposals(versions, flavor, new ProposalDrafts(proposals, () -> "p"));
+  private final UpdateBotSettingsService settings = new UpdateBotSettingsService(bots, clock,
+      flavor, mock(RefreshWebsiteKnowledgeUseCase.class), mock(WabaAppSubscriptionGateway.class),
+      versions, () -> "v");
   private final Bot bot = Bot.create(BOT, OWNER, "S", "p", NOW);
   private final WhatsappJid phone = WhatsappJid.of("34600111222@s.whatsapp.net");
   private final Conversation whatsapp = Conversation.start(ConversationId.of("c_phone"), BOT, phone, NOW);
@@ -70,7 +87,8 @@ class AssistantProposalServiceTest {
   @BeforeEach
   void setUp() {
     service = new AssistantProposalService(bots, proposals, entries, ownerActions, automations,
-        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock);
+        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock, settings);
+    when(bots.save(any())).thenAnswer(inv -> inv.getArgument(0));
     when(bots.findById(BOT)).thenReturn(Optional.of(bot));
     bot.linkAdminPhone("34600111222", NOW);
     whatsapp.markOwnerAdmin();
@@ -358,5 +376,138 @@ class AssistantProposalServiceTest {
       rows.put(id, new AssistantProposal(p.id(), p.botId(), p.ownerConversationId(), p.kind(),
           payload, summary, p.status(), p.createdAt(), p.expiresAt(), p.decidedAt()));
     }
+  }
+
+  @Test
+  void whatsappApprovalAppliesExactlyTheShownPassageOnceAndKeepsHistory() {
+    String original = "Be polite.\nWe close at 8 every day\nKeep this.";
+    String after = "We close at 6 on Fridays and at 8 otherwise";
+    bot.changePersonality(original, NOW);
+    bot.setLanguage("en", NOW);
+    whatsapp.appendUserMessage(com.expressai.domain.id.MessageId.of("m"), "Friday", NOW);
+    var edit = Map.of("old_text", "We close at 8 every day", "new_text", after);
+    String response = manager.stage(bot, whatsapp, new ToolCall("propose_instructions_edit",
+        Map.of("edits", List.of(edit))), NOW, p -> {});
+    assertThat(response).contains("proposalId=p", "Before", "After", after, edit.get("old_text"))
+        .doesNotContain("Be polite", "Keep this");
+    String expected = "Be polite.\n" + after + "\nKeep this.";
+    assertThat(proposals.rows.get("p").payload()).containsOnlyKeys("changes", "result", "baseHash")
+        .containsEntry("result", expected).containsEntry("baseHash", InstructionEdits.hash(original))
+        .containsEntry("changes", List.of(Map.of("before", edit.get("old_text"), "after", after)));
+    assertThat(bot.personality()).isEqualTo(original);
+    verify(bots, never()).save(any());
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    assertThat(service.settleWhatsapp(BOT, phone, "p", true)).isTrue();
+    assertThat(proposals.rows.get("p").status()).isEqualTo(Status.EXECUTED);
+    assertThat(recorded().status()).isEqualTo(OwnerActionRecord.Status.EXECUTED);
+    assertThat(bot.personality()).isEqualTo(expected);
+    assertThat(whatsapp.messages()).hasSize(1);
+    verify(versions).insert(new InstructionVersion("v", BOT, original, Source.MANAGER, NOW));
+    verify(bots).save(bot);
+  }
+
+  @Test
+  void staleOnlyAtTheSettingsReloadFailsAndAsksAgain() {
+    bot.setLanguage("en", NOW);
+    pending("p", Kind.EDIT_INSTRUCTIONS,
+        Map.of("result", "new", "baseHash", InstructionEdits.hash("p")));
+    Bot live = Bot.create(BOT, OWNER, "S", "hand edit", NOW);
+    when(bots.findById(BOT)).thenReturn(Optional.of(bot), Optional.of(live));
+    assertThat(service.approve(OWNER, BOT, "p", null).status()).isEqualTo(Status.FAILED);
+    assertThat(live.personality()).isEqualTo("hand edit");
+    verify(bots, never()).save(any());
+    verifyNoInteractions(versions);
+    assertThat(recorded().detail()).contains("out of date", "ask me again");
+    verify(messenger).post(eq(bot), any(), org.mockito.ArgumentMatchers.contains("ask me again"),
+        eq(NOW), eq(true));
+  }
+
+  @Test
+  void undoProposesNewestAndRestoresOnlyAfterApproval() {
+    bot.changePersonality("A\nnew\nB", NOW);
+    var version = new InstructionVersion("old", BOT, "A\nold\nB", Source.OWNER, NOW);
+    when(versions.recent(BOT, 1)).thenReturn(List.of(version));
+    assertThat(manager.stage(bot, whatsapp, new ToolCall("propose_instructions_restore", Map.of()),
+        NOW, p -> {})).contains("Antes «new»", "Después «old»");
+    assertThat(proposals.rows.get("p").payload()).containsOnlyKeys(
+        "versionId", "baseHash", "changes", "result").containsEntry("versionId", "old")
+        .containsEntry("changes", List.of(Map.of("before", "new\n", "after", "old\n")));
+    assertThat(bot.personality()).isEqualTo("A\nnew\nB");
+    service.settleWhatsapp(BOT, phone, "p", true);
+    assertThat(bot.personality()).isEqualTo(version.body());
+    verify(versions).insert(new InstructionVersion("v", BOT, "A\nnew\nB", Source.RESTORE, NOW));
+  }
+
+  @Test
+  void partialProfileKeepsFieldsFromTheApprovalReload() {
+    var values = Map.of("street", "Calle Mayor 12", "language", "en", "name", "Luna",
+        "timezone", "America/New_York");
+    manager.stage(bot, whatsapp, new ToolCall("propose_settings_change", Map.of("values", values)),
+        NOW, p -> {});
+    var draft = proposals.rows.get("p");
+    assertThat(draft.payload()).containsOnlyKeys("values", "changes").containsEntry("values", values);
+    assertThat(draft.summary()).contains("Calle Mayor 12", "Antes", "Después", "Nombre", "Zona horaria");
+    assertThat(bot.businessProfile()).isEqualTo(BusinessProfile.EMPTY);
+    Bot live = Bot.create(BOT, OWNER, "S", "p", NOW);
+    live.setBusinessProfile(new BusinessProfile(null, null, null, "Madrid", "12345",
+        null, null, null), NOW);
+    when(bots.findById(BOT)).thenReturn(Optional.of(bot), Optional.of(live));
+    service.settleWhatsapp(BOT, phone, "p", true);
+    assertThat(live.businessProfile().city()).isEqualTo("Madrid");
+    assertThat(live.businessProfile().postalCode()).isEqualTo("12345");
+    assertThat(live.businessProfile().street()).isEqualTo("Calle Mayor 12");
+    assertThat(live.language()).isEqualTo("en");
+    assertThat(live.name()).isEqualTo("Luna");
+    assertThat(live.timezone()).isEqualTo("America/New_York");
+    verify(bots).save(live);
+    verify(bots, never()).save(bot);
+    verifyNoInteractions(versions);
+  }
+
+  @Test
+  void databaseErrorsNeverReachLogsLedgerDetailsOrRepliesForAnyNewKind() {
+    String secret = "PRIVATE INSTRUCTION IN A ROW";
+    when(bots.save(any())).thenThrow(new IllegalStateException(secret));
+    var logger = java.util.logging.Logger.getLogger(AssistantProposalService.class.getName());
+    var records = new java.util.ArrayList<java.util.logging.LogRecord>();
+    var capture = new java.util.logging.Handler() {
+      @Override public void publish(java.util.logging.LogRecord record) { records.add(record); }
+      @Override public void flush() {}
+      @Override public void close() {}
+    };
+    logger.addHandler(capture);
+    try {
+      for (Kind kind : List.of(Kind.EDIT_INSTRUCTIONS, Kind.RESTORE_INSTRUCTIONS, Kind.CHANGE_SETTINGS)) {
+        String id = kind.name();
+        bot.setLanguage(kind == Kind.RESTORE_INSTRUCTIONS ? "es" : "en", NOW);
+        pending(id, kind, kind.instructions()
+            ? Map.of("baseHash", InstructionEdits.hash(bot.personality()), "result", secret + id)
+            : Map.of("values", Map.of("name", "Updated")));
+        assertThat(service.approve(OWNER, BOT, id, null).status()).isEqualTo(Status.FAILED);
+      }
+    } finally {
+      logger.removeHandler(capture);
+    }
+    assertThat(records).hasSize(3).allSatisfy(r -> {
+      assertThat(r.getThrown()).isNull();
+      assertThat(r.getMessage()).contains("IllegalStateException").doesNotContain(secret);
+    });
+    ArgumentCaptor<OwnerActionRecord> ledger = ArgumentCaptor.captor();
+    verify(actionLog, times(3)).append(ledger.capture());
+    ArgumentCaptor<String> replies = ArgumentCaptor.captor();
+    verify(messenger, times(3)).post(eq(bot), any(), replies.capture(), eq(NOW), eq(true));
+    assertThat(replies.getAllValues()).containsExactly("I couldn't make the change. Please try again.",
+        "No he podido hacer el cambio. Inténtalo de nuevo.", "I couldn't make the change. Please try again.");
+    assertThat(ledger.getAllValues()).extracting(OwnerActionRecord::detail)
+        .containsExactlyElementsOf(replies.getAllValues());
+  }
+
+  @Test
+  void duplicateInstructionDraftStillReturnsTheOriginalPreviewId() {
+    var call = new ToolCall("propose_instructions_edit", Map.of("append", " extra"));
+    manager.stage(bot, whatsapp, call, NOW, p -> {});
+    var again = new ManagerProposals(versions, flavor, new ProposalDrafts(proposals, () -> "other"));
+    assertThat(again.stage(bot, whatsapp, call, NOW, p -> {})).contains("proposalId=p", "extra");
+    assertThat(proposals.rows).containsOnlyKeys("p");
   }
 }

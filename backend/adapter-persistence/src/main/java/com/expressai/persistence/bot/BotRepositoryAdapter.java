@@ -138,6 +138,7 @@ public class BotRepositoryAdapter implements BotRepository {
 
   @Override
   public Bot save(Bot bot) {
+    if (bot.isPreview()) throw new IllegalArgumentException("Cannot save a preview");
     BotJpaEntity row = jpa.findById(bot.id().value())
         .orElseGet(() -> new BotJpaEntity(bot.id().value(), bot.ownerId().value()));
     copyToRow(bot, row);

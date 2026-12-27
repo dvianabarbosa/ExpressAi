@@ -2,7 +2,7 @@
 title: Configuración general
 description: Configure identidad, permisos de respuesta, zona horaria, límites diarios y destinatarios de notificaciones para un asistente.
 translation: generated
-source_hash: b0900a7eacfe17c984d445d2b56f0a4640418b6d7a7012f5fe164d53d437ab04
+source_hash: fbfe0a33ac4b32f60d56f36e54c5744b9cacaff55d1ef744d51ea78544d47e4d
 ---
 
 Abra su asistente, seleccione **Configuración** y, a continuación, **General**. Tenga a mano la zona horaria comercial que prefiera, la dirección de notificaciones y cualquier número de teléfono de prueba. Estos ajustes pertenecen a este asistente, no a todos los bots de su cuenta.
@@ -17,6 +17,10 @@ Abra su asistente, seleccione **Configuración** y, a continuación, **General**
 6. Establezca **Notification email** y cualquier **Additional allowed recipients**, luego seleccione **Save Changes** y compruebe que aparece **Saved**.
 
 Las notificaciones por correo electrónico también requieren una [integración de correo electrónico](/es/settings/integrations/) conectada. La restricción de destinatarios se aplica a los correos electrónicos activados por el cliente; los correos del asistente del propietario siguen sus propias reglas de confirmación.
+
+## Volver a un prompt anterior
+
+Abra **Versiones anteriores** debajo de **Personality prompt** para ver los textos que tuvo antes, con la fecha y si los sustituyó usted o el asistente del propietario. Seleccione **Restaurar** para volver a usar uno; los clientes lo reciben desde su próximo mensaje. Se conservan los 50 más recientes, y una restauración también se puede deshacer. También puede [pedir al asistente del propietario](/es/owner-assistant/capabilities/) que cambie o deshaga las instrucciones.
 
 ## Comprobar el resultado
 

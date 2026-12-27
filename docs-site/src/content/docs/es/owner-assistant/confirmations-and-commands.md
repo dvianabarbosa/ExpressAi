@@ -2,10 +2,10 @@
 title: Confirmaciones y comandos
 description: Apruebe o rechace lo que propone el asistente y use los comandos de chat del propietario.
 translation: generated
-source_hash: f1c28478586ab01cf9334907c25eb55653874b16fe8be1ee5b2c26cf81730639
+source_hash: 5569e1868cdeb2a1cdd7ce006b8a15722b589f0a67d4dc0e59cf86cd56a4cfaf
 ---
 
-Algunas acciones solo se ejecutan después de que usted las apruebe: enviar o responder correos, cambiar o cancelar un evento de calendario, cambiar una automatización y añadir algo a lo que sabe el asistente. La regla es la misma en WhatsApp y en el panel, y no se puede desactivar pidiéndoselo al asistente.
+Algunas acciones solo se ejecutan después de que usted las apruebe: enviar o responder correos, cambiar o cancelar un evento de calendario, cambiar una automatización, añadir algo a lo que sabe el asistente y cambiar o restaurar sus instrucciones o ajustes. La regla es la misma en WhatsApp y en el panel, y no se puede desactivar pidiéndoselo al asistente.
 
 Una tarea en segundo plano nunca envía nada por sí sola: informa de borradores y hallazgos cuando responde, y el envío sigue necesitando esta misma aprobación.
 

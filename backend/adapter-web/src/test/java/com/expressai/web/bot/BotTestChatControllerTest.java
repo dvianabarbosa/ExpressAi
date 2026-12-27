@@ -141,4 +141,23 @@ class BotTestChatControllerTest {
         .andExpect(status().isBadGateway())
         .andExpect(jsonPath("$.error").value("model_unavailable"));
   }
+
+  @Test
+  void forwardsOnlyTheProposalIdAndReturnsConflictCodes() throws Exception {
+    var command = new TestChatUseCase.Command(USER, BotId.of("b_1"), List.of(), "hi", "p");
+    when(testChat.reply(command)).thenReturn(new TestChatUseCase.Replied("example"))
+        .thenThrow(new com.expressai.domain.exception.AssistantConflictException("proposal_decided", "done"))
+        .thenThrow(new com.expressai.domain.exception.AssistantConflictException("proposal_expired", "old"))
+        .thenThrow(new com.expressai.domain.exception.AssistantNotFoundException("missing"));
+    String path = "/api/bots/b_1/test-chat";
+    String body = "{\"message\":\"hi\",\"proposalId\":\"p\"}";
+    mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.reply").value("example"));
+    for (String code : List.of("proposal_decided", "proposal_expired")) {
+      mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value(code));
+    }
+    mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isNotFound());
+  }
 }

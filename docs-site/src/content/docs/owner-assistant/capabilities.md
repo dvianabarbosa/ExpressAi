@@ -19,6 +19,16 @@ When a reply relies on web pages, the assistant's sources are checked automatica
 
 Be specific about dates, recipients and which setting to change. Times use the business clock; reminder, order-cutoff or operating-hours timezone overrides can affect that clock. Ask the assistant to state the timezone if a time matters.
 
+## Change how your assistant answers
+
+Ask for the change in your own words: “on Fridays we now close at 6” or “be more formal”. The assistant shows each passage of the instructions before and after, and everything else stays as it is. Your customers get the new text from their next message, after you approve it.
+
+- **Try it first.** In the dashboard, select **Try it** on the proposal and write as a customer. In WhatsApp, ask “how would you answer someone asking about Friday?” to see up to three example answers. Examples are not a guarantee, and they count towards your AI allowance.
+- **Undo it.** Ask “undo the last change to the instructions”, or restore a text from **Earlier versions** in [General settings](/settings/general/).
+- **Change a few settings.** With your approval it can also change the assistant's name, language, timezone and [business profile](/settings/business-profile/).
+
+If you edit the instructions yourself while a proposal is waiting, your edit wins: approving the old proposal changes nothing, and you can ask for it again.
+
 ## It remembers you
 
 The assistant saves facts you tell it — your suppliers, how you like reports, who your accountant is — and uses them later without being asked. Say "remember that…" to save something on purpose, or "forget…" to remove it. To see or edit everything it has saved, open **Conversations**, select your owner thread and use the **Memory** panel, as for [customer memory](/conversations/customer-memory/).
@@ -37,7 +47,7 @@ For something bigger than one answer — a long supplier search, reading a week 
 
 ## Respect the boundaries
 
-Reading information, scheduling your reminder and creating a calendar event run directly. Emails, automation changes, calendar changes and cancellations, and new knowledge wait for your approval. Billing, API keys, deleting the bot and linking a phone are only in the dashboard. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
+Reading information, scheduling your reminder and creating a calendar event run directly. Emails, automation changes, calendar changes and cancellations, new knowledge, and changes to the instructions or settings wait for your approval. Reply mode, email recipients, billing, API keys, deleting the bot and linking a phone are only in the dashboard. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
 
 The assistant cannot use a searched phone number for cold WhatsApp outreach. WhatsApp requires prior opt-in, and Instagram messaging can only reply to conversations the other person started. A public handle is not permission or an API destination for unsolicited DMs.
 

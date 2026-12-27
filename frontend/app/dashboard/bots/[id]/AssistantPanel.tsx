@@ -27,6 +27,8 @@ export default function AssistantPanel(props: {
   const [chosen, setMode] = useState<Mode | null>(null);
   // Latched on mount: writing the first message must not flip the tab under the owner.
   const [startOnOwner] = useState(props.startOnOwner ?? false);
+  // A waiting change to the instructions the owner is testing before approving it.
+  const [trial, setTrial] = useState<string | null>(null);
   const [unread, setUnread] = useState(props.ownerUnread ?? 0);
   // Links that mean "ask your assistant" arrive with ?chat=owner.
   const linked = useSyncExternalStore(
@@ -67,10 +69,10 @@ export default function AssistantPanel(props: {
         {tab("owner", t.assistantModeOwner, mode === "owner" ? 0 : unread)}
       </div>
       <div role="tabpanel" id="assistant-mode-customer" aria-labelledby="assistant-tab-customer" hidden={mode !== "customer"}>
-        <TestChatPanel {...props} />
+        <TestChatPanel key={trial ?? "live"} {...props} proposalId={trial} onLeaveTrial={() => setTrial(null)} />
       </div>
       <div role="tabpanel" id="assistant-mode-owner" aria-labelledby="assistant-tab-owner" hidden={mode !== "owner"}>
-        <OwnerThreadPanel {...props} active={mode === "owner"} onRead={() => setUnread(0)} onTryAsCustomer={() => setMode("customer")} />
+        <OwnerThreadPanel {...props} active={mode === "owner"} onRead={() => setUnread(0)} onTryAsCustomer={() => { setTrial(null); setMode("customer"); }} onTryProposal={(id) => { setTrial(id); setMode("customer"); }} />
       </div>
     </div>
   );

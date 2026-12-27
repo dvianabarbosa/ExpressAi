@@ -9,6 +9,7 @@ import ScheduledAnnouncementsPanel from "./ScheduledAnnouncementsPanel";
 import IntegrationsApiPanel from "./IntegrationsApiPanel";
 import AdminAccessCard from "../AdminAccessCard";
 import AssistantNotes from "../AssistantNotes";
+import InstructionVersions from "../InstructionVersions";
 import ContactsCard from "../ContactsCard";
 import VoiceCallsPanel from "./VoiceCallsPanel";
 import CatalogAssetCard from "./CatalogAssetCard";
@@ -99,6 +100,12 @@ const TIMEZONE_OPTIONS = [
 // Shared input styling — copied verbatim from the timezone <select> so every field in the
 // Business profile group matches the rest of the General tab.
 const inputCls = "w-full border border-zinc-200 dark:border-zinc-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#25D366] transition-colors bg-white dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500";
+
+// Settings the assistant can also change, with the owner's approval.
+const MANAGER_EDITABLE = [
+  "name", "personality", "language", "timezone", "businessWebsite", "businessDescription", "businessStreet",
+  "businessCity", "businessPostalCode", "businessPhone", "businessInstagram", "businessMapsUrl",
+] as const;
 
 interface Bot {
   whatsappNumber?: string | null;
@@ -1824,6 +1831,8 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
     businessInstagram: "",
     businessMapsUrl: "",
   });
+  // The form as last loaded. Not `bot`: the website poll refreshes that without touching the form.
+  const loadedForm = useRef<typeof form | null>(null);
   const [newNumber, setNewNumber] = useState("");
   const [numberError, setNumberError] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -2001,7 +2010,7 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
     {
       const data = await res.json();
       setBot(data);
-      setForm({
+      const loaded = {
         name: data.name,
         personality: data.personality,
         avatarUrl: data.avatarUrl || "",
@@ -2028,7 +2037,9 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
         businessPhone: data.businessPhone || "",
         businessInstagram: data.businessInstagram || "",
         businessMapsUrl: data.businessMapsUrl || "",
-      });
+      };
+      setForm(loaded);
+      loadedForm.current = loaded;
       setWabaIdInput(data.whatsappBusinessAccountId || "");
       setReminderForm({
         enabled: Boolean(data.dailyReminderEnabled),
@@ -2480,6 +2491,11 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
     setEmailError("");
     setSaving(true);
     setSaveMessage(null);
+    // The assistant can change these while this page is open, with the owner's approval. A field the
+    // owner did not touch here is left out, so saving never puts an old value back.
+    const untouched = Object.fromEntries(
+      MANAGER_EDITABLE.filter((key) => form[key] === loadedForm.current?.[key]).map((key) => [key, undefined]),
+    );
     try {
       const res = await fetch(`/api/bots/${id}`, {
         method: "PUT",
@@ -2494,6 +2510,7 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
           avatarHairColor: form.avatarMascot && form.avatarHair ? form.avatarHairColor || undefined : undefined,
           avatarGlasses: form.avatarMascot && form.avatarGlasses ? form.avatarGlasses : undefined,
           notificationEmail: emailTrimmed,
+          ...untouched,
         }),
       });
       if (!res.ok) throw new Error();
@@ -3209,6 +3226,15 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
             value={form.personality}
             onChange={(e) => setForm({ ...form, personality: e.target.value })}
             className="w-full border border-zinc-200 dark:border-zinc-700 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#25D366] transition-colors resize-none dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500"
+          />
+          <InstructionVersions
+            botId={id}
+            current={bot?.personality ?? ""}
+            onRestored={(personality) => {
+              setForm((f) => ({ ...f, personality }));
+              if (loadedForm.current) loadedForm.current = { ...loadedForm.current, personality };
+              setBot((b) => (b ? { ...b, personality } : b));
+            }}
           />
         </div>
         )}

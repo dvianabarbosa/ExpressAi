@@ -3,28 +3,31 @@ package com.expressai.application.service;
 import com.expressai.application.port.in.AssistantProposalUseCase;
 import com.expressai.application.port.in.ConfigureAutomationUseCase;
 import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
+import com.expressai.application.port.in.UpdateBotSettingsUseCase;
 import com.expressai.application.port.out.AssistantProposalRepository;
 import com.expressai.application.port.out.BotKnowledgeEntryRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
-import com.expressai.application.service.support.ProposalDecisions;
-import com.expressai.domain.entity.Conversation;
-import com.expressai.domain.enums.ConversationChannel;
-import com.expressai.domain.valuetype.WhatsappJid;
 import com.expressai.application.port.out.OwnerThreadMessenger;
-import com.expressai.domain.entity.AssistantProposal;
+import com.expressai.application.service.support.ManagerSettings;
+import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.domain.entity.AssistantProposal.Status;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.BotKnowledgeEntry;
+import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.entity.InstructionVersion.Source;
 import com.expressai.domain.entity.OwnerActionRecord;
 import com.expressai.domain.entity.PendingOwnerAction;
+import com.expressai.domain.enums.ConversationChannel;
 import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.exception.AssistantNotFoundException;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.WhatsappJid;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -48,12 +51,14 @@ public class AssistantProposalService implements AssistantProposalUseCase {
   private final OwnerThreadMessenger messenger;
   private final IdGenerator ids;
   private final Clock clock;
+  private final UpdateBotSettingsUseCase settings;
 
   public AssistantProposalService(BotRepository bots, AssistantProposalRepository proposals,
       BotKnowledgeEntryRepository entries, ExecuteOwnerActionUseCase ownerActions,
       ConfigureAutomationUseCase automations, ProposalDecisions decisions,
       ConversationRepository conversations, OwnerThreadMessenger messenger, IdGenerator ids,
-      Clock clock) {
+      Clock clock, UpdateBotSettingsUseCase settings) {
+    this.settings = Objects.requireNonNull(settings);
     this.bots = Objects.requireNonNull(bots);
     this.proposals = Objects.requireNonNull(proposals);
     this.entries = Objects.requireNonNull(entries);
@@ -197,6 +202,14 @@ public class AssistantProposalService implements AssistantProposalUseCase {
           return ownerActions.run(bot, new PendingOwnerAction(proposal.ownerConversationId(),
               proposal.kind().tool(), args, proposal.summary(), proposal.expiresAt()));
         }
+        case EDIT_INSTRUCTIONS, RESTORE_INSTRUCTIONS -> settings.update(
+            new UpdateBotSettingsUseCase.Command(bot.ownerId(), bot.id())
+                .expectedBaseHash(proposal.text("baseHash"))
+                .source(proposal.kind() == AssistantProposal.Kind.RESTORE_INSTRUCTIONS
+                    ? Source.RESTORE : Source.MANAGER)
+                .personality(proposal.text("result")));
+        case CHANGE_SETTINGS -> settings.update(
+            ManagerSettings.command(bot, proposal.payload().get("values")));
         case CONFIGURE_AUTOMATION -> {
           Map<String, Object> values = new LinkedHashMap<>();
           if (proposal.payload().get("values") instanceof Map<?, ?> raw) {
@@ -210,6 +223,25 @@ public class AssistantProposalService implements AssistantProposalUseCase {
             now, now));
       }
     } catch (RuntimeException ex) {
+      if (proposal.kind().instructions() || proposal.kind() == AssistantProposal.Kind.CHANGE_SETTINGS) {
+        // A database exception can quote the row. Never expose it to logs, ledger or owner.
+        log.warning("[proposals] failed bot=" + bot.id().value() + " proposal=" + proposal.id()
+            + " cause=" + ex.getClass().getSimpleName());
+        String message = en ? "I couldn't make the change. Please try again."
+            : "No he podido hacer el cambio. Inténtalo de nuevo.";
+        if (ex instanceof AssistantConflictException conflict) {
+          message = switch (conflict.code()) {
+            case "instructions_stale" -> en
+                ? "The instructions changed. This proposal is out of date. Please ask me again."
+                : "Las instrucciones han cambiado. La propuesta está desactualizada. Pídemelo de nuevo.";
+            case "instructions_locked" -> en ? "The platform fixes these instructions."
+                : "La plataforma fija estas instrucciones.";
+            default -> message;
+          };
+        }
+        decisions.record(proposal, OwnerActionRecord.Status.CANCELLED, message, now);
+        return new ExecuteOwnerActionUseCase.Outcome(false, message);
+      }
       log.log(Level.WARNING, "[proposals] " + proposal.kind() + " failed for bot " + bot.id(), ex);
       decisions.record(proposal, OwnerActionRecord.Status.CANCELLED, ex.getMessage(), now);
       return new ExecuteOwnerActionUseCase.Outcome(false,

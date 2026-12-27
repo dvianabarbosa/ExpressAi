@@ -410,4 +410,14 @@ class BotRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
         java.time.LocalTime.of(18, 0)), requestedAt);
     return bot;
   }
+
+  @Test
+  void previewCannotOverwriteTheLiveBot() {
+    Bot live = Bot.create(BotId.of("b_preview_" + System.nanoTime()), ownerId, "B", "live", T0);
+    bots.save(live);
+    Bot preview = live.previewCopy();
+    preview.changePersonality("draft", T0);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> bots.save(preview))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }

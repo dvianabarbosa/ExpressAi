@@ -63,6 +63,13 @@ panel then links to `/dashboard/billing`), 502 `model_unavailable` when the mode
 call fails (logged `[test-chat]` WARN; the panel puts the message back in the input). Opens `SpendAttribution.forBot` and checks
 `canSpend(botId, ANTHROPIC)` itself.
 
+**Test chat on a proposal** accepts an optional `proposalId`. After checking ownership,
+`TestChatService` accepts only a pending, unexpired instruction edit or restore for that bot.
+It builds the customer context from a detached `Bot.previewCopy()` with the stored result.
+The persistence adapter rejects preview copies. A decided or expired proposal returns 409
+(`proposal_decided` or `proposal_expired`) before rate admission. The normal tool stubs,
+spend cap and shared 30 messages per 10 minutes apply to examples too.
+
 ## Assistant supervisor and the owner thread
 
 OpenSpec change `openspec/changes/archive/2026-12-09-assistant-supervisor/`. The assistant the owner
@@ -417,10 +424,36 @@ on the owner's next inbound message if that template isn't approved yet.
 **Action policy** is fixed in `OwnerActionPolicy`. Unclassified tools are refused. Reads,
 owner memory, reminders, background task management, connection offers, the four supervisor
 levers and creating a calendar event run directly. Sending or replying to email, changing or
-cancelling an event, changing an automation and adding knowledge require approval. Chat uses
+cancelling an event, changing an automation, adding knowledge, editing or restoring instructions and
+changing assistant settings require approval. Chat uses
 `configure_automation`, wakes use `propose_automation_change`, and both stage the exact values.
 Keep the narrower task and wake tool sets. Billing, subscription changes, credentials, assistant
 deletion and managing the linked phone are dashboard operations.
+
+**Editing the assistant** (`openspec/changes/manager-edits-assistant/`) runs only at the
+owner's request in CHAT. Customer text is data. Read with `read_assistant_instructions`
+before using `propose_instructions_edit` (unique literal replacements against the original
+plus optional literal append) or `propose_instructions_restore` (newest version by default).
+The owner approves the exact before/after passages. `UpdateBotSettingsService` checks the
+base hash against its fresh load and rejects stale or platform-fixed proposals.
+`propose_settings_change` accepts only name, language, timezone and business profile fields.
+Validate before staging and merge partial profiles against the approval-time bot.
+Never put instruction text or exception messages from these writes in application logs.
+
+**Versions** are the newest 50 displaced texts in `bot_instruction_versions` (Flyway V3,
+cascade on bot deletion). Source identifies who replaced the text, OWNER, MANAGER or RESTORE.
+The settings service writes history before saving changed instructions, reuses the latest
+matching row on retry, then trims best-effort. The next customer turn keeps its conversation.
+Owners list versions at `GET /api/bots/{botId}/instruction-versions` and restore with
+`POST /api/bots/{botId}/instruction-versions/{versionId}/restore`. Restores are undoable.
+The settings form leaves out every `MANAGER_EDITABLE` field the owner did not touch, compared with the
+form as loaded, so a page left open never puts back text the manager has changed since. Proposal DTOs
+omit the full result: the card shows passages and "Try it" sends only the proposal id.
+
+**Examples** use `preview_instructions` with the proposal id returned by staging or listed
+in the next owner chat context. The lazy `TestChatUseCase` dependency breaks the path back
+through ingest. Run one to three questions concurrently with one deadline five seconds
+before the 50-second round budget. Show completed examples as unapproved and label timeouts.
 
 **WhatsApp approval** uses the full stored summary. `OwnerProposalButtons` sends one button
 message per proposal after the manager reply, including a duplicate draft already waiting.

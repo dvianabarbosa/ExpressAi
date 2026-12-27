@@ -17,18 +17,25 @@ import com.expressai.application.port.in.TestChatUseCase.Replied;
 import com.expressai.application.port.in.TestChatUseCase.Role;
 import com.expressai.application.port.in.TestChatUseCase.SpendCapReached;
 import com.expressai.application.port.in.TestChatUseCase.Turn;
-import com.expressai.application.port.out.AiGateway;
 import com.expressai.application.port.out.AiGateway.AiRequest;
 import com.expressai.application.port.out.AiGateway.AiResult;
 import com.expressai.application.port.out.AiGateway.ToolCall;
 import com.expressai.application.port.out.AiGateway.ToolResult;
+import com.expressai.application.port.out.AiGateway;
+import com.expressai.application.port.out.AssistantProposalRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.spend.SpendAttribution;
+import com.expressai.domain.entity.AssistantProposal.Kind;
+import com.expressai.domain.entity.AssistantProposal.Status;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.enums.MessageRole;
+import com.expressai.domain.exception.AssistantConflictException;
+import com.expressai.domain.exception.AssistantNotFoundException;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.BotId;
+import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.id.UserId;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -47,13 +54,14 @@ class TestChatServiceTest {
   private static final UserId OWNER = UserId.of("u_owner");
   private static final BotId BOT_ID = BotId.of("b_luna");
 
+  private final AssistantProposalRepository proposals = mock(AssistantProposalRepository.class);
   private final BotRepository bots = mock(BotRepository.class);
   private final AiGateway ai = mock(AiGateway.class);
   private final Clock clock = mock(Clock.class);
   private final List<Bot> contextAskedFor = new ArrayList<>();
   private final CustomerTurnContext.Source source = (bot, now) -> {
     contextAskedFor.add(bot);
-    return business();
+    return business(bot.personality());
   };
   private TestChatService service;
 
@@ -63,12 +71,12 @@ class TestChatServiceTest {
     Bot bot = Bot.create(BOT_ID, OWNER, "Luna", "Hair salon in Castelló, open 9 to 20.", NOW);
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
     when(clock.now()).thenReturn(NOW);
-    service = new TestChatService(bots, ai, source, clock);
+    service = new TestChatService(bots, ai, source, clock, proposals);
   }
 
-  private static CustomerTurnContext business() {
+  private static CustomerTurnContext business(String personality) {
     return new CustomerTurnContext(
-        "Hair salon in Castelló, open 9 to 20.", List.of(), List.of(), Optional.empty(),
+        personality, List.of(), List.of(), Optional.empty(),
         Optional.empty(), null, List.of(), false, null, null, null, "MENU: corte 15€", null,
         false, false, true, false, "BUSINESS PROFILE: Luna");
   }
@@ -259,5 +267,89 @@ class TestChatServiceTest {
     ArgumentCaptor<AiRequest> cap = ArgumentCaptor.forClass(AiRequest.class);
     verify(ai).processMessage(cap.capture());
     assertThat(cap.getValue().history()).extracting(m -> m.content()).containsExactly("hello");
+  }
+
+  private void proposal(BotId bot, Kind kind, Status status, Instant expiry) {
+    when(proposals.findById("p")).thenReturn(Optional.of(new AssistantProposal("p", bot,
+        ConversationId.of("thread"), kind, Map.of("result", "Close at six"), "summary",
+        status, NOW, expiry, null)));
+  }
+
+  @Test
+  void previewIsDetachedAndToolsAreStillStubbed() {
+    Bot live = bots.findById(BOT_ID).orElseThrow();
+    live.setTimezone("America/New_York", NOW);
+    proposal(BOT_ID, Kind.EDIT_INSTRUCTIONS, Status.PENDING, NOW.plusSeconds(5));
+    when(ai.processMessage(any())).thenReturn(new AiResult(null, List.of(
+        new ToolCall("any_future_action", Map.of()))));
+    when(ai.processWithToolResults(any(), anyList())).thenReturn("Example");
+    try (var outer = SpendAttribution.forBot("outer")) {
+      assertThat(service.reply(new Command(OWNER, BOT_ID, List.of(), "Friday?", "p")))
+          .isEqualTo(new Replied("Example"));
+      assertThat(SpendAttribution.currentBotId()).contains("outer");
+    }
+    Bot copy = contextAskedFor.getFirst();
+    assertThat(copy).isNotSameAs(live);
+    assertThat(copy.isPreview()).isTrue();
+    assertThat(copy.timezone()).isEqualTo(live.timezone());
+    ArgumentCaptor<AiRequest> request = ArgumentCaptor.captor();
+    ArgumentCaptor<List<ToolResult>> stubs = ArgumentCaptor.captor();
+    verify(ai).processWithToolResults(request.capture(), stubs.capture());
+    assertThat(request.getValue().personality()).isEqualTo("Close at six");
+    assertThat(stubs.getValue().getFirst().result()).contains("NOT run");
+    assertThat(live.personality()).startsWith("Hair salon");
+    verify(bots, never()).save(any());
+  }
+
+  @Test
+  void checksOwnershipThenKindBotAndPendingStateBeforeAdmission() {
+    Command preview = new Command(OWNER, BOT_ID, List.of(), "Friday?", "p");
+    assertThatThrownBy(() -> service.reply(new Command(UserId.of("other"), BOT_ID, List.of(),
+        "hi", "p"))).isInstanceOf(BotNotFoundException.class);
+    verifyNoInteractions(proposals);
+    assertThatThrownBy(() -> service.reply(preview)).isInstanceOf(AssistantNotFoundException.class);
+    proposal(BotId.of("foreign"), Kind.EDIT_INSTRUCTIONS, Status.EXECUTED, NOW);
+    assertThatThrownBy(() -> service.reply(preview)).isInstanceOf(AssistantNotFoundException.class);
+    proposal(BOT_ID, Kind.CHANGE_SETTINGS, Status.PENDING, NOW.plusSeconds(1));
+    assertThatThrownBy(() -> service.reply(preview)).isInstanceOf(AssistantNotFoundException.class);
+    for (Status status : Status.values()) {
+      proposal(BOT_ID, Kind.RESTORE_INSTRUCTIONS, status, NOW);
+      String code = status == Status.EXPIRED || status == Status.PENDING
+          ? "proposal_expired" : "proposal_decided";
+      assertThatThrownBy(() -> service.reply(preview)).isInstanceOfSatisfying(
+          AssistantConflictException.class, ex -> assertThat(ex.code()).isEqualTo(code));
+    }
+    proposal(BOT_ID, Kind.RESTORE_INSTRUCTIONS, Status.PENDING, NOW.plusSeconds(1));
+    verifyNoInteractions(ai);
+    when(ai.processMessage(any())).thenReturn(new AiResult("ok", List.of()));
+    for (int i = 0; i < 29; i++) assertThat(service.reply(say("hi"))).isInstanceOf(Replied.class);
+    assertThat(service.reply(preview)).isInstanceOf(Replied.class);
+    assertThat(service.reply(say("hi"))).isInstanceOf(RateLimited.class);
+  }
+
+  @Test
+  void ownerExamplesUseTheSameSpendCheckAndRateWindowAsTheBrowser() {
+    var runner = new com.expressai.application.service.support.InstructionPreview(service);
+    var question = Map.<String, Object>of("proposalId", "p", "questions", List.of("Friday?"));
+    Bot bot = bots.findById(BOT_ID).orElseThrow();
+    bot.setLanguage("en", NOW);
+    proposal(BOT_ID, Kind.EDIT_INSTRUCTIONS, Status.PENDING, NOW.plusSeconds(60));
+    service.setSpendGuard(id -> true);
+    assertThat(runner.run(bot, question, OwnerAgentService.TURN_BUDGET)).contains("allowance");
+    verifyNoInteractions(ai);
+    service.setSpendGuard(id -> false);
+    when(ai.processMessage(any())).thenAnswer(inv -> {
+      assertThat(SpendAttribution.currentBotId()).contains(BOT_ID.value());
+      return new AiResult("Six", List.of());
+    });
+    try (var outer = SpendAttribution.forBot("outer")) {
+      // The refused example above was admitted first, like any other test message.
+      for (int i = 0; i < 28; i++) service.reply(say("hi"));
+      assertThat(runner.run(bot, question, OwnerAgentService.TURN_BUDGET)).contains("Six");
+      assertThat(runner.run(bot, question, OwnerAgentService.TURN_BUDGET)).contains("rate limit");
+      assertThat(SpendAttribution.currentBotId()).contains("outer");
+    }
+    verify(ai, times(29)).processMessage(any());
+    verify(bots, never()).save(any());
   }
 }

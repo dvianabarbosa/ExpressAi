@@ -9,6 +9,7 @@ import com.expressai.application.port.in.CreateBotUseCase;
 import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase.Command;
 import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
@@ -41,6 +42,7 @@ class HrFlavorBotLifecycleTest {
   private static final ProductFlavorPolicy HR = new ProductFlavorPolicy("HR");
 
   @Mock private BotRepository bots;
+  @Mock private InstructionVersionRepository versions;
   @Mock private IntegrationRepository integrations;
   @Mock private IdGenerator ids;
   @Mock private Clock clock;
@@ -62,7 +64,8 @@ class HrFlavorBotLifecycleTest {
             PlanResolver.of(subscriptions, Plan.FREE),
             HR,
             (bot, channel) -> {});
-    updateService = new UpdateBotSettingsService(bots, clock, HR, websiteKnowledge, wabaSubscription);
+    updateService = new UpdateBotSettingsService(bots, clock, HR, websiteKnowledge, wabaSubscription,
+        versions, () -> "v1");
   }
 
   private void primeCreate() {

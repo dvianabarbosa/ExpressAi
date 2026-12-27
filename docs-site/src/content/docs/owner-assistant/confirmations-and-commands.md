@@ -3,7 +3,7 @@ title: Confirmations and commands
 description: Approve or decline what the assistant proposes, and use the owner chat commands.
 ---
 
-Some actions run only after you approve them: sending or replying to email, changing or cancelling a calendar event, changing an automation, and adding something to the assistant's knowledge. The rule is the same in WhatsApp and in the dashboard, and you cannot switch it off by asking.
+Some actions run only after you approve them: sending or replying to email, changing or cancelling a calendar event, changing an automation, adding something to the assistant's knowledge, and changing or restoring its instructions or settings. The rule is the same in WhatsApp and in the dashboard, and you cannot switch it off by asking.
 
 A background task never sends anything on its own: it reports drafts and findings when it writes back, and sending still goes through this same approval.
 

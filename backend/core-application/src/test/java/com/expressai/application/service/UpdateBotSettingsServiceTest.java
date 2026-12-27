@@ -13,10 +13,13 @@ import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase.Command;
 import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.domain.entity.Bot;
+import com.expressai.domain.entity.InstructionVersion;
+import com.expressai.domain.entity.InstructionVersion.Source;
 import com.expressai.domain.enums.ReplyMode;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.exception.BotOwnershipException;
@@ -43,6 +46,7 @@ class UpdateBotSettingsServiceTest {
   private static final BotId BOT_ID = BotId.of("bot-1");
 
   @Mock private BotRepository bots;
+  @Mock private InstructionVersionRepository versions;
   @Mock private Clock clock;
   @Mock private RefreshWebsiteKnowledgeUseCase websiteKnowledge;
   @Mock private WabaAppSubscriptionGateway wabaSubscription;
@@ -52,7 +56,8 @@ class UpdateBotSettingsServiceTest {
   @BeforeEach
   void setUp() {
     service = new UpdateBotSettingsService(
-        bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription);
+        bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription,
+        versions, () -> "v1");
   }
 
   private Bot existingBot() {
@@ -344,5 +349,50 @@ class UpdateBotSettingsServiceTest {
 
     assertThat(updated.websiteKnowledge().brief()).isEqualTo("brief");
     verify(websiteKnowledge, never()).submit(any());
+  }
+
+  @Test
+  void storesReplacedTextBeforeSavingAndToleratesTrimFailure() {
+    primeBotLookup();
+    doThrow(new RuntimeException("private row")).when(versions).trim(BOT_ID, 50);
+    assertThat(service.update(new Command(OWNER, BOT_ID).personality("new")).personality())
+        .isEqualTo("new");
+    var order = org.mockito.Mockito.inOrder(versions, bots);
+    order.verify(versions).insert(
+        new InstructionVersion("v1", BOT_ID, "Old Personality", Source.OWNER, NOW));
+    order.verify(bots).save(any());
+    order.verify(versions).trim(BOT_ID, 50);
+  }
+
+  @Test
+  void unchangedTextDoesNotWriteHistory() {
+    primeBotLookup();
+    service.update(new Command(OWNER, BOT_ID).personality("Old Personality"));
+    verifyNoInteractions(versions);
+  }
+
+  @Test
+  void failedHistoryWriteLeavesEvenTheLoadedBotUnchanged() {
+    Bot live = existingBot();
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(live));
+    when(clock.now()).thenReturn(NOW);
+    doThrow(new RuntimeException("db")).when(versions).insert(any());
+    assertThatThrownBy(() -> service.update(new Command(OWNER, BOT_ID).personality("new")))
+        .isInstanceOf(RuntimeException.class);
+    verify(bots, never()).save(any());
+    assertThat(live.personality()).isEqualTo("Old Personality");
+  }
+
+  @Test
+  void retryAfterFailedSaveReusesTheVersion() {
+    when(bots.findById(BOT_ID)).thenAnswer(inv -> Optional.of(existingBot()));
+    when(clock.now()).thenReturn(NOW);
+    when(bots.save(any())).thenThrow(new RuntimeException("db")).thenAnswer(inv -> inv.getArgument(0));
+    Command change = new Command(OWNER, BOT_ID).personality("new");
+    assertThatThrownBy(() -> service.update(change)).isInstanceOf(RuntimeException.class);
+    when(versions.recent(BOT_ID, 1)).thenReturn(List.of(
+        new InstructionVersion("v1", BOT_ID, "Old Personality", Source.OWNER, NOW)));
+    assertThat(service.update(change).personality()).isEqualTo("new");
+    verify(versions).insert(any());
   }
 }

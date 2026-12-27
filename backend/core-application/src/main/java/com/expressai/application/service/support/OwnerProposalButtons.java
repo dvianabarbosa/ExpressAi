@@ -74,7 +74,8 @@ public class OwnerProposalButtons {
         }
         sent(messenger.sendButtons(bot, thread, body, buttons(bot.language(), proposal.id())));
       } catch (RuntimeException failure) {
-        log.log(Level.WARNING, "[proposals] delivery failed proposal=" + proposal.id(), failure);
+        log.log(Level.WARNING, "[proposals] delivery failed proposal=" + proposal.id()
+            + " cause=" + failure.getClass().getSimpleName());
         if (decisions.decline(proposal, clock.now())) {
           try {
             messenger.post(bot, thread, en
