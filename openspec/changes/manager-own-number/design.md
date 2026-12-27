@@ -146,3 +146,7 @@ the claim for manual inspection. The dashboard greeting claim sets the read mark
 2. Register the number, set the settings, link one ExpressAi-owned account, test.
 3. Rollback: empty the settings. An older version cannot read `MANAGER` threads: before
    redeploying one, delete them (`DELETE FROM conversations WHERE channel = 'MANAGER'`).
+   Also run `DELETE FROM account_manager_links`: while a link remains, that owner's messages to the
+   shared number stay private and get no answer.
+4. The same number registered again gets a new Meta phone id. Change the setting and restart: links
+   and their protection move to the new id at startup.

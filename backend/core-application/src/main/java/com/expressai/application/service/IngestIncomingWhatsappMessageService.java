@@ -1608,7 +1608,7 @@ public final class IngestIncomingWhatsappMessageService
 
   /** Jid-shaped twin of {@code RunPendingAiTurnService.isLiveAdminLine}: the bot has a verified
    *  admin phone and this jid's digits are it. */
-  private static boolean isLiveAdminLine(Bot bot, WhatsappJid jid) {
+  static boolean isLiveAdminLine(Bot bot, WhatsappJid jid) {
     if (jid.isManager() || !bot.hasVerifiedAdminPhone() || jid.isInstagram()) {
       return false;
     }

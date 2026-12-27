@@ -41,4 +41,5 @@
 - [x] 7.5 Retain subscription identity, reminder audience, unanswered bursts, accepted report progress and greeting read state
 - [x] 7.6 Add regression tests and PostgreSQL integration cases for the revised behavior
 - [x] 7.7 Compile and run the backend suite and PostgreSQL integration tests against unpublished V4
+- [x] 7.9 Move links and protection when the number gets a new Meta id, and keep owner reminders from calls
 - [ ] 7.8 Track and aggregate delivery status for all chunks of one logical reply

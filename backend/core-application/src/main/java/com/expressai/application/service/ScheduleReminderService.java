@@ -72,9 +72,12 @@ public final class ScheduleReminderService implements ScheduleReminderUseCase {
         .orElseThrow(() -> new ConversationNotFoundException(id));
     Bot bot = bots.findById(conversation.botId())
         .orElseThrow(() -> new IllegalStateException("bot missing for conversation"));
+    // An owner who calls their own assistant is asking for themselves, not as a customer.
+    boolean ownerCalling = conversation.isOwnerAdmin()
+        && IngestIncomingWhatsappMessageService.isLiveAdminLine(bot, conversation.jid());
     return schedule(
         bot, conversation.id(), command.fireAtIso(), command.instruction(), command.menuDish(),
-        clock.now(), reminders, ids);
+        clock.now(), reminders, ids, !ownerCalling);
   }
 
   /** The shared rule set both callers run through — package-private and static, taking its

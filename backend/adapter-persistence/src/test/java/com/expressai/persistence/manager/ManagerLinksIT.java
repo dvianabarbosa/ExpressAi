@@ -424,6 +424,38 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
     }
   }
 
+  @Test void sameNumberWithNewMetaIdKeepsLinksAndProtection() {
+    var old = new JdbcManagerLinks(db, transactions, "old", "34999");
+    old.registerNumber();
+    Instant at = Instant.now().minusSeconds(10);
+    for (String id : new String[] {"a", "b"}) {
+      UserId owner = UserId.of(id);
+      old.mint(owner, "hash" + id, at.plusSeconds(600));
+      old.stage("hash" + id, "3455" + id.hashCode(), "token" + id, at, at, ignored -> {});
+      old.confirm("token" + id, at, (p, previous) -> {});
+    }
+    UserId former = UserId.of("b");
+    String current = "3455" + "a".hashCode();
+    String past = "3455" + "b".hashCode();
+    old.remember("private", old.byUser(user).orElseThrow());
+    old.observe("both", null);
+    old.unlink(former, null, ignored -> {});
+    old.mint(former, "waiting", at.plusSeconds(600));
+
+    var renewed = new JdbcManagerLinks(db, transactions, "new", "34999");
+    renewed.observe("both", null);
+    renewed.registerNumber();
+    renewed.registerNumber();
+
+    assertThat(renewed.byPhone(current)).hasValueSatisfying(l -> assertThat(l.userId()).isEqualTo(user));
+    assertThat(renewed.byUser(former)).isEmpty();
+    assertThat(renewed.active("waiting", at)).isTrue();
+    assertThat(renewed.routed("private")).isTrue();
+    assertThat(renewed.protectedEvent("new", current, null, at.plusSeconds(60))).isTrue();
+    assertThat(renewed.protectedEvent("new", past, null, at.plusSeconds(2))).isTrue();
+    assertThat(renewed.protectedEvent("new", "34777", null, at.plusSeconds(2))).isFalse();
+  }
+
   @Test void historyFirstStillAdmitsExactlyOneLiveDelivery() {
     var link = linked();
     links.observe("first", link);

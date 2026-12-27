@@ -35,12 +35,24 @@ public class JdbcManagerLinks implements ManagerLinks {
 
   @org.springframework.context.event.EventListener(org.springframework.context.event.ContextRefreshedEvent.class)
   public void registerNumber() {
-    if (!phoneId.isEmpty() && !digits.isEmpty()) {
+    if (phoneId.isEmpty() || digits.isEmpty()) return;
+    tx.executeWithoutResult(status -> {
       db.update("""
           INSERT INTO manager_numbers(phone_id, digits) VALUES (?, ?)
           ON CONFLICT (phone_id) DO UPDATE SET digits = excluded.digits
           """, phoneId, digits);
-    }
+      // The same number registered again gets a new Meta id. Links and their protection follow the
+      // number: left on the old id, private messages would reach the assistant that shares it.
+      String former = " WHERE phone_id IN (SELECT phone_id FROM manager_numbers"
+          + " WHERE digits = ? AND phone_id <> ?)";
+      for (String table : new String[] {
+          "account_manager_links", "account_manager_codes", "manager_link_intervals"}) {
+        db.update("UPDATE " + table + " SET phone_id = ?" + former, phoneId, digits, phoneId);
+      }
+      db.update("UPDATE manager_routes r SET phone_id = ?" + former + " AND NOT EXISTS (SELECT 1"
+          + " FROM manager_routes n WHERE n.phone_id = ? AND n.message_hash = r.message_hash)",
+          phoneId, digits, phoneId, phoneId);
+    });
   }
 
   @Override public void retainWaba(String wabaId) {
