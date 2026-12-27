@@ -48,7 +48,8 @@ class RefreshWebsiteKnowledgeServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new RefreshWebsiteKnowledgeService(bots, gateway, clock, executor);
+    service = new RefreshWebsiteKnowledgeService(
+        bots, gateway, clock, executor, (id, change) -> change.get());
     bot = Bot.create(BOT_ID, OWNER, "Casa Ejemplo", "p", NOW.minusSeconds(3600));
     bot.setBusinessProfile(new BusinessProfile("https://ana.example", null, null, null, null,
         null, null, null), NOW.minusSeconds(60));
@@ -165,6 +166,61 @@ class RefreshWebsiteKnowledgeServiceTest {
     assertThat(changed.websiteKnowledge().isPending()).isTrue();
   }
 
+  private final boolean[] locked = {false};
+
+  /** Stubs load and save to note whether they ran inside the lock; returns a service over it. The
+   *  caller stubs the fetch, which notes the same way. */
+  private RefreshWebsiteKnowledgeService serviceRecordingTheLock(List<Boolean> underLock) {
+    when(clock.now()).thenReturn(NOW);
+    when(bots.findById(BOT_ID)).thenAnswer(inv -> {
+      underLock.add(locked[0]);
+      return Optional.of(bot);
+    });
+    when(bots.save(any(Bot.class))).thenAnswer(inv -> {
+      underLock.add(locked[0]);
+      return inv.getArgument(0);
+    });
+    return new RefreshWebsiteKnowledgeService(bots, gateway, clock, executor, (id, change) -> {
+      locked[0] = true;
+      try {
+        return change.get();
+      } finally {
+        locked[0] = false;
+      }
+    });
+  }
+
+  @Test
+  void theFetchStaysOutsideTheLockWhileTheReloadAndSaveRunInsideIt() {
+    List<Boolean> underLock = new ArrayList<>();
+    RefreshWebsiteKnowledgeService svc = serviceRecordingTheLock(underLock);
+    when(gateway.fetchBrief(anyString(), anyString(), anyString())).thenAnswer(inv -> {
+      underLock.add(locked[0]);
+      return "We cook.";
+    });
+
+    svc.fetchNow(BOT_ID);
+
+    // The first load and the fetch are outside; the reload and the save are inside.
+    assertThat(underLock).containsExactly(false, false, true, true);
+    assertThat(bot.websiteKnowledge().status()).isEqualTo(WebsiteKnowledgeStatus.READY);
+  }
+
+  @Test
+  void aFailureIsAlsoReloadedAndSavedInsideTheLock() {
+    List<Boolean> underLock = new ArrayList<>();
+    RefreshWebsiteKnowledgeService svc = serviceRecordingTheLock(underLock);
+    when(gateway.fetchBrief(anyString(), anyString(), anyString())).thenAnswer(inv -> {
+      underLock.add(locked[0]);
+      throw new WebsiteKnowledgeException("site returned 404");
+    });
+
+    svc.fetchNow(BOT_ID);
+
+    assertThat(underLock).containsExactly(false, false, true, true);
+    assertThat(bot.websiteKnowledge().status()).isEqualTo(WebsiteKnowledgeStatus.FAILED);
+  }
+
   @Test
   void resubmitStaleSubmitsOnlyWhatTheRepositoryReturns() {
     when(clock.now()).thenReturn(NOW);
@@ -209,7 +265,8 @@ class RefreshWebsiteKnowledgeServiceTest {
       }
       accepted.add(task);
     };
-    RefreshWebsiteKnowledgeService svc = new RefreshWebsiteKnowledgeService(bots, gateway, clock, flaky);
+    RefreshWebsiteKnowledgeService svc = new RefreshWebsiteKnowledgeService(
+        bots, gateway, clock, flaky, (id, change) -> change.get());
 
     svc.submit(BOT_ID); // rejected: no throw, row stays PENDING for the stale tick
     reject[0] = false;

@@ -289,7 +289,9 @@ public final class Bot {
   /** What the owner's manager can change. */
   public enum Editable { NAME, PERSONALITY, LANGUAGE, TIMEZONE, BUSINESS_PROFILE,
     /** Follows the website, so it needs the same care. */
-    WEBSITE_KNOWLEDGE }
+    WEBSITE_KNOWLEDGE,
+    /** Provisioned in the background, so a stale copy must not write it back. */
+    VOICEMAIL }
 
   private final java.util.Set<Editable> edited = java.util.EnumSet.noneOf(Editable.class);
 
@@ -1325,12 +1327,14 @@ public final class Bot {
       return;
     }
     this.voicemail = VoicemailProvisioning.disabling(voicemail.phoneNumberId(), now);
+    edited.add(Editable.VOICEMAIL);
   }
 
   /** The turn-off ran: Meta no longer shows the call button. Back to NONE, so the next enable
    *  opens a fresh request (voicemail and button) rather than trusting an old READY row. */
   public void completeLineOff(Instant now) {
     this.voicemail = VoicemailProvisioning.NONE;
+    edited.add(Editable.VOICEMAIL);
     this.updatedAt = now;
   }
 
@@ -1348,6 +1352,7 @@ public final class Bot {
     String script = voicemailScript();
     if (!voicemail.isFor(script, whatsappPhoneNumberId)) {
       this.voicemail = VoicemailProvisioning.pending(script, whatsappPhoneNumberId, now);
+      edited.add(Editable.VOICEMAIL);
     }
   }
 
@@ -1371,6 +1376,7 @@ public final class Bot {
     if (voiceCalls == null || !voiceCalls.enabled()) {
       if (voicemail.status() != null && voicemail.phoneNumberId() != null) {
         this.voicemail = VoicemailProvisioning.disabling(voicemail.phoneNumberId(), now);
+        edited.add(Editable.VOICEMAIL);
         this.updatedAt = now;
       }
       return;
@@ -1379,16 +1385,19 @@ public final class Bot {
       throw new IllegalStateException("bot has no WhatsApp number to provision voicemail on");
     }
     this.voicemail = VoicemailProvisioning.pending(voicemailScript(), whatsappPhoneNumberId, now);
+    edited.add(Editable.VOICEMAIL);
     this.updatedAt = now;
   }
 
   public void completeVoicemail(String mediaId, Instant now) {
     this.voicemail = this.voicemail.ready(mediaId, now);
+    edited.add(Editable.VOICEMAIL);
     this.updatedAt = now;
   }
 
   public void failVoicemail(String reason, Instant now) {
     this.voicemail = this.voicemail.failed(reason, now);
+    edited.add(Editable.VOICEMAIL);
     this.updatedAt = now;
   }
 

@@ -1842,6 +1842,8 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
   });
   // The form as last loaded. Not `bot`: the website poll refreshes that without touching the form.
   const loadedForm = useRef<typeof form | null>(null);
+  // What the last save sent, for the reload that follows it (not a parameter: fetchBot is also an onClick).
+  const sentForm = useRef<typeof form | null>(null);
   const [newNumber, setNewNumber] = useState("");
   const [numberError, setNumberError] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -2004,6 +2006,8 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
   const hasVoiceCalls = (bot?.capabilities ?? []).includes("VOICE_CALLS");
 
   const fetchBot = useCallback(async () => {
+    const sent = sentForm.current;
+    sentForm.current = null;
     setBotError(false);
     let res: Response;
     try {
@@ -2047,7 +2051,16 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
         businessInstagram: data.businessInstagram || "",
         businessMapsUrl: data.businessMapsUrl || "",
       };
-      setForm(loaded);
+      // After a save, only the fields still equal to what was sent take the server's value: the
+      // owner may have typed in them while the save and the reload ran.
+      setForm(
+        sent
+          ? (f) => {
+              const unchanged = untouchedFields(f, sent);
+              return { ...f, ...Object.fromEntries(Object.entries(loaded).filter(([key]) => key in unchanged)) };
+            }
+          : loaded,
+      );
       loadedForm.current = loaded;
       setWabaIdInput(data.whatsappBusinessAccountId || "");
       setReminderForm({
@@ -2523,7 +2536,9 @@ export default function BotSettingsPage({ params }: { params: Promise<{ id: stri
       // Saved: these are now the values to compare with, even if the reload below fails.
       loadedForm.current = sent;
       setSaveMessage({ kind: "ok", text: t.savedOk });
-      fetchBot();
+      sentForm.current = sent;
+      // Before Save is enabled again, so two reloads never overlap. Saved either way.
+      await fetchBot().catch(() => {});
     } catch {
       setSaveMessage({ kind: "err", text: t.saveFailed });
     } finally {

@@ -235,14 +235,16 @@ public class BotRepositoryAdapter implements BotRepository {
     row.setPhoneContactsSync(bot.phoneContactsSync());
     row.setInboundRelayOnly(bot.inboundRelayOnly());
     row.setPhoneContactsSyncedAt(bot.phoneContactsSyncedAt().orElse(null));
-    VoicemailProvisioning voicemail = bot.voicemail();
-    row.setVoicemailStatus(voicemail.status() == null ? null : voicemail.status().name());
-    row.setVoicemailPhoneNumberId(voicemail.phoneNumberId());
-    row.setVoicemailMediaId(voicemail.mediaId());
-    row.setVoicemailScript(voicemail.script());
-    row.setVoicemailRequestedAt(voicemail.requestedAt());
-    row.setVoicemailConfiguredAt(voicemail.configuredAt());
-    row.setVoicemailError(voicemail.error());
+    if (isNew || bot.edited(Bot.Editable.VOICEMAIL)) {
+      VoicemailProvisioning voicemail = bot.voicemail();
+      row.setVoicemailStatus(voicemail.status() == null ? null : voicemail.status().name());
+      row.setVoicemailPhoneNumberId(voicemail.phoneNumberId());
+      row.setVoicemailMediaId(voicemail.mediaId());
+      row.setVoicemailScript(voicemail.script());
+      row.setVoicemailRequestedAt(voicemail.requestedAt());
+      row.setVoicemailConfiguredAt(voicemail.configuredAt());
+      row.setVoicemailError(voicemail.error());
+    }
     row.setAdminPhone(bot.adminPhone().orElse(null));
     row.setAdminPhoneVerifiedAt(bot.adminPhoneVerifiedAt().orElse(null));
     row.setInstagramUserId(bot.instagramUserId().orElse(null));

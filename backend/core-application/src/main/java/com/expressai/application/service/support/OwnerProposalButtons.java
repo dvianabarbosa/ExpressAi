@@ -8,7 +8,10 @@ import com.expressai.application.port.out.WhatsappGateway.ReplyButton;
 import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.entity.Message;
 import com.expressai.domain.enums.ConversationChannel;
+import com.expressai.domain.enums.MessageRole;
+import com.expressai.domain.id.MessageId;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -16,8 +19,10 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Sends the stored effect independently of anything the model chose to say about it. */
@@ -31,14 +36,16 @@ public class OwnerProposalButtons {
   private final ProposalDecisions decisions;
   private final ProcessedMessageStore processed;
   private final Clock clock;
+  private record Shown(Instant at, int messages, Set<MessageId> saidBefore) {}
+
   /** Proposals whose full text and buttons reached WhatsApp. In memory on purpose: after a restart a
    *  typed YES shows the proposal again instead of approving it. */
-  private final Map<String, Instant> shown = Collections.synchronizedMap(new LinkedHashMap<>() {
-    @Override protected boolean removeEldestEntry(Map.Entry<String, Instant> eldest) {
-      return size() > 5_000;
+  private final Map<String, Shown> shown = Collections.synchronizedMap(new LinkedHashMap<>() {
+    @Override protected boolean removeEldestEntry(Map.Entry<String, Shown> eldest) {
+      return size() > 500;
     }
   });
-  /** An answer this soon was typed before the proposal could be read. */
+  /** An answer this soon was typed before the proposal could be read: this long per WhatsApp message. */
   private static final Duration READING_TIME = Duration.ofSeconds(5);
 
   public OwnerProposalButtons(OwnerThreadMessenger messenger, ProposalDecisions decisions,
@@ -58,10 +65,19 @@ public class OwnerProposalButtons {
   }
 
   /** A typed answer counts only for something the owner has been shown: the proposal is stored
-   *  before the turn that sends it has finished. */
-  public boolean wasShown(String proposalId) {
-    Instant at = shown.get(proposalId);
-    return at != null && !clock.now().isBefore(at.plus(READING_TIME));
+   *  before the turn that sends it has finished. Not once the assistant has said something else
+   *  since: a YES then may be answering that. */
+  public boolean wasShown(AssistantProposal proposal, Conversation thread) {
+    Shown last = shown.get(proposal.id());
+    return last != null
+        && !clock.now().isBefore(last.at().plus(READING_TIME.multipliedBy(last.messages())))
+        && last.saidBefore().containsAll(assistantMessages(thread));
+  }
+
+  /** By id, not by time: a reply can be stamped with the time of the message it answers. */
+  private static Set<MessageId> assistantMessages(Conversation thread) {
+    return thread.messages().stream().filter(m -> m.role() == MessageRole.ASSISTANT)
+        .map(Message::id).collect(Collectors.toUnmodifiableSet());
   }
 
   /** A voice answer only points to the existing buttons. Even a failed reminder leaves
@@ -81,6 +97,7 @@ public class OwnerProposalButtons {
         continue;
       }
       try {
+        int messages = 1;
         String body = proposal.summary();
         if (body.codePointCount(0, body.length()) > WhatsappGateway.BUTTON_BODY_LIMIT) {
           // A normal WhatsApp text holds 4096 characters. Never split a surrogate pair.
@@ -88,13 +105,14 @@ public class OwnerProposalButtons {
             int end = Math.min(start + 4096, body.length());
             if (end < body.length() && Character.isHighSurrogate(body.charAt(end - 1))) end--;
             sent(messenger.send(bot, thread, body.substring(start, end)));
+            messages++;
             start = end;
           }
           body = en ? "Approve the proposal above?" : va ? "Aproves la proposta anterior?"
               : "¿Apruebas la propuesta anterior?";
         }
         sent(messenger.sendButtons(bot, thread, body, buttons(bot.language(), proposal.id())));
-        shown.putIfAbsent(proposal.id(), clock.now());
+        shown.put(proposal.id(), new Shown(clock.now(), messages, assistantMessages(thread)));
       } catch (RuntimeException failure) {
         log.log(Level.WARNING, "[proposals] delivery failed proposal=" + proposal.id()
             + " cause=" + failure.getClass().getSimpleName());

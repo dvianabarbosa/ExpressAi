@@ -48,7 +48,8 @@ public record InstructionEdits(String result, List<Map<String, String>> changes)
       matches.add(new Match(at, before, after));
     }
     matches.sort(Comparator.comparingInt(Match::start));
-    if (!append.isEmpty()) {
+    // A blank append only adds invisible whitespace: alone it changes nothing, with edits it is noise.
+    if (!append.isBlank()) {
       // A new rule starts on its own line unless the text already separates it.
       boolean joined = !body.isEmpty() && !Character.isWhitespace(body.charAt(body.length() - 1))
           && !Character.isWhitespace(append.charAt(0));

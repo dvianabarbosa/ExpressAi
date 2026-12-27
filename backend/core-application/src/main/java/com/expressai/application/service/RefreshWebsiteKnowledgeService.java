@@ -1,6 +1,7 @@
 package com.expressai.application.service;
 
 import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
+import com.expressai.application.port.out.BotChangeLock;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WebsiteKnowledgeGateway;
@@ -43,17 +44,20 @@ public class RefreshWebsiteKnowledgeService implements RefreshWebsiteKnowledgeUs
   private final WebsiteKnowledgeGateway gateway;
   private final Clock clock;
   private final Executor executor;
+  private final BotChangeLock lock;
   private final Set<BotId> queued = ConcurrentHashMap.newKeySet();
 
   public RefreshWebsiteKnowledgeService(
       BotRepository bots,
       WebsiteKnowledgeGateway gateway,
       Clock clock,
-      @Qualifier("websiteKnowledgeExecutor") Executor executor) {
+      @Qualifier("websiteKnowledgeExecutor") Executor executor,
+      BotChangeLock lock) {
     this.bots = Objects.requireNonNull(bots, "bots");
     this.gateway = Objects.requireNonNull(gateway, "gateway");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.executor = Objects.requireNonNull(executor, "executor");
+    this.lock = Objects.requireNonNull(lock, "lock");
   }
 
   @Override
@@ -110,25 +114,29 @@ public class RefreshWebsiteKnowledgeService implements RefreshWebsiteKnowledgeUs
     String website = bot.businessProfile().website();
     try {
       String brief = gateway.fetchBrief(website, bot.language(), bot.name());
-      // Reload before writing: the owner may have changed the site while we read the old one.
-      Bot current = bots.findById(botId).orElse(null);
-      if (current == null || !Objects.equals(current.businessProfile().website(), website)
-          || !current.websiteKnowledge().isPending()) {
-        log.log(Level.INFO,
-            "[website-knowledge] dropping brief for " + botId.value() + ": website changed mid-fetch");
-        return;
-      }
-      current.completeWebsiteFetch(brief, clock.now());
-      bots.save(current);
+      lock.during(botId, () -> {
+        // Reload before writing: the owner may have changed the site while we read the old one.
+        Bot current = bots.findById(botId).orElse(null);
+        if (current == null || !Objects.equals(current.businessProfile().website(), website)
+            || !current.websiteKnowledge().isPending()) {
+          log.log(Level.INFO, "[website-knowledge] dropping brief for " + botId.value()
+              + ": website changed mid-fetch");
+          return null;
+        }
+        current.completeWebsiteFetch(brief, clock.now());
+        return bots.save(current);
+      });
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[website-knowledge] fetch failed for " + botId.value()
           + " (" + website + "): " + ex.getMessage());
-      Bot current = bots.findById(botId).orElse(null);
-      if (current == null || !Objects.equals(current.businessProfile().website(), website)) {
-        return;
-      }
-      current.failWebsiteFetch(ex.getMessage(), clock.now());
-      bots.save(current);
+      lock.during(botId, () -> {
+        Bot current = bots.findById(botId).orElse(null);
+        if (current == null || !Objects.equals(current.businessProfile().website(), website)) {
+          return null;
+        }
+        current.failWebsiteFetch(ex.getMessage(), clock.now());
+        return bots.save(current);
+      });
     }
   }
 }

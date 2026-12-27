@@ -21,6 +21,7 @@ import com.expressai.domain.entity.User;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
 import com.expressai.domain.valuetype.Email;
+import com.expressai.domain.valuetype.VoicemailProvisioning;
 import com.expressai.persistence.AbstractPostgresIntegrationTest;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -119,6 +120,22 @@ class ApprovedChangeRaceIT extends AbstractPostgresIntegrationTest {
     assertThat(now.timezone()).isEqualTo("America/New_York");
     assertThat(now.websiteKnowledge().isPending()).isTrue();
     assertThat(now.businessProfile().street()).isEqualTo("Calle Mayor 12");
+  }
+
+  @Test
+  void aSlowSaveKeepsTheVoicemailProvisionedMeanwhile() {
+    Bot slow = bots.findById(id).orElseThrow();
+    Bot provisioner = bots.findById(id).orElseThrow();
+    provisioner.restoreVoicemail(VoicemailProvisioning.pending("script", "phone-1", T));
+    provisioner.completeVoicemail("media-1", T);
+    bots.save(provisioner);
+
+    slow.changeAvatar("https://cdn.example/slow.png", T);
+    bots.save(slow);
+
+    Bot now = bots.findById(id).orElseThrow();
+    assertThat(now.avatarUrl()).contains("https://cdn.example/slow.png");
+    assertThat(now.voicemail().mediaId()).isEqualTo("media-1");
   }
 
   @Test
