@@ -36,6 +36,7 @@ public final class GetTemplateHeaderImageService implements GetTemplateHeaderIma
       throw new IllegalArgumentException("template name is required");
     }
     return headerImages.findByBotIdAndTemplateName(botId, templateName.trim())
+        .filter(image -> TemplateHeaderImages.belongsTo(botId.value(), image.storageKey()))
         .map(image -> new HeaderImage(storage.download(image.storageKey()), image.mimeType()));
   }
 }

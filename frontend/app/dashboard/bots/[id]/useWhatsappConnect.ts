@@ -103,6 +103,8 @@ export function useWhatsappConnect({
       if (!res.ok) {
         if (res.status === 409) {
           setConnectError(t.coexistenceNumberInUse);
+        } else if (res.status === 400 || res.status === 502) {
+          setConnectError(t.coexistenceOnboardingFailed);
         } else {
           const text = await res.text().catch(() => "");
           setConnectError(text || t.coexistenceOnboardingFailed);

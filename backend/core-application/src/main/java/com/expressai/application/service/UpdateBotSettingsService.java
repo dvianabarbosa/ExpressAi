@@ -9,6 +9,8 @@ import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.port.out.WabaLookupException;
+import com.expressai.application.port.out.WabaPhoneNumberDirectory;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.application.service.support.InstructionEdits;
 import com.expressai.application.service.support.ManagerSettings;
@@ -45,11 +47,12 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
   private final ProductFlavorPolicy productFlavor;
   private final RefreshWebsiteKnowledgeUseCase websiteKnowledge;
   private final WabaAppSubscriptionGateway wabaSubscription;
+  private final WabaPhoneNumberDirectory wabaNumbers;
 
   public UpdateBotSettingsService(
       BotRepository bots, Clock clock, ProductFlavorPolicy productFlavor,
       RefreshWebsiteKnowledgeUseCase websiteKnowledge,
-      WabaAppSubscriptionGateway wabaSubscription,
+      WabaAppSubscriptionGateway wabaSubscription, WabaPhoneNumberDirectory wabaNumbers,
       InstructionVersionRepository versions, IdGenerator ids, BotChangeLock lock) {
     this.lock = Objects.requireNonNull(lock);
     this.versions = Objects.requireNonNull(versions);
@@ -59,6 +62,7 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     this.productFlavor = Objects.requireNonNull(productFlavor, "productFlavor");
     this.websiteKnowledge = Objects.requireNonNull(websiteKnowledge, "websiteKnowledge");
     this.wabaSubscription = Objects.requireNonNull(wabaSubscription, "wabaSubscription");
+    this.wabaNumbers = Objects.requireNonNull(wabaNumbers, "wabaNumbers");
   }
 
   @Override
@@ -66,6 +70,7 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     BotId botId = command.botId();
     Instant[] at = new Instant[1];
     String[] wabaBefore = new String[1];
+    String provenNumber = proveWaba(command);
     // Load, check, history and save together: two approvals, or an approval and a dashboard save,
     // cannot both pass the check, and history can never disagree with the bot.
     Bot saved = lock.during(botId, () -> {
@@ -75,6 +80,9 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
       validate(command);
       refuseStale(command, bot);
       wabaBefore[0] = bot.whatsappBusinessAccountId().orElse(null);
+      if (provenNumber != null && !bot.whatsappPhoneNumberId().filter(provenNumber::equals).isPresent()) {
+        throw unprovenWaba();
+      }
       apply(command, bot, now);
       changeInstructions(command, bot, now);
       return bots.save(bot);
@@ -89,6 +97,33 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
       websiteKnowledge.submit(botId);
     }
     return saved;
+  }
+
+  /** Our Meta token reaches every connected account, so an id typed here is only believed when the
+   *  bot's own connected number is on it. Asked before the lock: it is a call to Meta.
+   *  @return the number that proves it, or null when the id does not change */
+  private String proveWaba(Command command) {
+    if (!(command.whatsappBusinessAccountId() instanceof Patch.Set<String>(String wabaId))) return null;
+    Bot bot = bots.findById(command.botId())
+        .orElseThrow(() -> new BotNotFoundException(command.botId()));
+    bot.assertOwnedBy(command.requesterId());
+    if (bot.whatsappBusinessAccountId().filter(wabaId::equals).isPresent()) return null;
+    String number = bot.whatsappPhoneNumberId().orElseThrow(UpdateBotSettingsService::unprovenWaba);
+    boolean holds;
+    try {
+      holds = wabaNumbers.listPhoneNumbers(wabaId).stream().anyMatch(n -> number.equals(n.id()));
+    } catch (WabaLookupException ex) {
+      // Meta's words would tell whether somebody else's account exists.
+      log.log(Level.WARNING, "[settings] WABA lookup failed for bot " + bot.id().value(), ex);
+      throw unprovenWaba();
+    }
+    if (!holds) throw unprovenWaba();
+    return number;
+  }
+
+  private static IllegalArgumentException unprovenWaba() {
+    return new IllegalArgumentException(
+        "Connect this assistant's WhatsApp number first: the account must hold that number.");
   }
 
   /** Meta only delivers a WABA's webhooks to subscribed apps, so binding a WABA without this

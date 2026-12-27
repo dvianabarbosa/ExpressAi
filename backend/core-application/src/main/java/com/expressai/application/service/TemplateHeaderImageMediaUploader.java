@@ -31,6 +31,7 @@ final class TemplateHeaderImageMediaUploader {
 
   Optional<String> uploadFor(BotId botId, String phoneNumberId, String templateName) {
     return headerImages.findByBotIdAndTemplateName(botId, templateName)
+        .filter(image -> TemplateHeaderImages.belongsTo(botId.value(), image.storageKey()))
         .map(image -> whatsapp.uploadMedia(
             phoneNumberId,
             storage.download(image.storageKey()),

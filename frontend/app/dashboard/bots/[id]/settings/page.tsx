@@ -1508,7 +1508,7 @@ const templatesI18n = {
       "Templates are pre-approved messages required to start conversations outside WhatsApp's 24-hour window (e.g. reminders, confirmations, updates). New templates are reviewed by Meta before they can be used.",
     wabaLabel: "WhatsApp Business Account ID",
     wabaHint:
-      "Required to manage templates. Find it in WhatsApp Manager → Account settings. Set automatically once onboarding is connected.",
+      "Required to manage templates. Set automatically when you connect WhatsApp. To change it, use the account that holds this assistant’s connected number (WhatsApp Manager → Account settings).",
     wabaPlaceholder: "e.g. 102290129340398",
     save: "Save",
     saved: "Saved",
@@ -1602,7 +1602,7 @@ const templatesI18n = {
       "Las plantillas son mensajes pre-aprobados necesarios para iniciar conversaciones fuera de la ventana de 24 horas de WhatsApp (p. ej. recordatorios, confirmaciones, avisos). Meta revisa las plantillas nuevas antes de poder usarlas.",
     wabaLabel: "ID de la Cuenta de WhatsApp Business",
     wabaHint:
-      "Necesario para gestionar plantillas. Lo encuentras en WhatsApp Manager → Configuración de la cuenta. Se rellena automáticamente al conectar el onboarding.",
+      "Necesario para gestionar plantillas. Se rellena automáticamente al conectar WhatsApp. Para cambiarlo, usa la cuenta que contiene el número conectado de este asistente (WhatsApp Manager → Configuración de la cuenta).",
     wabaPlaceholder: "p. ej. 102290129340398",
     save: "Guardar",
     saved: "Guardado",
@@ -1696,7 +1696,7 @@ const templatesI18n = {
       "Les plantilles són missatges preaprovats necessaris per a iniciar converses fora de la finestra de 24 hores de WhatsApp (p. ex. recordatoris, confirmacions, avisos). Meta revisa les plantilles noves abans de poder usar-les.",
     wabaLabel: "ID del Compte de WhatsApp Business",
     wabaHint:
-      "Necessari per a gestionar plantilles. El trobes en WhatsApp Manager → Configuració del compte. S'ompli automàticament en connectar l'onboarding.",
+      "Necessari per a gestionar plantilles. S'ompli automàticament en connectar WhatsApp. Per a canviar-lo, usa el compte que conté el número connectat d'este assistent (WhatsApp Manager → Configuració del compte).",
     wabaPlaceholder: "p. ex. 102290129340398",
     save: "Guardar",
     saved: "Guardat",

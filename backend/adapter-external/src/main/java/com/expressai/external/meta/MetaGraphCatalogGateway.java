@@ -153,7 +153,7 @@ public class MetaGraphCatalogGateway implements MetaCatalogGateway {
   public List<String> listWabaCatalogIds(String wabaId) {
     requireNonBlank(wabaId, "wabaId");
     GraphIdList r = call(() -> client.get()
-        .uri("/{version}/{wabaId}/product_catalogs?fields=id", apiVersion, wabaId)
+        .uri("/{version}/{wabaId}/product_catalogs?fields=id&limit=100", apiVersion, wabaId)
         .retrieve().body(GraphIdList.class));
     if (r == null || r.data == null) return List.of();
     return r.data.stream().map(GraphIdResponse::id).filter(Objects::nonNull).toList();
