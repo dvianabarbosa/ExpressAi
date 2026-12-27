@@ -54,7 +54,7 @@ class UpdateBotSettingsPetTest {
   void setUp() {
     service = new UpdateBotSettingsService(
         bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription,
-        versions, () -> "v1");
+        versions, () -> "v1", (id, change) -> change.get());
     bot = Bot.create(BOT_ID, OWNER, "Luna", "Be kind.", NOW.minusSeconds(3600));
     bot.changeAvatar("https://cdn.example/old.png", NOW.minusSeconds(3600));
     lenient().when(clock.now()).thenReturn(NOW);

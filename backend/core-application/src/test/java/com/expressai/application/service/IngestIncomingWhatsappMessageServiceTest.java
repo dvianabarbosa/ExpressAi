@@ -4699,6 +4699,13 @@ class IngestIncomingWhatsappMessageServiceTest {
     when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(proposal(thread, "p", 60)));
     when(settlements.settleWhatsapp(eq(BOT_ID), eq(SENDER), eq("p"),
         org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.shown");
+    // Stored, but the turn that sends it has not finished: YES cannot be about this proposal.
+    service.ingest(ownerText("YES"));
+    // A second YES sent at once was typed before the proposal could be read.
+    service.ingest(ownerText("YES"));
+    verifyNoInteractions(settlements);
+    when(clock.now()).thenReturn(NOW.plusSeconds(6));
     for (String text : List.of("YES", " si ", "SÍ", "no")) {
       assertThat(service.ingest(ownerText(text))).isEqualTo(IngestResult.REPLIED);
     }
@@ -5381,7 +5388,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     var settings = new UpdateBotSettingsService(bots, clock, new ProductFlavorPolicy("EXPRESSAI"),
         org.mockito.Mockito.mock(RefreshWebsiteKnowledgeUseCase.class),
         org.mockito.Mockito.mock(WabaAppSubscriptionGateway.class),
-        org.mockito.Mockito.mock(InstructionVersionRepository.class), () -> "version");
+        org.mockito.Mockito.mock(InstructionVersionRepository.class), () -> "version", (id, change) -> change.get());
     Conversation existing = Conversation.start(ConversationId.of("c"), BOT_ID, SENDER, NOW.minusSeconds(30));
     existing.appendUserMessage(MessageId.of("earlier"), "Hello", NOW.minusSeconds(20));
     existing.appendAssistantMessage(MessageId.of("answer"), "Welcome", NOW.minusSeconds(10));

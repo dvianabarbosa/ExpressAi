@@ -61,24 +61,44 @@ public record ManagerSettings(Map<String, String> values, List<Map<String, Strin
     return new ManagerSettings(Map.copyOf(values), List.copyOf(changes));
   }
 
-  public static Command command(Bot bot, Object input) {
-    var values = parse(input);
-    Command command = new Command(bot.ownerId(), bot.id());
+  /** The approved values, valid only while every field still has the value the owner was shown. */
+  public static Command command(Bot bot, Map<String, Object> payload) {
+    var values = parse(payload.get("values"));
+    var shown = new LinkedHashMap<String, String>();
+    if (payload.get("changes") instanceof List<?> changes) {
+      for (Object item : changes) {
+        if (item instanceof Map<?, ?> change) {
+          shown.put(String.valueOf(change.get("field")), String.valueOf(change.get("before")));
+        }
+      }
+    }
+    if (!shown.keySet().equals(values.keySet())) {
+      throw new IllegalArgumentException("The proposal does not match what was shown.");
+    }
+    Command command = new Command(bot.ownerId(), bot.id()).expectedValues(shown);
     if (values.containsKey("name")) command.name(values.remove("name"));
     if (values.containsKey("language")) command.language(values.remove("language"));
     if (values.containsKey("timezone")) command.timezone(values.remove("timezone"));
     return command.profileChanges(values);
   }
 
+  /** Absent keeps the current value; blank clears it. */
   public static BusinessProfile merge(BusinessProfile p, Map<String, String> values) {
-    return new BusinessProfile(values.getOrDefault("website", p.website()),
-        values.getOrDefault("description", p.description()), values.getOrDefault("street", p.street()),
-        values.getOrDefault("city", p.city()), values.getOrDefault("postalCode", p.postalCode()),
-        values.getOrDefault("phone", p.phone()), values.getOrDefault("instagram", p.instagram()),
-        values.getOrDefault("mapsUrl", p.mapsUrl()));
+    return new BusinessProfile(pick(values, "website", p.website()),
+        pick(values, "description", p.description()), pick(values, "street", p.street()),
+        pick(values, "city", p.city()), pick(values, "postalCode", p.postalCode()),
+        pick(values, "phone", p.phone()), pick(values, "instagram", p.instagram()),
+        pick(values, "mapsUrl", p.mapsUrl()));
   }
 
-  private static String read(Bot bot, String field) {
+  private static String pick(Map<String, String> values, String field, String current) {
+    String value = values.get(field);
+    if (value == null) return current;
+    return value.isBlank() ? null : value;
+  }
+
+  /** The current value, or "" when unset. */
+  public static String read(Bot bot, String field) {
     BusinessProfile p = bot.businessProfile();
     String value = switch (field) {
       case "name" -> bot.name();

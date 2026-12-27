@@ -209,7 +209,7 @@ public class AssistantProposalService implements AssistantProposalUseCase {
                     ? Source.RESTORE : Source.MANAGER)
                 .personality(proposal.text("result")));
         case CHANGE_SETTINGS -> settings.update(
-            ManagerSettings.command(bot, proposal.payload().get("values")));
+            ManagerSettings.command(bot, proposal.payload()));
         case CONFIGURE_AUTOMATION -> {
           Map<String, Object> values = new LinkedHashMap<>();
           if (proposal.payload().get("values") instanceof Map<?, ?> raw) {
@@ -234,6 +234,9 @@ public class AssistantProposalService implements AssistantProposalUseCase {
             case "instructions_stale" -> en
                 ? "The instructions changed. This proposal is out of date. Please ask me again."
                 : "Las instrucciones han cambiado. La propuesta está desactualizada. Pídemelo de nuevo.";
+            case "settings_stale" -> en
+                ? "Those settings changed. This proposal is out of date. Please ask me again."
+                : "Esos ajustes han cambiado. La propuesta está desactualizada. Pídemelo de nuevo.";
             case "instructions_locked" -> en ? "The platform fixes these instructions."
                 : "La plataforma fija estas instrucciones.";
             default -> message;

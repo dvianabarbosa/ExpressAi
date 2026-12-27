@@ -103,10 +103,16 @@ public class ManagerProposals {
       String before = change.get("before").strip();
       String after = change.get("after").strip();
       boolean setting = change.containsKey("field");
-      if (before.equals(after)) {
-        // Only spacing changes: show it as it is, or the owner would see two identical texts.
-        before = change.get("before");
-        after = change.get("after");
+      if (!setting && (before.equals(after) || !before.isEmpty() && !after.isEmpty()
+          && !edges(change.get("before")).equals(edges(change.get("after"))))) {
+        // The spacing around the words changes too: show it, or the owner would approve it unseen.
+        before = visibleEdges(change.get("before"));
+        after = visibleEdges(change.get("after"));
+      }
+      if (change.containsKey("context")) {
+        String context = change.get("context");
+        out.append(context.isEmpty() ? (en ? "At the beginning:" : "Al principio:")
+            : (en ? "After «" : "A continuación de «") + context + "»:").append('\n');
       }
       if (before.isEmpty() && !setting) {
         out.append(en ? "Add «" : "Añadir «").append(after).append("»");
@@ -118,6 +124,21 @@ public class ManagerProposals {
       }
     }
     return out.toString();
+  }
+
+  private static List<String> edges(String text) {
+    String core = text.strip();
+    int start = text.indexOf(core);
+    return List.of(text.substring(0, start), text.substring(start + core.length()));
+  }
+
+  private static String visibleEdges(String text) {
+    var edges = edges(text);
+    return visible(edges.get(0)) + text.strip() + visible(edges.get(1));
+  }
+
+  private static String visible(String spacing) {
+    return spacing.replace("\r", "").replace('\n', '↵').replace(' ', '␣').replace('\t', '⇥');
   }
 
   private static String label(String field, boolean en) {

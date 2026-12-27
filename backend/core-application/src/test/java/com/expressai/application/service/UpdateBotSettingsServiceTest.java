@@ -57,7 +57,7 @@ class UpdateBotSettingsServiceTest {
   void setUp() {
     service = new UpdateBotSettingsService(
         bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription,
-        versions, () -> "v1");
+        versions, () -> "v1", (id, change) -> change.get());
   }
 
   private Bot existingBot() {
@@ -352,16 +352,34 @@ class UpdateBotSettingsServiceTest {
   }
 
   @Test
-  void storesReplacedTextBeforeSavingAndToleratesTrimFailure() {
+  void historyAndBotAreWrittenInsideTheSameLockedChange() {
     primeBotLookup();
-    doThrow(new RuntimeException("private row")).when(versions).trim(BOT_ID, 50);
-    assertThat(service.update(new Command(OWNER, BOT_ID).personality("new")).personality())
+    var inside = new boolean[1];
+    var locked = new UpdateBotSettingsService(bots, clock, new ProductFlavorPolicy("EXPRESSAI"),
+        websiteKnowledge, wabaSubscription, versions, () -> "v1", (id, change) -> {
+          org.mockito.Mockito.verifyNoInteractions(bots, versions);
+          Bot saved = change.get();
+          var order = org.mockito.Mockito.inOrder(versions, bots);
+          order.verify(versions).insert(
+              new InstructionVersion("v1", BOT_ID, "Old Personality", Source.OWNER, NOW));
+          order.verify(versions).trim(BOT_ID, 50);
+          order.verify(bots).save(any());
+          inside[0] = true;
+          return saved;
+        });
+    assertThat(locked.update(new Command(OWNER, BOT_ID).personality("new")).personality())
         .isEqualTo("new");
-    var order = org.mockito.Mockito.inOrder(versions, bots);
-    order.verify(versions).insert(
-        new InstructionVersion("v1", BOT_ID, "Old Personality", Source.OWNER, NOW));
-    order.verify(bots).save(any());
-    order.verify(versions).trim(BOT_ID, 50);
+    assertThat(inside[0]).isTrue();
+  }
+
+  @Test
+  void aFailedTrimFailsTheWholeChange() {
+    when(clock.now()).thenReturn(NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(existingBot()));
+    doThrow(new RuntimeException("private row")).when(versions).trim(BOT_ID, 50);
+    assertThatThrownBy(() -> service.update(new Command(OWNER, BOT_ID).personality("new")))
+        .isInstanceOf(RuntimeException.class);
+    verify(bots, never()).save(any());
   }
 
   @Test
@@ -383,16 +401,4 @@ class UpdateBotSettingsServiceTest {
     assertThat(live.personality()).isEqualTo("Old Personality");
   }
 
-  @Test
-  void retryAfterFailedSaveReusesTheVersion() {
-    when(bots.findById(BOT_ID)).thenAnswer(inv -> Optional.of(existingBot()));
-    when(clock.now()).thenReturn(NOW);
-    when(bots.save(any())).thenThrow(new RuntimeException("db")).thenAnswer(inv -> inv.getArgument(0));
-    Command change = new Command(OWNER, BOT_ID).personality("new");
-    assertThatThrownBy(() -> service.update(change)).isInstanceOf(RuntimeException.class);
-    when(versions.recent(BOT_ID, 1)).thenReturn(List.of(
-        new InstructionVersion("v1", BOT_ID, "Old Personality", Source.OWNER, NOW)));
-    assertThat(service.update(change).personality()).isEqualTo("new");
-    verify(versions).insert(any());
-  }
 }

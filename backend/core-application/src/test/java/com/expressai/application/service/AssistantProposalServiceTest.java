@@ -79,7 +79,7 @@ class AssistantProposalServiceTest {
       new ManagerProposals(versions, flavor, new ProposalDrafts(proposals, () -> "p"));
   private final UpdateBotSettingsService settings = new UpdateBotSettingsService(bots, clock,
       flavor, mock(RefreshWebsiteKnowledgeUseCase.class), mock(WabaAppSubscriptionGateway.class),
-      versions, () -> "v");
+      versions, () -> "v", (id, change) -> change.get());
   private final Bot bot = Bot.create(BOT, OWNER, "S", "p", NOW);
   private final WhatsappJid phone = WhatsappJid.of("34600111222@s.whatsapp.net");
   private final Conversation whatsapp = Conversation.start(ConversationId.of("c_phone"), BOT, phone, NOW);
@@ -465,6 +465,22 @@ class AssistantProposalServiceTest {
   }
 
   @Test
+  void aSettingEditedByHandWhileWaitingIsKept() {
+    bot.setLanguage("en", NOW);
+    bot.setBusinessProfile(new BusinessProfile(null, null, "A", null, null, null, null, null), NOW);
+    manager.stage(bot, whatsapp, new ToolCall("propose_settings_change",
+        Map.of("values", Map.of("street", "B"))), NOW, p -> {});
+    Bot live = Bot.create(BOT, OWNER, "S", "p", NOW);
+    live.setBusinessProfile(new BusinessProfile(null, null, "C", null, null, null, null, null), NOW);
+    when(bots.findById(BOT)).thenReturn(Optional.of(bot), Optional.of(live));
+    service.settleWhatsapp(BOT, phone, "p", true);
+    assertThat(proposals.rows.get("p").status()).isEqualTo(Status.FAILED);
+    assertThat(live.businessProfile().street()).isEqualTo("C");
+    verify(bots, never()).save(any());
+    assertThat(recorded().detail()).contains("out of date");
+  }
+
+  @Test
   void databaseErrorsNeverReachLogsLedgerDetailsOrRepliesForAnyNewKind() {
     String secret = "PRIVATE INSTRUCTION IN A ROW";
     when(bots.save(any())).thenThrow(new IllegalStateException(secret));
@@ -482,7 +498,8 @@ class AssistantProposalServiceTest {
         bot.setLanguage(kind == Kind.RESTORE_INSTRUCTIONS ? "es" : "en", NOW);
         pending(id, kind, kind.instructions()
             ? Map.of("baseHash", InstructionEdits.hash(bot.personality()), "result", secret + id)
-            : Map.of("values", Map.of("name", "Updated")));
+            : Map.of("values", Map.of("name", "Updated"), "changes",
+                List.of(Map.of("field", "name", "before", "S", "after", "Updated"))));
         assertThat(service.approve(OWNER, BOT, id, null).status()).isEqualTo(Status.FAILED);
       }
     } finally {

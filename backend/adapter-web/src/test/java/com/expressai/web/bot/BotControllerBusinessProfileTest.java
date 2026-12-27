@@ -18,7 +18,8 @@ class BotControllerBusinessProfileTest {
   void absentFieldsKeepTheCurrentProfile() {
     BusinessProfile current = new BusinessProfile("https://ana.example", "Meal prep", null,
         "Castelló", null, "+34964123456", "ana", null);
-    BusinessProfile merged = BotController.mergeBusinessProfile(current, request(null, "Valencia", null));
+    BusinessProfile merged = com.expressai.application.service.support.ManagerSettings.merge(current,
+        BotController.businessFields(request(null, "Valencia", null)));
     assertThat(merged.website()).isEqualTo("https://ana.example");
     assertThat(merged.city()).isEqualTo("Valencia");
     assertThat(merged.phone()).isEqualTo("+34964123456");
@@ -28,7 +29,8 @@ class BotControllerBusinessProfileTest {
   void emptyStringClearsAField() {
     BusinessProfile current = new BusinessProfile("https://ana.example", null, null, null, null,
         "+34964123456", null, null);
-    BusinessProfile merged = BotController.mergeBusinessProfile(current, request("", null, ""));
+    BusinessProfile merged = com.expressai.application.service.support.ManagerSettings.merge(current,
+        BotController.businessFields(request("", null, "")));
     assertThat(merged.website()).isNull();
     assertThat(merged.phone()).isNull();
   }

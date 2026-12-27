@@ -64,6 +64,7 @@ import com.expressai.web.bot.BotDtos.VoiceCallsRequest;
 import com.expressai.web.security.CurrentUser;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -286,9 +287,7 @@ public class BotController {
       command.category(com.expressai.domain.enums.BotCategory.fromString(request.category()));
     }
     if (hasBusinessField(request)) {
-      Bot current = bots.findById(botId).orElseThrow(() -> new BotNotFoundException(botId));
-      current.assertOwnedBy(userId);
-      command.businessProfile(mergeBusinessProfile(current.businessProfile(), request));
+      command.profileChanges(businessFields(request));
     }
     Bot updated = updateBotUseCase.update(command);
     return BotResponse.from(updated);
@@ -806,21 +805,19 @@ public class BotController {
         || r.businessInstagram() != null || r.businessMapsUrl() != null;
   }
 
-  /** Absent field → keep current; "" → clear; value → set. Validation is the record's. */
-  static BusinessProfile mergeBusinessProfile(BusinessProfile current, UpdateBotRequest r) {
-    return new BusinessProfile(
-        pick(r.businessWebsite(), current.website()),
-        pick(r.businessDescription(), current.description()),
-        pick(r.businessStreet(), current.street()),
-        pick(r.businessCity(), current.city()),
-        pick(r.businessPostalCode(), current.postalCode()),
-        pick(r.businessPhone(), current.phone()),
-        pick(r.businessInstagram(), current.instagram()),
-        pick(r.businessMapsUrl(), current.mapsUrl()));
-  }
-
-  private static String pick(String requested, String current) {
-    if (requested == null) return current;
-    return requested.isBlank() ? null : requested;
+  /** Only what was sent. The service merges it into the current profile under its lock:
+   *  absent field → keep current; "" → clear; value → set. Validation is the record's. */
+  static Map<String, String> businessFields(UpdateBotRequest r) {
+    Map<String, String> sent = new LinkedHashMap<>();
+    sent.put("website", r.businessWebsite());
+    sent.put("description", r.businessDescription());
+    sent.put("street", r.businessStreet());
+    sent.put("city", r.businessCity());
+    sent.put("postalCode", r.businessPostalCode());
+    sent.put("phone", r.businessPhone());
+    sent.put("instagram", r.businessInstagram());
+    sent.put("mapsUrl", r.businessMapsUrl());
+    sent.values().removeIf(java.util.Objects::isNull);
+    return sent;
   }
 }

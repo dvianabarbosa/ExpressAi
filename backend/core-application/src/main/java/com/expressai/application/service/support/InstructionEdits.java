@@ -43,11 +43,17 @@ public record InstructionEdits(String result, List<Map<String, String>> changes)
       if (body.indexOf(before, at + 1) >= 0) {
         throw new IllegalArgumentException("old_text occurs more than once. Include more context.");
       }
+      after = keepEdges(before, after);
       if (before.equals(after)) throw unchanged();
       matches.add(new Match(at, before, after));
     }
     matches.sort(Comparator.comparingInt(Match::start));
-    if (!append.isEmpty()) matches.add(new Match(body.length(), "", append));
+    if (!append.isEmpty()) {
+      // A new rule starts on its own line unless the text already separates it.
+      boolean joined = !body.isEmpty() && !Character.isWhitespace(body.charAt(body.length() - 1))
+          && !Character.isWhitespace(append.charAt(0));
+      matches.add(new Match(body.length(), "", joined ? "\n" + append : append));
+    }
     var changes = new ArrayList<Map<String, String>>();
     var result = new StringBuilder();
     int cursor = 0;
@@ -55,9 +61,9 @@ public record InstructionEdits(String result, List<Map<String, String>> changes)
       if (m.start() < cursor) {
         throw new IllegalArgumentException("Edits overlap. Combine them into one replacement.");
       }
-      result.append(body, cursor, m.start()).append(m.after());
-      changes.add(Map.of("before", m.before(), "after", m.after()));
-      cursor = m.start() + m.before().length();
+      cursor = replace(body, result.append(body, cursor, m.start()), m);
+      boolean removed = !m.before().isBlank() && m.after().isBlank();
+      changes.add(Map.of("before", m.before(), "after", removed ? "" : m.after()));
     }
     String next = result.append(body, cursor, body.length()).toString();
     if (next.equals(body)) throw unchanged();
@@ -69,6 +75,49 @@ public record InstructionEdits(String result, List<Map<String, String>> changes)
       throw new IllegalArgumentException("Shorten the instructions or keep them within 20,000 characters.");
     }
     return new InstructionEdits(next, List.copyOf(changes));
+  }
+
+  /** Removing words must not glue their neighbours together ("10€ / 5" into "105"). */
+  private static int replace(String body, StringBuilder result, Match m) {
+    int end = m.start() + m.before().length();
+    boolean spaced = !m.before().equals(m.before().strip());
+    if (m.after().isEmpty() && spaced && !result.isEmpty() && end < body.length()
+        && !Character.isWhitespace(result.charAt(result.length() - 1))
+        && !Character.isWhitespace(body.charAt(end))) {
+      result.append(m.before().contains("\n") ? "\n" : " ");
+    }
+    result.append(m.after());
+    return end;
+  }
+
+  /** The spacing around a passage is what separates it from its neighbours, and the owner cannot see
+   *  it in a proposal. It never changes together with the words. */
+  private static String keepEdges(String before, String after) {
+    String core = before.strip();
+    if (core.isEmpty() || core.equals(after.strip())) return after;
+    int start = before.indexOf(core);
+    String lead = before.substring(0, start);
+    String trail = before.substring(start + core.length());
+    if (!after.isBlank()) return lead + after.strip() + trail;
+    if (lead.isEmpty() || trail.isEmpty()) return "";
+    return (lead + trail).contains("\n") ? "\n" : " ";
+  }
+
+  /** The text just before a change, long enough to occur only once. "" is the very beginning. */
+  private static String context(String body, List<String> passages, int index, String changed) {
+    // Compared as the owner reads it: "Terms. Next" and "Terms.\nNext" look the same in a message.
+    String read = asRead(body);
+    String text = "";
+    for (int i = index - 1; i >= 0; i--) {
+      text = passages.get(i) + text;
+      String full = asRead(text + changed);
+      if (!text.isBlank() && read.indexOf(full) == read.lastIndexOf(full)) break;
+    }
+    return text.strip();
+  }
+
+  private static String asRead(String text) {
+    return text.strip().replaceAll("\\s+", " ");
   }
 
   private static IllegalArgumentException unchanged() {
@@ -130,8 +179,12 @@ public record InstructionEdits(String result, List<Map<String, String>> changes)
           j++;
         }
       }
-      changes.add(Map.of("before", String.join("", before.subList(start, i)),
-          "after", String.join("", after.subList(from, j))));
+      String old = String.join("", before.subList(start, i));
+      String next = String.join("", after.subList(from, j));
+      // The same words can sit under two headings, so say where unless the old text is unique.
+      changes.add(!old.isBlank() && asRead(body).indexOf(asRead(old)) == asRead(body).lastIndexOf(asRead(old))
+          ? Map.of("before", old, "after", next)
+          : Map.of("before", old, "after", next, "context", context(body, before, start, old)));
     }
     return new InstructionEdits(target, List.copyOf(changes));
   }

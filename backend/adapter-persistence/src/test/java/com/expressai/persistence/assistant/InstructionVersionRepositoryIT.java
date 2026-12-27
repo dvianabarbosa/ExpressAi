@@ -74,8 +74,6 @@ class InstructionVersionRepositoryIT extends AbstractPostgresIntegrationTest {
     assertThat(kept).hasSize(50);
     assertThat(kept.getLast().id()).isEqualTo("v2");
     assertThat(versions.find(bot, "v1")).isEmpty();
-    versions.replaceSource(bot, "v51", Source.RESTORE);
-    assertThat(versions.find(bot, "v51").orElseThrow().source()).isEqualTo(Source.RESTORE);
     jdbc.update("DELETE FROM bots WHERE id = :id", Map.of("id", bot.value()));
     assertThat(versions.recent(bot, 100)).isEmpty();
     assertThat(versions.recent(other, 100)).hasSize(1);

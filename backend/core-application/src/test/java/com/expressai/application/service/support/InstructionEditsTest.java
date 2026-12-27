@@ -49,7 +49,7 @@ class InstructionEditsTest {
     reject("p", "20,000", edit("p", longBody));
     assertThat(InstructionEdits.apply(longBody + "!", Map.of("edits", List.of(edit("!", ""))))
         .result()).isEqualTo(longBody);
-    assertThat(InstructionEdits.apply("a", Map.of("append", "b".repeat(19_999))).result())
+    assertThat(InstructionEdits.apply("a", Map.of("append", " ".repeat(19_999))).result())
         .hasSize(20_000);
   }
 
@@ -107,5 +107,44 @@ class InstructionEditsTest {
           || body.charAt(same) != target.charAt(same)) return false;
     }
     return false;
+  }
+
+  @Test
+  void wordsNeverTakeTheirInvisibleSeparatorWithThem() {
+    assertThat(InstructionEdits.apply("Closed Friday\nBe kind", Map.of("edits", List.of(
+        Map.of("old_text", "Closed Friday\n", "new_text", "Closed Saturday")))).result())
+        .isEqualTo("Closed Saturday\nBe kind");
+    assertThat(InstructionEdits.apply("One\nTwo\nThree", Map.of("edits", List.of(
+        Map.of("old_text", "\nTwo\n", "new_text", "")))).result()).isEqualTo("One\nThree");
+  }
+
+  @Test
+  void restoringTheSameWordsUnderDifferentHeadingsSaysWhere() {
+    String body = "New customers:\nBe kind.\nRegulars:\nBe kind.\n";
+    var first = InstructionEdits.restore(body,
+        "New customers:\nBe kind.\nFree delivery.\nRegulars:\nBe kind.\n").changes();
+    var second = InstructionEdits.restore(body,
+        "New customers:\nBe kind.\nRegulars:\nBe kind.\nFree delivery.\n").changes();
+    assertThat(first).hasSize(1);
+    assertThat(first).isNotEqualTo(second);
+    assertThat(first.getFirst().get("context")).contains("New customers:");
+    assertThat(second.getFirst().get("context")).contains("Regulars:");
+  }
+
+  @Test
+  void removingOrAddingWordsNeverJoinsTheirNeighbours() {
+    assertThat(InstructionEdits.apply("Price: 10€\n5 per order", Map.of("edits", List.of(
+        Map.of("old_text", "€\n", "new_text", "")))).result()).isEqualTo("Price: 10\n5 per order");
+    assertThat(InstructionEdits.apply("Be kind.", Map.of("append", "Ask for a name.")).result())
+        .isEqualTo("Be kind.\nAsk for a name.");
+  }
+
+  @Test
+  void contextIsUniqueAsTheOwnerReadsIt() {
+    String body = "VIP:\nTerms. Next.\nRetail:\nTerms.\nNext.\n";
+    assertThat(InstructionEdits.restore(body, body.replace("Terms. ", "Terms. Free delivery.\n"))
+        .changes().getFirst().get("context")).contains("VIP:");
+    assertThat(InstructionEdits.restore(body, body.replace("Terms.\n", "Terms.\nFree delivery.\n"))
+        .changes().getFirst().get("context")).contains("Retail:");
   }
 }

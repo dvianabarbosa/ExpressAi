@@ -65,7 +65,7 @@ class HrFlavorBotLifecycleTest {
             HR,
             (bot, channel) -> {});
     updateService = new UpdateBotSettingsService(bots, clock, HR, websiteKnowledge, wabaSubscription,
-        versions, () -> "v1");
+        versions, () -> "v1", (id, change) -> change.get());
   }
 
   private void primeCreate() {

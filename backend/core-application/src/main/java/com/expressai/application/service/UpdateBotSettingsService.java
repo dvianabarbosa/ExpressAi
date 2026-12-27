@@ -3,6 +3,7 @@ package com.expressai.application.service;
 import com.expressai.application.port.in.Patch;
 import com.expressai.application.port.in.RefreshWebsiteKnowledgeUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase;
+import com.expressai.application.port.out.BotChangeLock;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
@@ -38,6 +39,7 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
 
   private final InstructionVersionRepository versions;
   private final IdGenerator ids;
+  private final BotChangeLock lock;
   private final BotRepository bots;
   private final Clock clock;
   private final ProductFlavorPolicy productFlavor;
@@ -48,7 +50,8 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
       BotRepository bots, Clock clock, ProductFlavorPolicy productFlavor,
       RefreshWebsiteKnowledgeUseCase websiteKnowledge,
       WabaAppSubscriptionGateway wabaSubscription,
-      InstructionVersionRepository versions, IdGenerator ids) {
+      InstructionVersionRepository versions, IdGenerator ids, BotChangeLock lock) {
+    this.lock = Objects.requireNonNull(lock);
     this.versions = Objects.requireNonNull(versions);
     this.ids = Objects.requireNonNull(ids);
     this.bots = Objects.requireNonNull(bots, "bots");
@@ -61,49 +64,28 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
   @Override
   public Bot update(Command command) {
     BotId botId = command.botId();
-    Bot bot = bots.findById(botId).orElseThrow(() -> new BotNotFoundException(botId));
-    bot.assertOwnedBy(command.requesterId());
-
-    validate(command);
-    if (productFlavor.botIdentityLocked() && command.source() != Source.OWNER) {
-      throw new AssistantConflictException("instructions_locked", "Instructions are fixed.");
-    }
-    if (command.expectedBaseHash() != null
-        && !InstructionEdits.hash(bot.personality()).equals(command.expectedBaseHash())) {
-      throw new AssistantConflictException("instructions_stale", "Instructions have changed.");
-    }
-
-    Instant now = clock.now();
-    String wabaBefore = bot.whatsappBusinessAccountId().orElse(null);
-    apply(command, bot, now);
-    boolean changed = false;
-    if (!productFlavor.botIdentityLocked()
-        && command.personality() instanceof Patch.Set<String>(String next)
-        && !bot.personality().equals(next)) {
-      if (next == null || next.isBlank()) {
-        throw new IllegalArgumentException("personality must not be blank");
-      }
-      remember(bot, command.source(), now);
-      bot.changePersonality(next, now);
-      changed = true;
-    }
-
-    Bot saved = bots.save(bot);
-    if (changed) {
-      try {
-        versions.trim(botId, InstructionVersionRepository.KEEP);
-      } catch (RuntimeException ex) {
-        log.log(Level.WARNING, "[settings] history trim failed bot={0} cause={1}",
-            botId.value(), ex.getClass().getSimpleName());
-      }
-    }
+    Instant[] at = new Instant[1];
+    String[] wabaBefore = new String[1];
+    // Load, check, history and save together: two approvals, or an approval and a dashboard save,
+    // cannot both pass the check, and history can never disagree with the bot.
+    Bot saved = lock.during(botId, () -> {
+      Instant now = at[0] = clock.now();
+      Bot bot = bots.findById(botId).orElseThrow(() -> new BotNotFoundException(botId));
+      bot.assertOwnedBy(command.requesterId());
+      validate(command);
+      refuseStale(command, bot);
+      wabaBefore[0] = bot.whatsappBusinessAccountId().orElse(null);
+      apply(command, bot, now);
+      changeInstructions(command, bot, now);
+      return bots.save(bot);
+    });
     String wabaAfter = saved.whatsappBusinessAccountId().orElse(null);
-    if (wabaAfter != null && !wabaAfter.equals(wabaBefore)) {
+    if (wabaAfter != null && !wabaAfter.equals(wabaBefore[0])) {
       subscribeToWaba(wabaAfter, botId);
     }
     // The setter stamps requestedAt = now only when the website itself changed this call, so
     // this is exactly "a fetch was just queued" — not "a fetch is pending from earlier".
-    if (saved.websiteKnowledge().isPending() && now.equals(saved.websiteKnowledge().requestedAt())) {
+    if (saved.websiteKnowledge().isPending() && at[0].equals(saved.websiteKnowledge().requestedAt())) {
       websiteKnowledge.submit(botId);
     }
     return saved;
@@ -124,15 +106,34 @@ public final class UpdateBotSettingsService implements UpdateBotSettingsUseCase 
     }
   }
 
-  private void remember(Bot bot, Source source, Instant now) {
-    var recent = versions.recent(bot.id(), 1);
-    if (!recent.isEmpty() && recent.getFirst().body().equals(bot.personality())) {
-      // A previous attempt wrote history but failed to save the bot.
-      InstructionVersion previous = recent.getFirst();
-      if (previous.source() != source) versions.replaceSource(bot.id(), previous.id(), source);
+  private void refuseStale(Command command, Bot bot) {
+    if (productFlavor.botIdentityLocked() && command.source() != Source.OWNER) {
+      throw new AssistantConflictException("instructions_locked", "Instructions are fixed.");
+    }
+    if (command.expectedBaseHash() != null
+        && !InstructionEdits.hash(bot.personality()).equals(command.expectedBaseHash())) {
+      throw new AssistantConflictException("instructions_stale", "Instructions have changed.");
+    }
+    command.expectedValues().forEach((field, shown) -> {
+      if (!ManagerSettings.read(bot, field).equals(shown)) {
+        throw new AssistantConflictException("settings_stale", "Settings have changed.");
+      }
+    });
+  }
+
+  private void changeInstructions(Command command, Bot bot, Instant now) {
+    if (productFlavor.botIdentityLocked()
+        || !(command.personality() instanceof Patch.Set<String>(String next))
+        || bot.personality().equals(next)) {
       return;
     }
-    versions.insert(new InstructionVersion(ids.newId(), bot.id(), bot.personality(), source, now));
+    if (next == null || next.isBlank()) {
+      throw new IllegalArgumentException("personality must not be blank");
+    }
+    versions.insert(new InstructionVersion(
+        ids.newId(), bot.id(), bot.personality(), command.source(), now));
+    versions.trim(bot.id(), InstructionVersionRepository.KEEP);
+    bot.changePersonality(next, now);
   }
 
   private void validate(Command command) {

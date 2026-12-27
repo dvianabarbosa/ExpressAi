@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class BotRepositoryAdapter implements BotRepository {
@@ -137,11 +138,13 @@ public class BotRepositoryAdapter implements BotRepository {
   }
 
   @Override
+  @Transactional
   public Bot save(Bot bot) {
     if (bot.isPreview()) throw new IllegalArgumentException("Cannot save a preview");
-    BotJpaEntity row = jpa.findById(bot.id().value())
-        .orElseGet(() -> new BotJpaEntity(bot.id().value(), bot.ownerId().value()));
-    copyToRow(bot, row);
+    BotJpaEntity stored = jpa.lockById(bot.id().value()).orElse(null);
+    BotJpaEntity row = stored != null ? stored
+        : new BotJpaEntity(bot.id().value(), bot.ownerId().value());
+    copyToRow(bot, row, stored == null);
     jpa.save(row);
     return bot;
   }
@@ -181,9 +184,37 @@ public class BotRepositoryAdapter implements BotRepository {
     }
   }
 
-  private void copyToRow(Bot bot, BotJpaEntity row) {
-    row.setName(bot.name());
-    row.setPersonality(bot.personality());
+  /** Dozens of flows load a bot, do something slow and save it whole. The fields the owner's manager
+   *  can change are written only when this copy changed them, so none of those saves can put an
+   *  older text back over an approved one. */
+  private static void copyManagerEditable(Bot bot, BotJpaEntity row, boolean isNew) {
+    if (isNew || bot.edited(Bot.Editable.NAME)) row.setName(bot.name());
+    if (isNew || bot.edited(Bot.Editable.PERSONALITY)) row.setPersonality(bot.personality());
+    if (isNew || bot.edited(Bot.Editable.LANGUAGE)) row.setLanguage(bot.language());
+    if (isNew || bot.edited(Bot.Editable.TIMEZONE)) row.setTimezone(bot.timezone());
+    if (isNew || bot.edited(Bot.Editable.BUSINESS_PROFILE)) {
+      BusinessProfile profile = bot.businessProfile();
+      row.setBusinessWebsite(profile.website());
+      row.setBusinessDescription(profile.description());
+      row.setBusinessStreet(profile.street());
+      row.setBusinessCity(profile.city());
+      row.setBusinessPostalCode(profile.postalCode());
+      row.setBusinessPhone(profile.phone());
+      row.setBusinessInstagram(profile.instagram());
+      row.setBusinessMapsUrl(profile.mapsUrl());
+    }
+    if (isNew || bot.edited(Bot.Editable.WEBSITE_KNOWLEDGE)) {
+      WebsiteKnowledge knowledge = bot.websiteKnowledge();
+      row.setWebsiteKnowledgeStatus(knowledge.status() == null ? null : knowledge.status().name());
+      row.setWebsiteKnowledge(knowledge.brief());
+      row.setWebsiteFetchRequestedAt(knowledge.requestedAt());
+      row.setWebsiteFetchedAt(knowledge.fetchedAt());
+      row.setWebsiteFetchError(knowledge.error());
+    }
+  }
+
+  private void copyToRow(Bot bot, BotJpaEntity row, boolean isNew) {
+    copyManagerEditable(bot, row, isNew);
     row.setAvatarUrl(bot.avatarUrl().orElse(null));
     row.setSupervisorBriefEmail(bot.supervisorBriefEmail());
     row.setSupervisorUrgentEmail(bot.supervisorUrgentEmail());
@@ -204,22 +235,6 @@ public class BotRepositoryAdapter implements BotRepository {
     row.setPhoneContactsSync(bot.phoneContactsSync());
     row.setInboundRelayOnly(bot.inboundRelayOnly());
     row.setPhoneContactsSyncedAt(bot.phoneContactsSyncedAt().orElse(null));
-    row.setTimezone(bot.timezone());
-    BusinessProfile profile = bot.businessProfile();
-    row.setBusinessWebsite(profile.website());
-    row.setBusinessDescription(profile.description());
-    row.setBusinessStreet(profile.street());
-    row.setBusinessCity(profile.city());
-    row.setBusinessPostalCode(profile.postalCode());
-    row.setBusinessPhone(profile.phone());
-    row.setBusinessInstagram(profile.instagram());
-    row.setBusinessMapsUrl(profile.mapsUrl());
-    WebsiteKnowledge knowledge = bot.websiteKnowledge();
-    row.setWebsiteKnowledgeStatus(knowledge.status() == null ? null : knowledge.status().name());
-    row.setWebsiteKnowledge(knowledge.brief());
-    row.setWebsiteFetchRequestedAt(knowledge.requestedAt());
-    row.setWebsiteFetchedAt(knowledge.fetchedAt());
-    row.setWebsiteFetchError(knowledge.error());
     VoicemailProvisioning voicemail = bot.voicemail();
     row.setVoicemailStatus(voicemail.status() == null ? null : voicemail.status().name());
     row.setVoicemailPhoneNumberId(voicemail.phoneNumberId());
@@ -240,7 +255,6 @@ public class BotRepositoryAdapter implements BotRepository {
     row.setReplyMode(bot.replyMode());
     row.setWhitelistNumbers(bot.whitelist().stream().map(E164Phone::value).toList());
     row.setDailyMessageLimit(bot.dailyMessageLimit().orElse(null));
-    row.setLanguage(bot.language());
     row.setNotificationEmail(bot.notificationEmail().map(Email::value).orElse(null));
     row.setEmailAllowlist(bot.emailAllowlist().stream().map(Email::value).toList());
     row.setDailyReminderEnabled(bot.dailyReminderEnabled());
@@ -420,6 +434,7 @@ public class BotRepositoryAdapter implements BotRepository {
     if (row.getBatchPickupAddress() != null) {
       bot.setBatchPickupAddress(row.getBatchPickupAddress(), row.getUpdatedAt());
     }
+    bot.markUnedited(); // the setters above only restored stored values
     return bot;
   }
 

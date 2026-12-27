@@ -286,6 +286,19 @@ public final class Bot {
    *  hold it. */
   public static final String CAPABILITY_VOICE_CALLS = "VOICE_CALLS";
 
+  /** What the owner's manager can change. */
+  public enum Editable { NAME, PERSONALITY, LANGUAGE, TIMEZONE, BUSINESS_PROFILE,
+    /** Follows the website, so it needs the same care. */
+    WEBSITE_KNOWLEDGE }
+
+  private final java.util.Set<Editable> edited = java.util.EnumSet.noneOf(Editable.class);
+
+  /** Whether this copy, since it was loaded, changed that field. */
+  public boolean edited(Editable field) { return edited.contains(field); }
+
+  /** For the persistence layer, once a stored bot has been rebuilt. */
+  public void markUnedited() { edited.clear(); }
+
   private boolean preview;
 
   /** A detached snapshot for test chat and proposal validation. Copy mutable collections too,
@@ -293,6 +306,7 @@ public final class Bot {
   public Bot previewCopy() {
     Bot copy = new Bot(id, ownerId, name, personality, createdAt);
     copy.preview = true;
+    copy.edited.addAll(edited);
     copy.avatarUrl = avatarUrl;
     copy.avatarLook = avatarLook;
     copy.supervisorBriefEmail = supervisorBriefEmail;
@@ -689,12 +703,14 @@ public final class Bot {
 
   public void rename(String name, Instant now) {
     this.name = requireNonBlank(name, "name");
+    edited.add(Editable.NAME);
     syncVoicemailRequest(now); // the announcement names the business
     this.updatedAt = now;
   }
 
   public void changePersonality(String personality, Instant now) {
     this.personality = requireNonBlank(personality, "personality");
+    edited.add(Editable.PERSONALITY);
     this.updatedAt = now;
   }
 
@@ -846,6 +862,7 @@ public final class Bot {
     if (!SUPPORTED_LANGUAGES.contains(language)) {
       throw new IllegalArgumentException("unsupported language: " + language);
     }
+    edited.add(Editable.LANGUAGE);
     this.language = language;
     syncVoicemailRequest(now); // the announcement is spoken in the bot's language
     this.updatedAt = now;
@@ -860,6 +877,7 @@ public final class Bot {
     } catch (DateTimeException ex) {
       throw new IllegalArgumentException("unknown timezone: " + timezone);
     }
+    edited.add(Editable.TIMEZONE);
     this.timezone = timezone;
     this.updatedAt = now;
   }
@@ -872,8 +890,10 @@ public final class Bot {
     Objects.requireNonNull(profile, "profile");
     String before = this.businessProfile.website();
     String after = profile.website();
+    edited.add(Editable.BUSINESS_PROFILE);
     this.businessProfile = profile;
     if (!Objects.equals(before, after)) {
+      edited.add(Editable.WEBSITE_KNOWLEDGE);
       this.websiteKnowledge = after == null ? WebsiteKnowledge.NONE : WebsiteKnowledge.pending(now);
     }
     this.updatedAt = now;
@@ -884,16 +904,19 @@ public final class Bot {
     if (businessProfile.website() == null) {
       throw new IllegalStateException("bot has no website to refresh");
     }
+    edited.add(Editable.WEBSITE_KNOWLEDGE);
     this.websiteKnowledge = WebsiteKnowledge.pending(now);
     this.updatedAt = now;
   }
 
   public void completeWebsiteFetch(String brief, Instant now) {
+    edited.add(Editable.WEBSITE_KNOWLEDGE);
     this.websiteKnowledge = this.websiteKnowledge.ready(brief, now);
     this.updatedAt = now;
   }
 
   public void failWebsiteFetch(String error, Instant now) {
+    edited.add(Editable.WEBSITE_KNOWLEDGE);
     this.websiteKnowledge = this.websiteKnowledge.failed(error, now);
     this.updatedAt = now;
   }

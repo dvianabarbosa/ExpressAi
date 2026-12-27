@@ -58,6 +58,13 @@ text. The browser sends an id, never the text. On WhatsApp the manager calls
 `preview_instructions(proposal, questions[1..3])`, which runs the same service. The existing 30 messages
 per 10 minutes limit, the spend cap and the tool stubs all apply.
 
+### D4b. One change at a time per bot
+`BotChangeLock` runs load, stale check, history and save as one transaction holding the bot's row.
+Settings proposals also carry the values shown to the owner and are refused if any of them changed.
+Many flows load a bot, call a provider and save it whole. `BotRepository.save` therefore writes the
+fields the manager can change only when that copy changed them. A typed YES counts only after the
+proposal and its buttons were sent.
+
 ### D5. Settings are an allowlist
 `propose_settings_change` accepts name, language, timezone and business profile fields only, and calls
 `UpdateBotSettingsUseCase`. Anything else is refused by name. Reply mode, allowlists and notification

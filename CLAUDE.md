@@ -442,12 +442,12 @@ Never put instruction text or exception messages from these writes in applicatio
 
 **Versions** are the newest 50 displaced texts in `bot_instruction_versions` (Flyway V3,
 cascade on bot deletion). Source identifies who replaced the text, OWNER, MANAGER or RESTORE.
-The settings service writes history before saving changed instructions, reuses the latest
-matching row on retry, then trims best-effort. The next customer turn keeps its conversation.
+`UpdateBotSettingsService` loads, checks, writes history, trims and saves inside `BotChangeLock`, one
+transaction per bot; external calls go after it. `BotRepository.save` writes the `Bot.Editable` fields
+only when that copy changed them, so a slow unrelated save cannot undo an approved change. The next customer turn keeps its conversation.
 Owners list versions at `GET /api/bots/{botId}/instruction-versions` and restore with
 `POST /api/bots/{botId}/instruction-versions/{versionId}/restore`. Restores are undoable.
-The settings form leaves out every `MANAGER_EDITABLE` field the owner did not touch, compared with the
-form as loaded, so a page left open never puts back text the manager has changed since. Proposal DTOs
+The settings form leaves out every field the owner did not touch, compared with the form as loaded, so a page left open never puts back text the manager has changed since. Proposal DTOs
 omit the full result: the card shows passages and "Try it" sends only the proposal id.
 
 **Examples** use `preview_instructions` with the proposal id returned by staging or listed
@@ -458,6 +458,7 @@ before the 50-second round budget. Show completed examples as unapproved and lab
 **WhatsApp approval** uses the full stored summary. `OwnerProposalButtons` sends one button
 message per proposal after the manager reply, including a duplicate draft already waiting.
 Send long summaries in full before the buttons. Failed delivery declines the proposal.
+A typed YES counts only for a proposal shown at least five seconds before; otherwise it is shown again.
 Handle `OWNER_` payloads before reply-mode and marketing checks. `AssistantProposalService`
 checks the live phone, bot and thread, then settles the named proposal without a model call.
 Exact typed YES, SI or SÍ approves and NO declines only a single pending proposal younger than

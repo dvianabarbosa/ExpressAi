@@ -39,7 +39,7 @@ class InstructionVersionsServiceTest {
     when(bots.findById(BOT)).thenReturn(Optional.of(Bot.create(BOT, OWNER, "Bot", "live", NOW)));
     return new InstructionVersionsService(bots, versions, flavor,
         new UpdateBotSettingsService(bots, () -> NOW, flavor, mock(RefreshWebsiteKnowledgeUseCase.class),
-            mock(WabaAppSubscriptionGateway.class), versions, () -> "new"));
+            mock(WabaAppSubscriptionGateway.class), versions, () -> "new", (id, change) -> change.get()));
   }
 
   @Test

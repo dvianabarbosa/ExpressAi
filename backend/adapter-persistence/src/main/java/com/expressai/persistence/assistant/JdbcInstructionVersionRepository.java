@@ -16,7 +16,8 @@ import org.springframework.stereotype.Repository;
 public class JdbcInstructionVersionRepository implements InstructionVersionRepository {
   private static final String SELECT = "SELECT id, bot_id, body, source, created_at"
       + " FROM bot_instruction_versions WHERE bot_id = :bot";
-  private static final String ORDER = " ORDER BY created_at DESC, ordinal DESC";
+  // Write order, which the bot lock serializes. Two servers' clocks can disagree.
+  private static final String ORDER = " ORDER BY ordinal DESC";
   private static final RowMapper<InstructionVersion> ROW = (rs, i) -> new InstructionVersion(
       rs.getString("id"), BotId.of(rs.getString("bot_id")), rs.getString("body"),
       Source.valueOf(rs.getString("source")), rs.getTimestamp("created_at").toInstant());
@@ -34,14 +35,6 @@ public class JdbcInstructionVersionRepository implements InstructionVersionRepos
         VALUES (:id, :bot, :body, :source, :at)
         """, Map.of("id", v.id(), "bot", v.botId().value(), "body", v.body(),
             "source", v.source().name(), "at", Timestamp.from(v.createdAt())));
-  }
-
-  @Override
-  public void replaceSource(BotId bot, String id, Source source) {
-    int updated = jdbc.update(
-        "UPDATE bot_instruction_versions SET source = :source WHERE bot_id = :bot AND id = :id",
-        Map.of("bot", bot.value(), "id", id, "source", source.name()));
-    if (updated != 1) throw new IllegalStateException("Instruction version missing");
   }
 
   @Override

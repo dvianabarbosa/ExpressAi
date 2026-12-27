@@ -22,7 +22,7 @@ export type Proposal = {
   createdAt: string;
 };
 
-type Change = { field?: string; before: string; after: string };
+type Change = { field?: string; before: string; after: string; context?: string };
 
 /** The passages a proposal changes, or none when the payload is not the expected shape: the card
  *  then falls back to the summary, which always says what will happen. */
@@ -33,6 +33,7 @@ function changesOf(proposal: Proposal): Change[] {
     field: typeof c?.field === "string" ? c.field : undefined,
     before: String(c?.before ?? ""),
     after: String(c?.after ?? ""),
+    context: typeof c?.context === "string" ? c.context : undefined,
   }));
 }
 
@@ -128,11 +129,16 @@ export default function ProposalCard({
                 {change.field && (
                   <p className="font-medium">{fieldNames[change.field] ?? change.field}</p>
                 )}
+                {change.context !== undefined && (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap break-words">
+                    {change.context ? `${t.proposalWhere} «${change.context}»` : t.proposalAtStart}
+                  </p>
+                )}
                 {(change.before || isSettings) && (
-                  <Passage label={change.after || isSettings ? t.proposalBefore : t.proposalRemoved} text={change.before || t.proposalEmptyValue} old />
+                  <Passage label={change.after || isSettings ? t.proposalBefore : t.proposalRemoved} text={isSettings ? change.before || t.proposalEmptyValue : shownText(change.before, change.after)} old />
                 )}
                 {(change.after || isSettings) && (
-                  <Passage label={change.before || isSettings ? t.proposalAfter : t.proposalAdded} text={change.after || t.proposalEmptyValue} />
+                  <Passage label={change.before || isSettings ? t.proposalAfter : t.proposalAdded} text={isSettings ? change.after || t.proposalEmptyValue : shownText(change.after, change.before)} />
                 )}
               </li>
             ))}
@@ -176,6 +182,16 @@ export default function ProposalCard({
       )}
     </article>
   );
+}
+
+const lead = (text: string) => text.slice(0, text.length - text.trimStart().length);
+const trail = (text: string) => (text.trim() ? text.slice(text.trimEnd().length) : "");
+
+/** Marks line breaks and spaces around a passage when they change too: they are invisible otherwise. */
+function shownText(text: string, other: string) {
+  if (!text || !other || (lead(text) === lead(other) && trail(text) === trail(other))) return text;
+  const mark = (space: string) => space.replace(/\r/g, "").replace(/\n/g, "↵").replace(/ /g, "␣").replace(/\t/g, "⇥");
+  return mark(lead(text)) + text.trim() + mark(trail(text));
 }
 
 function Passage({ label, text, old = false }: { label: string; text: string; old?: boolean }) {

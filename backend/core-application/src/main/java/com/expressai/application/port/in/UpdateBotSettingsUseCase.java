@@ -27,6 +27,7 @@ public interface UpdateBotSettingsUseCase {
     private final UserId requesterId;
     private final BotId botId;
     private String expectedBaseHash;
+    private Map<String, String> expectedValues = Map.of();
     private Source source = Source.OWNER;
     private Map<String, String> profileChanges = Map.of();
     private Patch<String> name = Patch.unchanged();
@@ -58,6 +59,12 @@ public interface UpdateBotSettingsUseCase {
       return this;
     }
 
+    /** Refuse the change unless these manager settings still have the values the owner was shown. */
+    public Command expectedValues(Map<String, String> values) {
+      this.expectedValues = Map.copyOf(values);
+      return this;
+    }
+
     public Command source(Source source) {
       this.source = Objects.requireNonNull(source);
       return this;
@@ -69,6 +76,7 @@ public interface UpdateBotSettingsUseCase {
     }
 
     public String expectedBaseHash() { return expectedBaseHash; }
+    public Map<String, String> expectedValues() { return expectedValues; }
     public Source source() { return source; }
     public Map<String, String> profileChanges() { return profileChanges; }
     public Command name(String value) { this.name = Patch.set(value); return this; }
