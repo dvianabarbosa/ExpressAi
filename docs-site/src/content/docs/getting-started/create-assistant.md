@@ -17,6 +17,8 @@ Keep reusable business facts in the [business profile](/settings/business-profil
 
 ## Test before going live
 
-New bots start in **Whitelist** mode and do not automatically answer ordinary customers. After [connecting WhatsApp](/getting-started/connect-whatsapp/), open **Settings**, then **General**, and add a second phone's number to **Whitelist numbers** in international format. Select **Save Changes** and message the business from that phone.
+The quickest test needs no channel. On the assistant's page, select **Talk to it as a customer**. In **Talk to your assistant**, write what a customer would ask, such as prices, opening hours or a booking. Customers do not see this chat, and actions like payments, bookings or handoffs are not carried out.
+
+To test on a real channel, use the whitelist. New bots start in **Whitelist** mode and do not automatically answer ordinary customers. After [connecting WhatsApp](/getting-started/connect-whatsapp/), open **Settings**, then **General**, and add a second phone's number to **Whitelist numbers** in international format. Select **Save Changes** and message the business from that phone.
 
 Check factual answers, tone, and handoff behaviour in **Conversations**. Edit and save the instructions as needed. When ready, change **Reply mode** to **All** and save. Connection alone does not remove the testing restriction; see [General settings](/settings/general/).
