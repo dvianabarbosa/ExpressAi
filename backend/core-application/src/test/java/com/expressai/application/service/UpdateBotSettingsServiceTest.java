@@ -1,5 +1,8 @@
 package com.expressai.application.service;
 
+import com.expressai.application.port.out.WabaLookupException;
+import com.expressai.application.port.out.WabaPhoneNumberDirectory.WabaPhoneNumber;
+import static org.mockito.Mockito.lenient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -50,6 +53,7 @@ class UpdateBotSettingsServiceTest {
   @Mock private Clock clock;
   @Mock private RefreshWebsiteKnowledgeUseCase websiteKnowledge;
   @Mock private WabaAppSubscriptionGateway wabaSubscription;
+  @Mock private com.expressai.application.port.out.WabaPhoneNumberDirectory wabaNumbers;
 
   private UpdateBotSettingsUseCase service;
 
@@ -57,7 +61,7 @@ class UpdateBotSettingsServiceTest {
   void setUp() {
     service = new UpdateBotSettingsService(
         bots, clock, new ProductFlavorPolicy("EXPRESSAI"), websiteKnowledge, wabaSubscription,
-        versions, () -> "v1", (id, change) -> change.get());
+        wabaNumbers, versions, () -> "v1", (id, change) -> change.get());
   }
 
   private Bot existingBot() {
@@ -237,19 +241,19 @@ class UpdateBotSettingsServiceTest {
 
   @Test
   void setsAndClearsWhatsappBusinessAccountId() {
-    primeBotLookup();
+    primeConnectedBot("PNID_1");
 
     Bot set = service.update(new Command(OWNER, BOT_ID).whatsappBusinessAccountId("WABA_123"));
     assertThat(set.whatsappBusinessAccountId()).contains("WABA_123");
 
-    primeBotLookup();
+    primeConnectedBot("PNID_1");
     Bot cleared = service.update(new Command(OWNER, BOT_ID).clearWhatsappBusinessAccountId());
     assertThat(cleared.whatsappBusinessAccountId()).isEmpty();
   }
 
   @Test
   void settingAWabaIdSubscribesTheAppToIt() {
-    primeBotLookup();
+    primeConnectedBot("PNID_1");
 
     service.update(new Command(OWNER, BOT_ID).whatsappBusinessAccountId("WABA_123"));
 
@@ -271,7 +275,7 @@ class UpdateBotSettingsServiceTest {
 
   @Test
   void savesTheWabaIdEvenWhenSubscribingFails() {
-    primeBotLookup();
+    primeConnectedBot("PNID_1");
     doThrow(new RuntimeException("graph 500")).when(wabaSubscription).subscribeApp("WABA_123");
 
     Bot set = service.update(new Command(OWNER, BOT_ID).whatsappBusinessAccountId("WABA_123"));
@@ -356,7 +360,7 @@ class UpdateBotSettingsServiceTest {
     primeBotLookup();
     var inside = new boolean[1];
     var locked = new UpdateBotSettingsService(bots, clock, new ProductFlavorPolicy("EXPRESSAI"),
-        websiteKnowledge, wabaSubscription, versions, () -> "v1", (id, change) -> {
+        websiteKnowledge, wabaSubscription, wabaNumbers, versions, () -> "v1", (id, change) -> {
           org.mockito.Mockito.verifyNoInteractions(bots, versions);
           Bot saved = change.get();
           var order = org.mockito.Mockito.inOrder(versions, bots);
@@ -401,4 +405,68 @@ class UpdateBotSettingsServiceTest {
     assertThat(live.personality()).isEqualTo("Old Personality");
   }
 
+
+  private void primeConnectedBot(String numberOnTheWaba) {
+    Bot bot = existingBot();
+    bot.attachWhatsappPhoneNumber("PNID_1", null, NOW.minusSeconds(86400));
+    lenient().when(clock.now()).thenReturn(NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    lenient().when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
+    lenient().when(wabaNumbers.listPhoneNumbers("WABA_123")).thenReturn(List.of(
+        new WabaPhoneNumber(numberOnTheWaba, null, null, true)));
+  }
+
+  @Test
+  void refusesAWabaThatDoesNotHoldTheBotsNumber() {
+    primeConnectedBot("SOMEONE_ELSES");
+    assertRefused();
+  }
+
+  @Test
+  void refusesAWabaForABotWithoutANumber() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(existingBot()));
+    assertRefused();
+    verifyNoInteractions(wabaNumbers);
+  }
+
+  @Test
+  void aRefusedLookupDoesNotTellWhetherTheAccountExists() {
+    primeConnectedBot("PNID_1");
+    when(wabaNumbers.listPhoneNumbers("WABA_123"))
+        .thenThrow(new WabaLookupException("Object WABA_123 exists elsewhere", null));
+    assertRefused();
+  }
+
+  @Test
+  void refusesAWabaWhenTheNumberChangedWhileMetaAnswered() {
+    primeConnectedBot("PNID_1");
+    Bot moved = existingBot();
+    moved.attachWhatsappPhoneNumber("PNID_2", null, NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(connected()), Optional.of(moved));
+    assertRefused();
+  }
+
+  @Test
+  void aStrangerCannotUseTheCheckToProbeAccounts() {
+    primeConnectedBot("PNID_1");
+    assertThatThrownBy(() -> service.update(
+        new Command(UserId.of("stranger"), BOT_ID).whatsappBusinessAccountId("WABA_123")))
+        .isInstanceOf(BotOwnershipException.class);
+    verifyNoInteractions(wabaNumbers);
+  }
+
+  private Bot connected() {
+    Bot bot = existingBot();
+    bot.attachWhatsappPhoneNumber("PNID_1", null, NOW.minusSeconds(86400));
+    return bot;
+  }
+
+  private void assertRefused() {
+    assertThatThrownBy(() -> service.update(
+        new Command(OWNER, BOT_ID).whatsappBusinessAccountId("WABA_123")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Connect this assistant's WhatsApp number first: the account must hold that number.");
+    verify(bots, never()).save(any());
+    verifyNoInteractions(wabaSubscription);
+  }
 }

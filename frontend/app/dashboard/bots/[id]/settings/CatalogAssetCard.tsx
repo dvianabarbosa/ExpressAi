@@ -140,6 +140,7 @@ export default function CatalogAssetCard({
       body: JSON.stringify({ mode: "ATTACH", catalogId: catalogId.trim() }),
     });
     setBusy(false);
+    if (res.status === 400) { setError(t.catalogNotLinked); return; }
     if (!res.ok) { setError(await readError(res, t.somethingWentWrong)); return; }
     const data = await res.json();
     setAsset(data.asset);
@@ -320,7 +321,7 @@ export default function CatalogAssetCard({
             <input className={inputClass + " font-mono"} value={catalogId} onChange={(e) => setCatalogId(e.target.value)} />
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">{t.catalogExistingIdHint}</p>
           </div>
-          <button type="button" className={primaryButton} disabled={busy || !catalogId.trim()} onClick={handleAttach}>
+          <button type="button" className={primaryButton} disabled={busy || !botHasWhatsapp || !catalogId.trim()} onClick={handleAttach}>
             {busy ? t.catalogAttaching : t.catalogAttachAction}
           </button>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{t.catalogNoCatalogHint}</p>

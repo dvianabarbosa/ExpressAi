@@ -62,6 +62,7 @@ class OnboardCoexistenceNumberServiceTest {
     when(bots.findByWhatsappPhoneNumberId("PNID_1")).thenReturn(Optional.empty());
     when(clock.now()).thenReturn(NOW);
     when(embeddedSignup.exchangeCodeForToken("the-code")).thenReturn("biz-token");
+    when(embeddedSignup.grants("biz-token", "WABA_1", "PNID_1")).thenReturn(true);
     when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
 
     Bot result = service.onboard(cmd());
@@ -78,6 +79,7 @@ class OnboardCoexistenceNumberServiceTest {
     when(bots.findByWhatsappPhoneNumberId("PNID_1")).thenReturn(Optional.empty());
     when(clock.now()).thenReturn(NOW);
     when(embeddedSignup.exchangeCodeForToken("the-code")).thenReturn("biz-token");
+    when(embeddedSignup.grants("biz-token", "WABA_1", "PNID_1")).thenReturn(true);
     when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
 
     service.onboard(cmd());
@@ -100,6 +102,7 @@ class OnboardCoexistenceNumberServiceTest {
     when(bots.findByWhatsappPhoneNumberId("PNID_1")).thenReturn(Optional.empty());
     when(clock.now()).thenReturn(NOW);
     when(embeddedSignup.exchangeCodeForToken("the-code")).thenReturn("biz-token");
+    when(embeddedSignup.grants("biz-token", "WABA_1", "PNID_1")).thenReturn(true);
     when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
 
     Bot result = service.onboard(cmd());
@@ -168,5 +171,18 @@ class OnboardCoexistenceNumberServiceTest {
     assertThatThrownBy(() -> service.onboard(cmd()))
         .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
     verify(bots, never()).save(any());
+  }
+
+  @Test
+  void refusesAnAccountOrNumberTheSignUpDidNotShare() {
+    when(bots.findById(BOT)).thenReturn(Optional.of(draftBot()));
+    when(bots.findByWhatsappPhoneNumberId("PNID_1")).thenReturn(Optional.empty());
+    when(embeddedSignup.exchangeCodeForToken("the-code")).thenReturn("biz-token");
+    when(embeddedSignup.grants("biz-token", "WABA_1", "PNID_1")).thenReturn(false);
+
+    assertThatThrownBy(() -> service.onboard(cmd())).isInstanceOf(IllegalArgumentException.class);
+
+    verifyNoInteractions(subscription, announceChannel);
+    verify(bots, never()).save(any(Bot.class));
   }
 }

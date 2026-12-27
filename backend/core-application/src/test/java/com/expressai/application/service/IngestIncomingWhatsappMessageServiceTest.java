@@ -5407,6 +5407,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     var settings = new UpdateBotSettingsService(bots, clock, new ProductFlavorPolicy("EXPRESSAI"),
         org.mockito.Mockito.mock(RefreshWebsiteKnowledgeUseCase.class),
         org.mockito.Mockito.mock(WabaAppSubscriptionGateway.class),
+        org.mockito.Mockito.mock(com.expressai.application.port.out.WabaPhoneNumberDirectory.class),
         org.mockito.Mockito.mock(InstructionVersionRepository.class), () -> "version", (id, change) -> change.get());
     Conversation existing = Conversation.start(ConversationId.of("c"), BOT_ID, SENDER, NOW.minusSeconds(30));
     existing.appendUserMessage(MessageId.of("earlier"), "Hello", NOW.minusSeconds(20));

@@ -276,7 +276,7 @@ class ScheduleReminderServiceTest {
       Bot bot = reminderBot();
       bot.linkAdminPhone("34600000091", NOW.minusSeconds(3600));
       Conversation thread = Conversation.start(CONVERSATION_ID, BOT_ID,
-          WhatsappJid.of(phone + "@s.whatsapp.net"), null, NOW.minusSeconds(3600));
+          WhatsappJid.of(phone + "@s.whatsapp.net"), NOW.minusSeconds(3600));
       thread.markOwnerAdmin();
       when(conversations.findById(CONVERSATION_ID)).thenReturn(Optional.of(thread));
       when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));

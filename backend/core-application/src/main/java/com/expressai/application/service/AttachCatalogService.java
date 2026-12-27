@@ -62,6 +62,7 @@ public final class AttachCatalogService implements AttachCatalogUseCase {
       name = command.name();
       origin = CatalogOrigin.CREATED;
     } else {
+      requireLinked(bot, command.catalogId());
       CatalogInfo info = gateway.getCatalog(command.catalogId());
       catalogId = MetaCatalogId.of(info.id());
       businessId = info.businessId() == null || info.businessId().isBlank() ? "unknown" : info.businessId();
@@ -90,5 +91,15 @@ public final class AttachCatalogService implements AttachCatalogUseCase {
     BotAsset asset = BotAsset.createCatalog(BotAssetId.of(ids.newId()), bot.id(), bot.ownerId(), name,
         new CatalogAssetData(catalogId, businessId, origin, connectedAt), now);
     return new Result(assets.save(asset), connectError);
+  }
+
+  /** Our Meta token reaches every connected account's catalogs, and catalog ids are typed by hand.
+   *  Only the business itself can link a catalog to its WhatsApp account, so the link is the proof. */
+  private void requireLinked(Bot bot, String catalogId) {
+    if (bot.whatsappBusinessAccountId()
+        .filter(waba -> gateway.listWabaCatalogIds(waba).contains(catalogId)).isEmpty()) {
+      throw new IllegalArgumentException(
+          "Link the catalog to this assistant's WhatsApp account in WhatsApp Manager first.");
+    }
   }
 }

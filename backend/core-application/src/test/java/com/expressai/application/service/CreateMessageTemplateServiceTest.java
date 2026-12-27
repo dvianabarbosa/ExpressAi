@@ -424,4 +424,49 @@ class CreateMessageTemplateServiceTest {
         .hasMessageContaining("body text is required");
     verify(templates, never()).createTemplate(any());
   }
+
+  @Test
+  void refusesAPictureStagedForAnotherBot() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(botWithWaba()));
+    for (String key : java.util.List.of("bot-2/template-headers/a.png",
+        "prod/bot-2/template-headers/a.png", "xbot-1/template-headers/a.png",
+        "bot-1/template-headers/../../bot-2/template-headers/a.png",
+        "bot-1/template-headers/x/a.png", "bot-1/documents/a.png", "a.png")) {
+      assertThatThrownBy(() -> service.create(new Command(OWNER, BOT_ID, "promo", "es_ES",
+          TemplateCategory.MARKETING, "Cuerpo", null, null, java.util.List.of(),
+          java.util.List.of(), java.util.List.of(), key)))
+          .as(key).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("header image");
+    }
+    org.mockito.Mockito.verifyNoInteractions(storage);
+    verify(templates, never()).createTemplate(any());
+  }
+
+  @Test
+  void onlyTheBotsOwnStoredPictureIsServed() {
+    var reader = new GetTemplateHeaderImageService(bots, headerImages, storage);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(botWithWaba()));
+    when(headerImages.findByBotIdAndTemplateName(BOT_ID, "promo")).thenReturn(
+        Optional.of(new com.expressai.domain.entity.TemplateHeaderImage(
+            BOT_ID, "promo", "prod/bot-2/template-headers/a.png", "image/png")),
+        Optional.of(new com.expressai.domain.entity.TemplateHeaderImage(
+            BOT_ID, "promo", "prod/bot-1/template-headers/a.png", "image/png")));
+    when(storage.download("prod/bot-1/template-headers/a.png")).thenReturn(new byte[] {1});
+    assertThat(reader.get(OWNER, BOT_ID, "promo")).isEmpty();
+    assertThat(reader.get(OWNER, BOT_ID, "promo")).isPresent();
+  }
+
+  @Test
+  void anOldRowPointingAtAnotherBotsPictureIsNeitherSentNorDeleted() {
+    var whatsapp = org.mockito.Mockito.mock(com.expressai.application.port.out.WhatsappGateway.class);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(botWithWaba()));
+    when(headerImages.findByBotIdAndTemplateName(BOT_ID, "promo")).thenReturn(
+        Optional.of(new com.expressai.domain.entity.TemplateHeaderImage(
+            BOT_ID, "promo", "bot-2/template-headers/a.png", "image/png")));
+    assertThat(new TemplateHeaderImageMediaUploader(headerImages, storage, whatsapp)
+        .uploadFor(BOT_ID, "PNID_1", "promo")).isEmpty();
+    new DeleteMessageTemplateService(bots, templates, headerImages, storage)
+        .delete(OWNER, BOT_ID, "promo");
+    verify(headerImages).deleteByBotIdAndTemplateName(BOT_ID, "promo");
+    org.mockito.Mockito.verifyNoInteractions(storage, whatsapp);
+  }
 }

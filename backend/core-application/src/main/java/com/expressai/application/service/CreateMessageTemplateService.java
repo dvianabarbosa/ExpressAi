@@ -72,6 +72,7 @@ public final class CreateMessageTemplateService implements CreateMessageTemplate
     String headerImageHandle = null;
     TemplateHeaderImage headerImage = null;
     if (headerImageKey != null) {
+      TemplateHeaderImages.requireOwn(bot.id().value(), headerImageKey);
       String mimeType = TemplateHeaderImages.mimeFromKey(headerImageKey);
       headerImageHandle = templates.uploadHeaderImage(storage.download(headerImageKey), mimeType);
       headerImage = new TemplateHeaderImage(bot.id(), name, headerImageKey, mimeType);

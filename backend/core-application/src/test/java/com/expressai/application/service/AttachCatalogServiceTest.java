@@ -81,7 +81,8 @@ class AttachCatalogServiceTest {
 
   @Test
   void attachModeReadsNameAndBusinessFromMeta() {
-    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(false)));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(true)));
+    when(gateway.listWabaCatalogIds("waba-1")).thenReturn(List.of("cat-1", "cat-9"));
     when(assets.findCatalogByBotId(BOT_ID)).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("ba_1");
     when(gateway.getCatalog("cat-9")).thenReturn(new CatalogInfo("cat-9", "Carta", "biz-7"));
@@ -89,17 +90,17 @@ class AttachCatalogServiceTest {
 
     Result result = service.attach(new Command(OWNER, BOT_ID, Mode.ATTACH, null, null, "cat-9"));
 
-    verify(gateway, never()).listWabaCatalogIds(any());
     var data = result.asset().catalogData().orElseThrow();
     assertThat(data.origin()).isEqualTo(CatalogOrigin.ATTACHED);
     assertThat(data.businessId()).isEqualTo("biz-7");
-    assertThat(data.wabaConnected()).isFalse();
+    assertThat(data.wabaConnected()).isTrue();
     assertThat(result.asset().name()).isEqualTo("Carta");
   }
 
   @Test
   void attachModeFallsBackWhenMetaOmitsTheBusiness() {
-    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(false)));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(true)));
+    when(gateway.listWabaCatalogIds("waba-1")).thenReturn(List.of("cat-1", "cat-9"));
     when(assets.findCatalogByBotId(BOT_ID)).thenReturn(Optional.empty());
     when(ids.newId()).thenReturn("ba_1");
     when(gateway.getCatalog("cat-9")).thenReturn(new CatalogInfo("cat-9", "Carta", ""));
@@ -129,7 +130,8 @@ class AttachCatalogServiceTest {
 
   @Test
   void metaFailurePersistsNothing() {
-    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(false)));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(true)));
+    when(gateway.listWabaCatalogIds("waba-1")).thenReturn(List.of("cat-1", "cat-9"));
     when(assets.findCatalogByBotId(BOT_ID)).thenReturn(Optional.empty());
     when(gateway.getCatalog("cat-9")).thenThrow(new MetaCatalogException("Unsupported get request", "100"));
 
@@ -153,5 +155,29 @@ class AttachCatalogServiceTest {
   void commandValidatesModeSpecificFields() {
     assertThatThrownBy(() -> new Command(OWNER, BOT_ID, Mode.CREATE, " ", "X", null)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new Command(OWNER, BOT_ID, Mode.ATTACH, null, null, "")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refusesACatalogThatIsNotLinkedToTheBotsOwnWhatsappAccount() {
+    when(assets.findCatalogByBotId(BOT_ID)).thenReturn(Optional.empty());
+    when(gateway.listWabaCatalogIds("waba-1")).thenReturn(List.of("cat-1"));
+    for (boolean withWaba : List.of(true, false)) {
+      when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(withWaba)));
+      assertThatThrownBy(() -> service.attach(new Command(OWNER, BOT_ID, Mode.ATTACH, null, null, "cat-9")))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    // Not even its name is read.
+    verify(gateway, never()).getCatalog(any());
+    verify(assets, never()).save(any());
+  }
+
+  @Test
+  void anUnreadableLinkListAttachesNothing() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot(true)));
+    when(assets.findCatalogByBotId(BOT_ID)).thenReturn(Optional.empty());
+    when(gateway.listWabaCatalogIds("waba-1")).thenThrow(new MetaCatalogException("(#200) no permission", "200"));
+    assertThatThrownBy(() -> service.attach(new Command(OWNER, BOT_ID, Mode.ATTACH, null, null, "cat-9")))
+        .isInstanceOf(MetaCatalogException.class);
+    verify(assets, never()).save(any());
   }
 }

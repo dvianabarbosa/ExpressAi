@@ -45,6 +45,7 @@ public final class DeleteMessageTemplateService implements DeleteMessageTemplate
     // already gone on Meta's side.
     headerImages.findByBotIdAndTemplateName(botId, name).ifPresent(image -> {
       headerImages.deleteByBotIdAndTemplateName(botId, name);
+      if (!TemplateHeaderImages.belongsTo(botId.value(), image.storageKey())) return;
       try {
         storage.delete(image.storageKey());
       } catch (RuntimeException ignored) {
