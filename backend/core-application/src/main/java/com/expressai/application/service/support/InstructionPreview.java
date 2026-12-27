@@ -10,10 +10,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
@@ -45,7 +45,6 @@ public class InstructionPreview {
     if (budget <= 0) return "Error: no time for examples this turn. Ask again.";
     long deadline = System.nanoTime() + budget;
     var executor = Executors.newVirtualThreadPerTaskExecutor();
-    var completed = new ExecutorCompletionService<String>(executor);
     List<Future<String>> work = new ArrayList<>();
     boolean en = "en".equalsIgnoreCase(bot.language());
     var out = new StringBuilder(en ? "Examples with unapproved instructions (no guarantee)"
@@ -54,16 +53,20 @@ public class InstructionPreview {
     try {
       // Each TestChatService call opens its own spend scope on the worker thread.
       for (Command command : commands) {
-        work.add(completed.submit(() -> example(command, en)));
+        work.add(executor.submit(() -> example(command, en)));
       }
+      // In the order asked, so a failed or late example still shows which question it was.
       while (count < commands.size()) {
-        var next = completed.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-        if (next == null) break;
+        String question = commands.get(count).message();
+        String answer;
         try {
-          out.append("\n\n").append(next.get());
+          answer = work.get(count).get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
         } catch (ExecutionException failed) {
-          out.append("\n\n").append(en ? "Example unavailable." : "Ejemplo no disponible.");
+          answer = question + "\n" + (en ? "Example unavailable." : "Ejemplo no disponible.");
+        } catch (TimeoutException late) {
+          answer = question + "\n" + (en ? "Time ran out." : "Se agotó el tiempo.");
         }
+        out.append("\n\n").append(answer);
         count++;
       }
     } catch (InterruptedException interrupted) {
@@ -92,8 +95,8 @@ public class InstructionPreview {
       };
       return command.message() + "\n" + answer;
     } catch (AssistantConflictException | AssistantNotFoundException refused) {
-      return en ? "No such pending instruction proposal."
-          : "No existe esa propuesta de instrucciones pendiente.";
+      return command.message() + "\n" + (en ? "No such pending instruction proposal."
+          : "No existe esa propuesta de instrucciones pendiente.");
     }
   }
 }

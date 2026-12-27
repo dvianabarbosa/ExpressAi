@@ -49,8 +49,18 @@ class InstructionEditsTest {
     reject("p", "20,000", edit("p", longBody));
     assertThat(InstructionEdits.apply(longBody + "!", Map.of("edits", List.of(edit("!", ""))))
         .result()).isEqualTo(longBody);
-    assertThat(InstructionEdits.apply("a", Map.of("append", " ".repeat(19_999))).result())
+    assertThat(InstructionEdits.apply("a", Map.of("append", "b".repeat(19_998))).result())
         .hasSize(20_000);
+  }
+
+  @Test
+  void aBlankAppendIsRefusedAloneAndIgnoredWithEdits() {
+    assertThatThrownBy(() -> InstructionEdits.apply("abc", Map.of("append", " \n")))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("unchanged");
+    var draft = InstructionEdits.apply("abc", Map.of(
+        "edits", List.of(edit("b", "x")), "append", "  "));
+    assertThat(draft.result()).isEqualTo("axc");
+    assertThat(draft.changes()).containsExactly(Map.of("before", "b", "after", "x"));
   }
 
   @Test

@@ -458,7 +458,8 @@ before the 50-second round budget. Show completed examples as unapproved and lab
 **WhatsApp approval** uses the full stored summary. `OwnerProposalButtons` sends one button
 message per proposal after the manager reply, including a duplicate draft already waiting.
 Send long summaries in full before the buttons. Failed delivery declines the proposal.
-A typed YES counts only for a proposal shown at least five seconds before; otherwise it is shown again.
+A typed YES counts only while the proposal is the last thing the assistant said, and after five
+seconds per message it took. Otherwise it is shown again.
 Handle `OWNER_` payloads before reply-mode and marketing checks. `AssistantProposalService`
 checks the live phone, bot and thread, then settles the named proposal without a model call.
 Exact typed YES, SI or SÍ approves and NO declines only a single pending proposal younger than
