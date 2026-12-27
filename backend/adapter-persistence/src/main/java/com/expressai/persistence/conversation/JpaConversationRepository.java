@@ -1,5 +1,6 @@
 package com.expressai.persistence.conversation;
 
+import com.expressai.domain.valuetype.CustomerMemory;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -70,11 +71,12 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
       + " GROUP BY c.botId")
   List<Object[]> countPausedVisibleByBotIds(@Param("botIds") List<String> botIds);
 
-  /** The unlink teardown's write: two columns, nothing else (see
+  /** The unlink teardown clears private memory and checkpoints the transcript (see
    *  {@code ConversationRepository.checkpointAndMarkRead}). */
-  @Modifying(clearAutomatically = true)
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Transactional
   @Query("UPDATE ConversationJpaEntity c SET c.contextCheckpointAt = :at, c.ownerLastReadAt = :at"
+      + ", c.customerMemory = NULL"
       + " WHERE c.id = :id")
   int checkpointAndMarkRead(@Param("id") String id, @Param("at") Instant at);
 
@@ -160,9 +162,21 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
   List<Object[]> findRecentActivity(
       @Param("botId") String botId, @Param("since") Instant since, @Param("limit") int limit);
 
-  @Modifying(clearAutomatically = true)
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Transactional
   @Query("UPDATE ConversationJpaEntity c SET c.customerMemory = NULL"
       + " WHERE c.channel = 'MANAGER' AND c.id = :id")
   int clearManagerMemory(@Param("id") String id);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("UPDATE ConversationJpaEntity c SET c.updatedAt = "
+      + "CASE WHEN c.updatedAt < :at THEN :at ELSE c.updatedAt END "
+      + "WHERE c.id = :id AND c.kind = 'OWNER_ADMIN'")
+  int touchOwner(@Param("id") String id, @Param("at") Instant at);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("UPDATE ConversationJpaEntity c SET c.customerMemory = :memory WHERE c.id = :id "
+      + "AND c.contextCheckpointAt IS NOT DISTINCT FROM :checkpoint")
+  int editOwnerMemory(@Param("id") String id, @Param("checkpoint") Instant checkpoint,
+      @Param("memory") CustomerMemory memory);
 }

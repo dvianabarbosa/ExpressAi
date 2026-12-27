@@ -4,6 +4,7 @@ import com.expressai.application.port.in.DisconnectWhatsappNumberUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.exception.BotNotFoundException;
 import java.lang.System.Logger;
@@ -22,8 +23,11 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
   private final WabaAppSubscriptionGateway subscription;
   private final Clock clock;
 
+  private final ManagerNumber manager;
+
   public DisconnectWhatsappNumberService(
-      BotRepository bots, WabaAppSubscriptionGateway subscription, Clock clock) {
+      BotRepository bots, WabaAppSubscriptionGateway subscription, Clock clock, ManagerNumber manager) {
+    this.manager = manager;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.subscription = Objects.requireNonNull(subscription, "subscription");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -38,6 +42,7 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
     // Capture the WABA before we clear the binding — we need it to unsubscribe on Meta's side.
     String wabaId = bot.whatsappBusinessAccountId().orElse(null);
 
+    boolean shared = manager.matches(bot.whatsappPhoneNumberId().orElse(null));
     Instant now = clock.now();
     boolean changed = bot.disconnectWhatsapp(now);
     if (!changed) {
@@ -47,10 +52,12 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
 
     // A WABA can hold several numbers, and the subscription is per WABA: unsubscribing while
     // another bot still uses the account would silently cut that bot's inbound too.
-    if (wabaId != null && !wabaId.isBlank() && stillUsedByAnotherBot(wabaId, bot)) {
+    if (wabaId != null && !wabaId.isBlank() && (shared
+        || (manager.available() && wabaId.equals(manager.wabaId()))
+        || stillUsedByAnotherBot(wabaId, bot))) {
       log.log(
           Level.INFO,
-          "[disconnect] WABA " + wabaId + " still used by another bot; keeping app subscription");
+          "[disconnect] WABA " + wabaId + " still in use; keeping app subscription");
       wabaId = null;
     }
 

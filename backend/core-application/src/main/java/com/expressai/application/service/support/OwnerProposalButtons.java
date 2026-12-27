@@ -70,6 +70,7 @@ public class OwnerProposalButtons {
   public boolean wasShown(AssistantProposal proposal, Conversation thread) {
     Shown last = shown.get(proposal.id());
     return last != null
+        && (!thread.isManager() || messenger.latestManagerProposal(thread, proposal.id()))
         && !clock.now().isBefore(last.at().plus(READING_TIME.multipliedBy(last.messages())))
         && last.saidBefore().containsAll(assistantMessages(thread));
   }

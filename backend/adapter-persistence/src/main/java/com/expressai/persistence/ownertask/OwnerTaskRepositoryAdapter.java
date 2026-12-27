@@ -135,4 +135,31 @@ public class OwnerTaskRepositoryAdapter implements OwnerTaskRepository {
         row.getDeliveredAt(),
         row.getUpdatedAt());
   }
+
+  @Override @Transactional
+  public boolean updateRunning(OwnerTask task) {
+    return jpa.updateRunning(task.id().value(), task.status().name(), task.rounds(),
+        task.progress().orElse(null), task.report().orElse(null), task.error().orElse(null),
+        task.finishedAt().orElse(null), task.updatedAt()) == 1;
+  }
+
+  @Override @Transactional
+  public boolean cancelActive(OwnerTaskId id, Instant now) {
+    return jpa.cancelActive(id.value(), now) == 1;
+  }
+
+  @Override
+  public int reportOffset(OwnerTaskId id) {
+    return jpa.reportOffset(id.value());
+  }
+
+  @Override @Transactional
+  public void advanceReport(OwnerTaskId id, int offset) {
+    if (jpa.advanceReport(id.value(), offset) != 1) throw new IllegalStateException("lost claim");
+  }
+
+  @Override @Transactional
+  public void releaseDelivery(OwnerTaskId id, Instant claimedAt) {
+    jpa.releaseDelivery(id.value(), claimedAt);
+  }
 }

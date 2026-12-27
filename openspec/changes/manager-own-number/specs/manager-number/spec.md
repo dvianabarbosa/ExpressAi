@@ -47,6 +47,17 @@ An owner SHALL link one phone to their account by sending a one-time code from i
 - **WHEN** a phone sends ten wrong codes within an hour
 - **THEN** no code from it is accepted for the rest of that hour
 
+### Requirement: Manager messages stay private after unlinking
+A message handled by the manager SHALL never reach an assistant, its integrations or its inbox, even if the phone is later unlinked and the message or its history is delivered again. An action requested before unlinking SHALL NOT run after it.
+
+#### Scenario: Redelivery after unlinking
+- **WHEN** a phone unlinks and WhatsApp delivers one of its earlier manager messages again
+- **THEN** no assistant or integration receives it
+
+#### Scenario: Unlinked during an answer
+- **WHEN** a phone is unlinked while the manager is preparing an action
+- **THEN** the action does not run
+
 ### Requirement: A linked phone reaches only its own account
 Every message, button and list choice at the manager number SHALL act only on assistants owned by the account linked to the sending phone. Owner messages SHALL be sent only to the phone linked at that moment.
 

@@ -37,15 +37,8 @@ import org.springframework.stereotype.Service;
 /** Polls every bot's mailbox for replies to emails the owner admin agent sent, and surfaces
  *  detected replies back to the owner on WhatsApp (spec 2026-09-01-owner-mailbox-reading).
  *
- *  <p>Detection and delivery run as one pass per bot: a bot is visited only while it still has an
- *  unreplied sent email inside {@link #LOOKBACK}. Ruled design decision: once a bot's only sent
- *  emails are all replied, it drops out of
- *  {@link OwnerSentEmailRepository#botIdsWithUnrepliedSince} and this worker will NOT revisit a
- *  reply it previously held (window closed, no approved template) for that bot — that staleness
- *  is bounded and accepted, because delivery of a held alert is guaranteed instead by the
- *  ingest-side flush on the owner's next contact (Task 13), which re-opens the service window and
- *  clears the queue independently of this tick. A per-bot failure (e.g. an IMAP outage) is caught
- *  and logged so it never blocks the others. */
+ *  <p>Retry held notices independently of IMAP polling, even after the last open email
+ *  has received a reply. */
 @Service
 public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
 
@@ -100,6 +93,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     int alertsSent = 0;
     int alertsHeld = 0;
     int alertsFailed = 0;
+    var due = new java.util.LinkedHashSet<>(sentEmails.botIdsWithHeldReplies());
     for (BotId botId : sentEmails.botIdsWithUnrepliedSince(since)) {
       try {
         Integration imap = emailSender.imapTransportFor(botId).orElse(null);
@@ -129,7 +123,14 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
         // with no replies this tick must not be re-scanned from the same position forever.
         imap.advanceImapWatermark(inbound.newWatermark());
         integrations.save(imap);
-
+        due.add(botId);
+      } catch (RuntimeException ex) {
+        log.log(Level.WARNING, "[email-replies] bot " + botId.value() + " failed cause="
+            + ex.getClass().getSimpleName());
+      }
+    }
+    for (BotId botId : due) {
+      try {
         Bot bot = bots.findById(botId).orElse(null);
         if (bot == null) {
           continue;
@@ -221,7 +222,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
       try {
         Message persisted = convo.appendAssistantMessage(
             MessageId.of(ids.newId()), text, now, MessageOrigin.PROACTIVE);
-        conversations.save(convo);
+        conversations.saveOwnerPost(convo);
         String wamid = delivery.send(bot, convo, text);
         if (wamid != null) {
           conversations.attachWabaMessageId(persisted.id(), wamid);
@@ -242,8 +243,8 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
       return DeliveryOutcome.ALREADY_CLAIMED;
     }
     try {
-      Message persisted = convo.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
-      conversations.save(convo);
+      Message persisted = convo.appendAssistantMessage(MessageId.of(ids.newId()), text, now, MessageOrigin.PROACTIVE);
+      conversations.saveOwnerPost(convo);
       String wamid = delivery.send(bot, convo, text,
           new TemplateMessage(
               OWNER_REPLY_ALERT_TEMPLATE, templateLanguage(bot), List.of(),
@@ -267,6 +268,7 @@ public class DetectEmailRepliesService implements DetectEmailRepliesUseCase {
     String language = templateLanguage(bot);
     return templates.listTemplates(wabaId.get()).stream().anyMatch(t ->
         OWNER_REPLY_ALERT_TEMPLATE.equals(t.name())
+            && OwnerThreadDelivery.fits(convo, t, 2)
             && language.equals(t.language())
             && APPROVED_STATUS.equals(t.status()));
   }

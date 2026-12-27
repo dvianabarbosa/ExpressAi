@@ -15,6 +15,7 @@ import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.WebChatMessage;
 import com.expressai.domain.entity.WebChatSession;
+import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.exception.CapabilityNotProvisionedException;
 import com.expressai.domain.exception.WebChatException;
@@ -249,8 +250,8 @@ public class WebChatRelayService implements WebChatRelayUseCase {
       boolean first = chats.firstVisitorSeq(session.id()).map(s -> s.equals(row.seq()))
           .orElse(false);
       String text = forwardText(bot, session, row.text(), first, thread.isManager());
-      Message persisted = thread.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
-      conversations.save(thread);
+      Message persisted = thread.appendAssistantMessage(MessageId.of(ids.newId()), text, now, MessageOrigin.PROACTIVE);
+      conversations.saveOwnerPost(thread);
       String wamid = delivery.send(bot, thread, text);
       if (wamid == null) {
         // Delivered but unroutable: a swipe-reply to it cannot find its way back.
@@ -272,8 +273,8 @@ public class WebChatRelayService implements WebChatRelayUseCase {
     try {
       String text = thread.isManager() && "va".equalsIgnoreCase(bot.language())
           ? "🌐 T’escriuen des del web. Respon ací per a veure els missatges." : alertText(bot);
-      Message persisted = thread.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
-      conversations.save(thread);
+      Message persisted = thread.appendAssistantMessage(MessageId.of(ids.newId()), text, now, MessageOrigin.PROACTIVE);
+      conversations.saveOwnerPost(thread);
       String wamid = delivery.send(bot, thread, text,
           new TemplateMessage(ALERT_TEMPLATE, templateLanguage(bot), List.of(), List.of()));
       if (wamid != null) {
@@ -389,6 +390,7 @@ public class WebChatRelayService implements WebChatRelayUseCase {
     try {
       return templates.listTemplates(wabaId.get()).stream().anyMatch(t ->
           ALERT_TEMPLATE.equals(t.name())
+              && OwnerThreadDelivery.fits(thread, t, 0)
               && language.equals(t.language())
               && APPROVED_STATUS.equals(t.status()));
     } catch (RuntimeException ex) {

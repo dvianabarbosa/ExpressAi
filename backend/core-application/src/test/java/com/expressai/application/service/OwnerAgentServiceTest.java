@@ -14,10 +14,13 @@ import com.expressai.application.port.in.GetBotMetricsUseCase;
 import com.expressai.application.port.in.ListBotAutomationsUseCase;
 import com.expressai.application.port.in.OwnerTaskUseCase;
 import com.expressai.application.port.in.TestChatUseCase;
+import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.InstructionVersionRepository;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.application.service.support.InstructionPreview;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.ManagerProposals;
+import com.expressai.application.service.support.OwnerLines;
 import com.expressai.application.service.support.ProposalDrafts;
 import com.expressai.application.spend.SpendAttribution;
 import com.expressai.domain.entity.InstructionVersion;
@@ -29,6 +32,7 @@ import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
 import com.expressai.application.port.out.MailGateway;
 import com.expressai.application.port.out.MailReaderGateway;
+import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.port.out.OneShotReminderRepository;
 import com.expressai.application.port.out.OwnerActionLogRepository;
 import com.expressai.application.port.out.OwnerAiGateway;
@@ -88,6 +92,8 @@ class OwnerAgentServiceTest {
   private static final WhatsappJid OWNER_JID = WhatsappJid.of("34600111222@s.whatsapp.net");
 
   @Mock private OwnerAiGateway ai;
+  @Mock private ManagerLinks links;
+  @Mock private BotRepository bots;
   @Mock private ListBotAutomationsUseCase automations;
   @Mock private GetBotMetricsUseCase metrics;
   @Mock private ConversationRepository conversations;
@@ -145,7 +151,13 @@ class OwnerAgentServiceTest {
     com.expressai.application.service.support.ClaimAnnotator claimAnnotator =
         new com.expressai.application.service.support.ClaimAnnotator(claimVerifier);
     lenient().when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.buttons");
-    OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp, processedMessages, ids, OwnerFixtures.lines(conversations), OwnerFixtures.OFF);
+    var number = new ManagerNumber("manager", "34999", "");
+    var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
+    lenient().when(links.withBotLock(any(), any())).thenAnswer(i ->
+        i.<java.util.function.Supplier<String>>getArgument(1).get());
+    lenient().when(bots.findById(BOT_ID)).thenAnswer(i -> Optional.of(bot));
+    OwnerThreadDelivery delivery = new OwnerThreadDelivery(conversations, whatsapp,
+        processedMessages, ids, lines, number);
     OwnerProposalButtons buttons = new OwnerProposalButtons(delivery,
         new ProposalDecisions(proposals, actionLog, ids), processedMessages, clock);
     var drafts = new ProposalDrafts(proposals, ids);
@@ -164,6 +176,7 @@ class OwnerAgentServiceTest {
         new InstructionPreview(testChat), new com.expressai.application.service.support.ManagerPicker(delivery));
     bot = Bot.create(BOT_ID, OWNER, "Ana", "personality", NOW.minusSeconds(86400));
     bot.attachWhatsappPhoneNumber("PN_1", null, NOW.minusSeconds(86400));
+    bot.linkAdminPhone("34600111222", NOW.minusSeconds(86400));
     conversation = Conversation.start(ConversationId.of("c-1"), BOT_ID, OWNER_JID, NOW);
     conversation.markOwnerAdmin();
   }
@@ -177,7 +190,7 @@ class OwnerAgentServiceTest {
 
     service.runOwnerTurn(bot, conversation, List.of(), "estado?", NOW, NOW);
 
-    verify(conversations).save(conversation);
+    verify(conversations).saveOwnerPost(conversation);
     verify(whatsapp).sendText(eq("PN_1"), eq(OWNER_JID), eq("Hola, jefa. Todo en orden."));
     assertThat(conversation.messages()).hasSize(1);
     assertThat(conversation.messages().get(0).content()).isEqualTo("Hola, jefa. Todo en orden.");
@@ -444,6 +457,7 @@ class OwnerAgentServiceTest {
     org.mockito.Mockito.reset(whatsapp, rateLimits);
     Bot enBot = Bot.create(BOT_ID, OWNER, "Ana", "personality", NOW.minusSeconds(86400));
     enBot.attachWhatsappPhoneNumber("PN_1", null, NOW.minusSeconds(86400));
+    enBot.linkAdminPhone("34600111222", NOW.minusSeconds(86400));
     enBot.setLanguage("en", NOW);
     when(rateLimits.incrementToday(eq("owner-admin-turns"), eq(OWNER.value())))
         .thenReturn(201L);
@@ -2452,7 +2466,7 @@ class OwnerAgentServiceTest {
     service.runOwnerTurn(numberless, dashboard, List.of(), "status?", NOW, NOW);
 
     assertThat(dashboard.messages()).extracting(m -> m.content()).containsExactly("All quiet.");
-    verify(conversations).save(dashboard);
+    verify(conversations).saveOwnerPost(dashboard);
     org.mockito.Mockito.verifyNoInteractions(whatsapp);
   }
 
@@ -2874,5 +2888,47 @@ class OwnerAgentServiceTest {
     toolTurn(conversation, new ToolCall("propose_instructions_edit", Map.of("append", " rule")));
     assertThat(secondRoundOutcome()).startsWith("Error").doesNotContain("private row");
     verify(whatsapp, never()).sendReplyButtons(any(), any(), any(), any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void revokedDuringModelCannotMutateOrStageEvenAfterSamePhoneRelink(boolean manager) {
+    var phone = "34600111222";
+    var before = new ManagerLinks.Link(OWNER, phone, NOW.minusSeconds(20), NOW, BOT_ID);
+    var generation = new java.util.concurrent.atomic.AtomicReference<>(before);
+    if (manager) {
+      conversation = OwnerFixtures.managerThread(bot, ConversationId.of("mgr"), NOW);
+      when(links.byUser(OWNER)).thenAnswer(i -> Optional.of(generation.get()));
+    }
+    when(ai.process(any())).thenAnswer(i -> {
+      generation.set(new ManagerLinks.Link(OWNER, phone, NOW.plusSeconds(1), NOW, BOT_ID));
+      bot.linkAdminPhone(phone, NOW.plusSeconds(1));
+      return new Result("", List.of(
+          new ToolCall("start_background_task", Map.of("goal", "audit")),
+          new ToolCall("cancel_background_task", Map.of()),
+          new ToolCall("create_calendar_event", Map.of()),
+          new ToolCall("set_owner_reminder", Map.of("fire_at", "2026-08-30T12:00", "note", "n")),
+          new ToolCall("send_email", Map.of("to", "a@example.test", "body", "b", "subject", "s")),
+          new ToolCall("show_assistant_picker", Map.of())));
+    });
+    service.runOwnerTurn(bot, conversation, List.of(), "request", NOW, NOW);
+    org.mockito.Mockito.verifyNoInteractions(ownerTasks, reminders, calendar, whatsapp);
+    verify(proposals, never()).insert(any());
+    verify(ai).process(any());
+  }
+
+  @Test void linkIsCheckedAgainBetweenToolsOfOneRound() {
+    when(ai.process(any())).thenReturn(new Result("", List.of(
+        new ToolCall("start_background_task", Map.of("goal", "audit")),
+        new ToolCall("cancel_background_task", Map.of()))));
+    when(ownerTasks.start(eq(bot), eq(conversation), eq("audit"), any())).thenAnswer(i -> {
+      bot.unlinkAdminPhone(NOW);
+      return "Task queued";
+    });
+    service.runOwnerTurn(bot, conversation, List.of(), "request", NOW, NOW);
+    verify(ownerTasks).start(eq(bot), eq(conversation), eq("audit"), any());
+    verify(ownerTasks, never()).cancel(any(), any());
+    verify(ai).process(any());
+    org.mockito.Mockito.verifyNoInteractions(whatsapp);
   }
 }

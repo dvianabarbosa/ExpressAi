@@ -563,10 +563,10 @@ class ConversationRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
         .containsExactlyInAnyOrder("c_v_cust", "c_v_owner_linked", "c_v_owner_old");
   }
 
-  /** The unlink teardown's write: two columns, nothing else — no full-row save that could
+  /** The unlink teardown clears memory and stamps the two markers — no full-row save that could
    *  clobber an in-flight owner turn, no updatedAt bump, messages untouched. Idempotent. */
   @Test
-  void checkpointAndMarkReadStampsExactlyThoseTwoColumns() {
+  void checkpointAndMarkReadLeavesBubblesAndActivityUntouched() {
     Conversation conv = ownerThread("c_ckpt", "5511000000003", T0);
     conv.appendUserMessage(MessageId.of("m_ckpt_1"), "métricas?", T0.plusSeconds(5));
     conversations.save(conv);
@@ -618,5 +618,44 @@ class ConversationRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
         "SELECT count(*) FROM assistant_activity WHERE bot_id = :id")
         .setParameter("id", botId.value()).getSingleResult();
     assertThat(count.longValue()).isZero();
+  }
+
+  @Test void delayedReplyAndAlertCannotRestoreResetMemory() {
+    var thread = Conversation.startManager(ConversationId.of("reset-race"), botId,
+        WhatsappJid.ofManager("34555"), T0);
+    thread.rememberFact("old", "private", T0);
+    conversations.save(thread);
+    entityManager.flush();
+    entityManager.clear();
+    var turn = conversations.findById(thread.id()).orElseThrow();
+    var alert = conversations.findById(thread.id()).orElseThrow();
+    thread.resetAiContext(T0.plusSeconds(5));
+    conversations.save(thread);
+    turn.rememberFact("late", "stale", T0.plusSeconds(6));
+    turn.appendAssistantMessage(MessageId.of("late-turn"), "reply", T0.plusSeconds(6));
+    conversations.saveOwnerPost(turn);
+    alert.appendAssistantMessage(MessageId.of("late-alert"), "alert", T0.plusSeconds(7));
+    conversations.saveOwnerPost(alert);
+    entityManager.flush();
+    entityManager.clear();
+    var actual = conversations.findById(thread.id()).orElseThrow();
+    assertThat(actual.customerMemory()).isEmpty();
+    assertThat(actual.contextCheckpointAt()).contains(T0.plusSeconds(5));
+    assertThat(actual.messages()).extracting(Message::content).containsExactly("reply", "alert");
+    actual.rememberFact("current", "new", T0.plusSeconds(8));
+    conversations.saveOwnerPost(actual);
+    entityManager.flush();
+    entityManager.clear();
+    assertThat(conversations.findById(thread.id()).orElseThrow().customerMemory()
+        .orElseThrow().valueOf("current")).contains("new");
+  }
+
+  @Test void legacyCheckpointRemovesOwnerFactsFromCustomerPrompt() {
+    var thread = ownerThread("migrated", "34555", T0);
+    thread.rememberFact("private", "owner", T0);
+    conversations.save(thread);
+    conversations.checkpointAndMarkRead(thread.id(), T0.plusSeconds(1));
+    var customer = conversations.findById(thread.id()).orElseThrow();
+    assertThat(customer.customerMemoryPromptSection()).isNull();
   }
 }

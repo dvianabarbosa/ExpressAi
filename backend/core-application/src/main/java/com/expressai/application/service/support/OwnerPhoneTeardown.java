@@ -15,8 +15,8 @@ import java.util.logging.Logger;
 import org.springframework.stereotype.Component;
 
 /** Ends what a linked phone left running, before that phone is unlinked or replaced. The thread
- *  keeps its sticky kind, which metrics and customer sends rely on. Without a transaction, every
- *  step is idempotent and the caller changes the phone last, so an interruption can be retried. */
+ *  keeps its sticky kind, which metrics and customer sends rely on. The caller locks the bot
+ *  before touching its dependent rows. */
 @Component
 public class OwnerPhoneTeardown {
 
@@ -64,10 +64,8 @@ public class OwnerPhoneTeardown {
     conversations.checkpointAndMarkRead(thread.id(), now);
     decisions.declineWhatsapp(bot, thread, now);
     try {
-      tasks.findActiveByConversation(thread.id()).ifPresent(task -> {
-        task.cancel(now);
-        tasks.save(task);
-      });
+      tasks.findActiveByConversation(thread.id())
+          .ifPresent(task -> tasks.cancelActive(task.id(), now));
     } catch (RuntimeException ex) {
       if (thread.isManager()) throw ex;
       log.log(Level.WARNING, "[admin-link] background task cancel failed bot="

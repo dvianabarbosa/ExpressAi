@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useLanguage, pick } from "@/lib/language-context";
-import { useInstanceFeaturesState } from "@/lib/instance-features";
+import { useSharedManager } from "@/lib/instance-features";
 import ManagerAccessCard from "@/app/dashboard/ManagerAccessCard";
 
 const COPY = {
@@ -12,6 +12,7 @@ const COPY = {
     movedExplainer:
       "Admin access is now configured per bot — each bot links its own admin number, using the login email for the confirmation. Find it under the bot's settings, Integrations tab.",
     goToBots: "Go to my bots",
+    unknown: "Couldn't load this page. Reload it to try again.",
   },
   es: {
     title: "Cuenta",
@@ -19,6 +20,7 @@ const COPY = {
     movedExplainer:
       "El acceso admin ahora se configura por bot — cada bot vincula su propio número de administración, usando el email de inicio de sesión para la confirmación. Lo encontrarás en los ajustes del bot, pestaña Integraciones.",
     goToBots: "Ir a mis bots",
+    unknown: "No se ha podido cargar esta página. Recárgala para intentarlo de nuevo.",
   },
   va: {
     title: "Compte",
@@ -26,19 +28,24 @@ const COPY = {
     movedExplainer:
       "L'accés admin ara es configura per bot — cada bot vincula el seu propi número d'administració, usant l'email d'inici de sessió per a la confirmació. Ho trobaràs en els ajustos del bot, pestanya Integracions.",
     goToBots: "Anar als meus bots",
+    unknown: "No s'ha pogut carregar esta pàgina. Recarrega-la per a tornar-ho a intentar.",
   },
 };
 
 export default function AccountPage() {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
-  const { features, loading } = useInstanceFeaturesState();
+  const { shared, loading } = useSharedManager();
 
   return (
     <div className="max-w-3xl">
       <h1 className="text-xl md:text-2xl font-bold mb-6">{c.title}</h1>
 
-      {loading ? null : features?.managerWhatsapp ? (
+      {loading ? null : shared === null ? (
+        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+          {c.unknown}
+        </p>
+      ) : shared ? (
         <ManagerAccessCard />
       ) : (
         <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">

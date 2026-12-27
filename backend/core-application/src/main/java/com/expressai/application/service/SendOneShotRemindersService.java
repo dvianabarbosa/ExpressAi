@@ -176,6 +176,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
       try {
         boolean approved = templates.listTemplates(wabaId.get()).stream()
             .anyMatch(t -> OwnerConversationAlerts.REMINDER_TEMPLATE_NAME.equals(t.name())
+                && OwnerThreadDelivery.fits(convo, t, 1)
                 && language.equals(t.language()) && "APPROVED".equals(t.status()));
         if (approved) {
           loggedHolds.remove(bot.id());
@@ -251,7 +252,8 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
     // Owner threads: a proactive post. Customer threads: a bulk send, counted apart from replies.
     Message persisted = convo.appendAssistantMessage(MessageId.of(ids.newId()), text, now,
         convo.isOwnerAdmin() ? MessageOrigin.PROACTIVE : MessageOrigin.BULK);
-    conversations.save(convo);
+    if (convo.isOwnerAdmin()) conversations.saveOwnerPost(convo);
+    else conversations.save(convo);
 
     // Mark fired BEFORE attempting the send. If the send fails, we still consume the schedule —
     // re-firing on the next tick would double-message the customer when WhatsApp recovers. The

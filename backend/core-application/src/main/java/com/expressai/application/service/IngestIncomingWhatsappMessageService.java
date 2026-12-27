@@ -113,6 +113,7 @@ import com.expressai.domain.entity.User;
 import com.expressai.domain.enums.BotAssetType;
 import com.expressai.domain.enums.IntegrationType;
 import com.expressai.domain.enums.MessageMediaType;
+import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.enums.MessageRole;
 import com.expressai.domain.enums.Plan;
 import com.expressai.domain.enums.WebhookEventType;
@@ -758,6 +759,8 @@ public final class IngestIncomingWhatsappMessageService
       pendingTurns.enqueue(conversation.id(), bot.id(), now, burstIdle, burstMax);
       return IngestResult.DEFERRED_TO_BURST;
     } catch (RuntimeException ex) {
+      // The manager claim rolls back together with its bubble and queue write.
+      if (conversation.isManager()) throw ex;
       System.getLogger(getClass().getName())
           .log(System.Logger.Level.WARNING,
               "[burst] enqueue failed for conversation " + conversation.id().value()
@@ -866,6 +869,16 @@ public final class IngestIncomingWhatsappMessageService
     }
   }
 
+  /** Once a website forward has matched, even a failed relay must never execute as a command. */
+  void managerForward(Bot bot, Conversation thread, String quote, String text, Instant now) {
+    if (ownerDelivery.lines().manager(bot, thread).isEmpty()) return;
+    if (!webChat.relayOwnerReply(bot, quote, text, now)) {
+      throw new IllegalStateException("manager website reply failed");
+    }
+    thread.appendUserMessage(MessageId.of(ids.newId()), text, now, MessageOrigin.WEB_REPLY);
+    conversations.saveOwnerPost(thread);
+  }
+
   private IngestResult ownerMessage(Bot bot, IngestCommand command, Conversation conversation,
       String text, boolean typed, Instant now) {
     // A swipe-reply to a web chat forward is the owner answering a website visitor, not
@@ -874,7 +887,7 @@ public final class IngestIncomingWhatsappMessageService
     if (command.quotedMessageId() != null
         && webChat.relayOwnerReply(bot, command.quotedMessageId(), text, now)) {
       claimAsOwnerThread(conversation, now);
-      conversation.appendUserMessage(MessageId.of(ids.newId()), text, now);
+      conversation.appendUserMessage(MessageId.of(ids.newId()), text, now, MessageOrigin.WEB_REPLY);
       conversations.save(conversation);
       return IngestResult.RELAYED_TO_WEB_CHAT;
     }
@@ -929,8 +942,8 @@ public final class IngestIncomingWhatsappMessageService
         }
         String alert = EmailReplyAlerts.alertText(bot, held, conversation.isManager());
         com.expressai.domain.entity.Message persisted =
-            conversation.appendAssistantMessage(MessageId.of(ids.newId()), alert, now);
-        conversations.save(conversation);
+            conversation.appendAssistantMessage(MessageId.of(ids.newId()), alert, now, MessageOrigin.PROACTIVE);
+        conversations.saveOwnerPost(conversation);
         String wamid =
             ownerDelivery.send(bot, conversation, alert);
         if (wamid != null) {
@@ -967,6 +980,13 @@ public final class IngestIncomingWhatsappMessageService
 
   private static boolean isResetCommand(String text) {
     return text.trim().equalsIgnoreCase("/reset");
+  }
+
+  /** True when a manager message can only be stored and queued. Voice needs a transcription, a
+   *  YES or NO can run an approved action, and a reset answers at once. An empty text answers too. */
+  static boolean onlyQueues(String text, AudioPayload voice) {
+    return voice == null && text != null && !text.isBlank() && !isResetCommand(text)
+        && !isConfirmation(text) && !"NO".equalsIgnoreCase(text.trim());
   }
 
   private static boolean isConfirmation(String text) {

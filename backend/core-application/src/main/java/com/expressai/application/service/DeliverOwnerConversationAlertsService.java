@@ -17,6 +17,7 @@ import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.OwnerConversationEvent;
 import com.expressai.domain.entity.OwnerConversationEvent.Kind;
 import com.expressai.domain.entity.OwnerConversationEvent.Outcome;
+import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.MessageId;
 import java.time.Duration;
@@ -171,8 +172,8 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
     List<String> ids = claimed.stream().map(OwnerConversationEvent::id).toList();
     try {
       String text = OwnerConversationAlerts.digest(bot, claimed, now, thread.isManager());
-      Message persisted = thread.appendAssistantMessage(MessageId.of(this.ids.newId()), text, now);
-      conversations.save(thread);
+      Message persisted = thread.appendAssistantMessage(MessageId.of(this.ids.newId()), text, now, MessageOrigin.PROACTIVE);
+      conversations.saveOwnerPost(thread);
       String wamid = branch == Branch.FREE_FORM
           ? delivery.send(bot, thread, text)
           : delivery.send(bot, thread, text,
@@ -198,6 +199,7 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
     String language = templateLanguage(bot);
     return templates.listTemplates(wabaId.get()).stream().anyMatch(t ->
         OwnerConversationAlerts.TEMPLATE_NAME.equals(t.name())
+            && OwnerThreadDelivery.fits(thread, t, 3)
             && language.equals(t.language())
             && APPROVED_STATUS.equals(t.status()));
   }

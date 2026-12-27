@@ -35,12 +35,14 @@ import com.expressai.application.service.support.OwnerPhoneTeardown;
 import com.expressai.application.service.support.OwnerProposalButtons;
 import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.application.service.support.ProposalDecisions;
+import com.expressai.domain.entity.AssistantProposal;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.User;
 import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
+import com.expressai.domain.id.MessageId;
 import com.expressai.domain.id.UserId;
 import com.expressai.domain.valuetype.Email;
 import com.expressai.domain.valuetype.WhatsappJid;
@@ -102,8 +104,8 @@ class ManagerLinkServiceTest {
   @Test void sentenceStagesOnlyForLoginAndCannotBindWithoutConfirmation() {
     String hash = LinkTokens.sha256Hex("ABCDE23456");
     when(users.findById(A)).thenReturn(Optional.of(User.newSignup(A, Email.of("a@x.test"), NOW)));
-    when(links.stage(eq(hash), eq(PHONE), any(), eq(NOW), any())).thenAnswer(inv -> {
-      inv.<Consumer<UserId>>getArgument(4).accept(A);
+    when(links.stage(eq(hash), eq(PHONE), any(), eq(NOW), eq(NOW), any())).thenAnswer(inv -> {
+      inv.<Consumer<UserId>>getArgument(5).accept(A);
       return true;
     });
     service.handle(PHONE, null, "Quiero vincular abcde23456.", NOW);
@@ -111,20 +113,20 @@ class ManagerLinkServiceTest {
     verify(mail).send(eq("a@x.test"), anyString(), body.capture());
     assertThat(body.getValue()).contains("https://app.test/link-confirm?token=", "&kind=manager");
     String token = body.getValue().split("token=")[1].split("&")[0];
-    verify(links).stage(eq(hash), eq(PHONE), eq(LinkTokens.sha256Hex(token)), eq(NOW), any());
+    verify(links).stage(eq(hash), eq(PHONE), eq(LinkTokens.sha256Hex(token)), eq(NOW), eq(NOW), any());
     assertThat(service.status(A).linked()).isFalse();
     verifyNoInteractions(threads);
   }
 
   @Test void tenMissesLockOnlyTheSenderAndHelpIsHourly() {
     for (int i = 0; i < 11; i++) service.handle(PHONE, null, "ABCDE-23456", NOW);
-    verify(links, times(10)).stage(any(), eq(PHONE), any(), any(), any());
+    verify(links, times(10)).stage(any(), eq(PHONE), any(), any(), any(), any());
     verify(wa, times(10)).sendText(eq("meta"), any(), contains("expired"));
     verify(wa).sendText(eq("meta"), any(), contains("Link your phone"));
     service.handle("34666", null, "ABCDE-23456", NOW);
-    verify(links).stage(any(), eq("34666"), any(), any(), any());
+    verify(links).stage(any(), eq("34666"), any(), any(), any(), any());
     service.handle(PHONE, null, "ABCDE-23456", NOW.plusSeconds(3600));
-    verify(links, times(11)).stage(any(), eq(PHONE), any(), any(), any());
+    verify(links, times(11)).stage(any(), eq(PHONE), any(), any(), any(), any());
   }
 
   @Test void ordinaryWordsOfALinkedOwnerAlwaysReachTheManager() {
@@ -152,7 +154,7 @@ class ManagerLinkServiceTest {
     assertThat(service.handle(PHONE, new Link(B, PHONE, NOW, NOW, null),
         "code abcde-23456", NOW)).isTrue();
     verify(wa).sendText(eq("meta"), any(), contains("/desvincular"));
-    verify(links, never()).stage(any(), any(), any(), any(), any());
+    verify(links, never()).stage(any(), any(), any(), any(), any(), any());
     verifyNoInteractions(mail);
   }
 
@@ -179,7 +181,7 @@ class ManagerLinkServiceTest {
     when(links.byUser(A)).thenReturn(Optional.of(new Link(A, PHONE, NOW, NOW, null)));
     assertThat(service.confirm("token").orElseThrow().accountEmail()).isEqualTo("a•••@x.test");
     assertThat(service.status(A).maskedPhone()).isEqualTo("••••555");
-    assertThat(mine.adminPhone()).isEmpty();
+    verify(bots).clearAdminPhone(mine);
     assertThat(employee.adminPhone()).contains("34777");
     assertThat(foreign.adminPhone()).contains(PHONE);
     verify(reminders).deletePendingByConversation(previous.id());
@@ -274,5 +276,40 @@ class ManagerLinkServiceTest {
     assertThatThrownBy(() -> delivery.send(bot, thread, "private")).isInstanceOf(
         java.util.NoSuchElementException.class);
     verify(wa, never()).sendText(any(), any(), contains("private"));
+  }
+
+  @Test void typedYesTracksTheLastSendAcrossAssistants() {
+    var a = Bot.create(BotId.of("first"), A, "First", "p", NOW);
+    var b = Bot.create(BotId.of("second"), A, "Second", "p", NOW);
+    var jid = WhatsappJid.ofManager(PHONE);
+    var ta = Conversation.startManager(ConversationId.of("ta"), a.id(), jid, NOW);
+    var tb = Conversation.startManager(ConversationId.of("tb"), b.id(), jid, NOW);
+    when(bots.findByOwner(A)).thenReturn(List.of(a, b));
+    when(links.byUser(A)).thenReturn(Optional.of(new Link(A, PHONE, NOW, NOW, b.id())));
+    when(wa.sendReplyButtons(any(), any(), any(), any())).thenReturn("out-b", "out-a");
+    var time = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+    var buttons = new OwnerProposalButtons(delivery, new ProposalDecisions(proposals,
+        mock(OwnerActionLogRepository.class), () -> "l"), id -> true, time::get);
+    var pa = AssistantProposal.pending("pa", a.id(), ta.id(), AssistantProposal.Kind.SEND_EMAIL,
+        java.util.Map.of(), "first", NOW);
+    var pb = AssistantProposal.pending("pb", b.id(), tb.id(), AssistantProposal.Kind.SEND_EMAIL,
+        java.util.Map.of(), "second", NOW);
+    buttons.show(b, tb, List.of(pb));
+    buttons.show(a, ta, List.of(pa));
+    time.set(NOW.plusSeconds(10));
+    assertThat(buttons.wasShown(pb, tb)).isFalse();
+    assertThat(buttons.wasShown(pa, ta)).isTrue();
+    delivery.send(b, tb, "another question");
+    assertThat(buttons.wasShown(pa, ta)).isFalse();
+  }
+
+  @Test void managerReplyPersistsTheProviderIdForDeliveryStatus() {
+    var bot = Bot.create(BotId.of("a1"), A, "A", "p", NOW);
+    var thread = Conversation.startManager(ConversationId.of("mgr"), bot.id(),
+        WhatsappJid.ofManager(PHONE), NOW);
+    when(links.byUser(A)).thenReturn(Optional.of(new Link(A, PHONE, NOW, NOW, null)));
+    when(wa.sendText(any(), any(), any())).thenReturn("reply");
+    delivery.post(bot, thread, "message", NOW, false);
+    verify(threads).attachWabaMessageId(MessageId.of("m"), "reply");
   }
 }

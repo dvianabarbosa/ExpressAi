@@ -112,6 +112,10 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   /** Scan the sentence, including a code following a ten-letter word. Reserve each guess
    * before lookup, even for concurrent webhooks. */
   boolean handle(String phone, Link linked, String text, Instant now) {
+    return handle(phone, linked, text, now, now);
+  }
+
+  boolean handle(String phone, Link linked, String text, Instant now, Instant inbound) {
     if (linked != null) return refuseSecondLink(phone, linked, text, now);
     Attempts state = attempts(phone, now);
     boolean missed = false;
@@ -131,7 +135,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       random.nextBytes(raw);
       String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
       try {
-        if (!links.stage(hash, phone, LinkTokens.sha256Hex(token), now,
+        if (!links.stage(hash, phone, LinkTokens.sha256Hex(token), now, inbound,
             user -> confirmMail(user, phone, token))) {
           missed = true;
           continue;
@@ -241,8 +245,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
         if (bot.hasVerifiedAdminPhone() && bot.adminPhone().filter(p.phone()::equals).isPresent()) {
           teardown.run(bot, now);
           legacy.delete(bot.id());
-          bot.unlinkAdminPhone(now);
-          bots.save(bot);
+          bots.clearAdminPhone(bot);
         }
       }
     })) return Optional.empty();

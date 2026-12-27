@@ -80,7 +80,7 @@ class BotAdminLinkServiceTest {
     ProposalDecisions decisions = new ProposalDecisions(proposals, ledger, () -> "log");
     service = new BotAdminLinkService(codes, bots, notifier, conversations, decisions, clock,
         new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, ownerTasks),
-        new AdminLinkAlerts(users, notifier, "https://app.example.test"), OwnerFixtures.OFF);
+        new AdminLinkAlerts(users, notifier, "https://app.example.test"), OwnerFixtures.OFF, (id, change) -> change.get());
   }
 
   private Conversation adminThread() {
@@ -278,8 +278,7 @@ class BotAdminLinkServiceTest {
 
     service.unlink(OWNER, BOT_ID);
 
-    assertThat(running.status()).isEqualTo(OwnerTask.Status.CANCELLED);
-    verify(ownerTasks).save(running);
+    verify(ownerTasks).cancelActive(running.id(), NOW);
   }
 
   /** set_owner_reminder rows fire from SendOneShotRemindersService by the thread's kind, which
@@ -318,7 +317,7 @@ class BotAdminLinkServiceTest {
     order.verify(conversations).checkpointAndMarkRead(thread.id(), NOW);
     order.verify(proposals).decide("p2", AssistantProposal.Status.CANCELLED, NOW);
     order.verify(ledger).append(any());
-    order.verify(ownerTasks).save(running);
+    order.verify(ownerTasks).cancelActive(running.id(), NOW);
     order.verify(codes).delete(BOT_ID);
     order.verify(bots).save(bot);
   }
@@ -451,7 +450,7 @@ class BotAdminLinkServiceTest {
     service = new BotAdminLinkService(codes, bots, notifier, conversations, decisions, clock,
         new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, ownerTasks),
         new AdminLinkAlerts(users, notifier, "https://app.test"),
-        new ManagerNumber("meta", "34999", ""));
+        new ManagerNumber("meta", "34999", ""), (id, change) -> change.get());
     assertThatThrownBy(() -> service.mint(OWNER, BOT_ID))
         .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
     assertThat(service.status(OWNER, BOT_ID).linked()).isTrue();

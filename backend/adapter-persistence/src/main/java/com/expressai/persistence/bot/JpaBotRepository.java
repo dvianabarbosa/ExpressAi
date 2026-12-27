@@ -5,6 +5,7 @@ import java.util.Optional;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -54,4 +55,11 @@ interface JpaBotRepository extends JpaRepository<BotJpaEntity, String> {
   List<BotJpaEntity>
       findTop20ByVoicemailStatusInAndVoicemailRequestedAtBeforeOrderByVoicemailRequestedAtAsc(
           java.util.Collection<String> statuses, java.time.Instant cutoff);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("UPDATE BotJpaEntity b SET b.adminPhone = null, b.adminPhoneVerifiedAt = null "
+      + "WHERE b.id = :id AND b.userId = :owner AND b.adminPhone = :phone "
+      + "AND b.adminPhoneVerifiedAt = :verified")
+  int clearAdminPhone(@Param("id") String id, @Param("owner") String owner,
+      @Param("phone") String phone, @Param("verified") java.time.Instant verified);
 }

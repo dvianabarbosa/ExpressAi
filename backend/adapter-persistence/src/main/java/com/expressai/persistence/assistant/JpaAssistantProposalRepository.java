@@ -20,7 +20,7 @@ interface JpaAssistantProposalRepository
 
   List<AssistantProposalJpaEntity> findByStatusAndExpiresAtLessThanEqual(String status, Instant at);
 
-  @Modifying(clearAutomatically = true)
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Transactional
   @Query("UPDATE AssistantProposalJpaEntity p SET p.status = :to, p.decidedAt = :at"
       + " WHERE p.id = :id AND p.status = :from")

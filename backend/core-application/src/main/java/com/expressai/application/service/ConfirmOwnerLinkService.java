@@ -3,6 +3,7 @@ package com.expressai.application.service;
 import com.expressai.application.port.in.ConfirmOwnerLinkUseCase;
 import com.expressai.application.port.out.BotAdminLinkCodeRepository;
 import com.expressai.application.port.out.BotAdminLinkCodeRepository.PendingConfirmation;
+import com.expressai.application.port.out.BotChangeLock;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
@@ -10,6 +11,7 @@ import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerPhoneTeardown;
 import com.expressai.application.service.support.EmailReplyAlerts;
 import com.expressai.application.service.support.LinkTokens;
@@ -48,6 +50,9 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
   private final AdminLinkAlerts alerts;
   private final OwnerPhoneTeardown teardown;
 
+  private final BotChangeLock changes;
+  private final ManagerNumber manager;
+
   public ConfirmOwnerLinkService(
       BotAdminLinkCodeRepository codes,
       BotRepository bots,
@@ -57,7 +62,9 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
       Clock clock,
       WhatsappTemplateGateway templates,
       AdminLinkAlerts alerts,
-      OwnerPhoneTeardown teardown) {
+      OwnerPhoneTeardown teardown, ManagerNumber manager, BotChangeLock changes) {
+    this.changes = changes;
+    this.manager = manager;
     this.codes = Objects.requireNonNull(codes, "codes");
     this.bots = Objects.requireNonNull(bots, "bots");
     this.conversations = Objects.requireNonNull(conversations, "conversations");
@@ -71,6 +78,7 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
 
   @Override
   public Optional<LinkPreview> preview(String token) {
+    if (manager.available()) return Optional.empty();
     Instant now = clock.now();
     return codes.findPendingByTokenHash(LinkTokens.sha256Hex(token), now)
         .flatMap(pending -> bots.findById(pending.botId())
@@ -79,6 +87,7 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
 
   @Override
   public Optional<LinkPreview> confirm(String token) {
+    if (manager.available()) return Optional.empty();
     Instant now = clock.now();
     Optional<PendingConfirmation> pendingOpt =
         codes.findPendingByTokenHash(LinkTokens.sha256Hex(token), now);
@@ -86,21 +95,22 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
       return Optional.empty();
     }
     PendingConfirmation pending = pendingOpt.get();
-    Optional<Bot> botOpt = bots.findById(pending.botId());
-    if (botOpt.isEmpty()) {
-      return Optional.empty();
-    }
-    Bot bot = botOpt.get();
-    Optional<String> replaced = bot.hasVerifiedAdminPhone()
-        ? bot.adminPhone().filter(previous -> !previous.equals(pending.phoneDigits()))
-        : Optional.empty();
-    // A replaced phone loses everything an unlinked one does. Before the bind, so that a failure
-    // leaves the emailed link usable for another try.
-    if (replaced.isPresent()) teardown.run(bot, now);
-    bot.linkAdminPhone(pending.phoneDigits(), now);
-    bots.save(bot);
-    codes.delete(bot.id());
-    alerts.linked(bot, pending.phoneDigits(), replaced, now);
+    var previous = new java.util.concurrent.atomic.AtomicReference<String>();
+    Bot bot = changes.during(pending.botId(), () -> {
+      Bot current = bots.findById(pending.botId()).orElse(null);
+      if (current == null) return null;
+      if (current.hasVerifiedAdminPhone()
+          && current.adminPhone().filter(pending.phoneDigits()::equals).isEmpty()) {
+        current.adminPhone().ifPresent(previous::set);
+        teardown.run(current, now);
+      }
+      current.linkAdminPhone(pending.phoneDigits(), now);
+      bots.save(current);
+      codes.delete(current.id());
+      return current;
+    });
+    if (bot == null) return Optional.empty();
+    alerts.linked(bot, pending.phoneDigits(), Optional.ofNullable(previous.get()), now);
     announceOnThread(bot, pending, now);
     provisionOwnerTemplates(bot);
     return Optional.of(preview(bot, pending));

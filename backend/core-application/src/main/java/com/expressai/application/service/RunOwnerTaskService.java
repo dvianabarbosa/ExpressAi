@@ -150,8 +150,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
       return "Nothing to cancel: no task is queued or running.";
     }
     OwnerTask task = active.get();
-    task.cancel(now);
-    tasks.save(task);
+    if (!tasks.cancelActive(task.id(), now)) return "Nothing to cancel: the task finished.";
     return "Cancelled: «" + task.goal() + "»";
   }
 
@@ -299,8 +298,7 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
       return null;
     }
     change.accept(fresh);
-    tasks.save(fresh);
-    return fresh;
+    return tasks.updateRunning(fresh) ? fresh : null;
   }
 
   /** The ONLY thread write a tool round makes, and only when {@code remember_owner_fact} ran.
@@ -315,8 +313,9 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     if (fresh == null) {
       return;
     }
+    if (!fresh.contextCheckpointAt().equals(roundThread.contextCheckpointAt())) return;
     fresh.replaceCustomerMemory(roundThread.customerMemory().orElse(null));
-    conversations.save(fresh);
+    conversations.saveOwnerPost(fresh);
   }
 
   /** Owner-facing failure reasons are sanitised like a memory value: one line, printable, 200
@@ -353,17 +352,24 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     // only err one way — it holds a report the owner could have received now — but the flush
     // that would rescue it needs the owner to write again, which is exactly what a held report
     // is waiting on.
-    Conversation live = conversations.findById(thread.id()).orElse(thread);
-    delivery.lines().notificationTarget(bot, live)
-        .filter(target -> delivery.reachable(bot, target, now))
-        .ifPresent(target -> send(bot, target, task, now));
+    Bot current = bots.findById(task.botId())
+        .filter(b -> b.ownerId().equals(bot.ownerId())).orElse(null);
+    Conversation live = conversations.findById(thread.id()).orElse(null);
+    if (current == null || live == null || !current.id().equals(live.botId())) return;
+    delivery.lines().notificationTarget(current, live)
+        .filter(target -> delivery.reachable(current, target, now))
+        .ifPresent(target -> send(current, target, task, now));
   }
 
   private boolean send(Bot bot, Conversation thread, OwnerTask task, Instant now) {
     boolean dashboard = OwnerThreadDelivery.isDashboard(thread);
-    if (!delivery.lines().bound(bot, thread)) {
-      return false;
-    }
+    if (!delivery.lines().bound(bot, thread)) return false;
+    // A held manager report can also be flushed by the employee. Revalidate that transfer
+    // against the database, including a re-verification of the same phone.
+    if (!task.conversationId().equals(thread.id())
+        && bots.findById(task.botId()).filter(current -> current.ownerId().equals(bot.ownerId())
+            && current.adminPhoneVerifiedAt().equals(bot.adminPhoneVerifiedAt())
+            && delivery.lines().bound(current, thread)).isEmpty()) return false;
     String text = task.status() == OwnerTask.Status.DONE
         ? task.report().orElse("")
         : failureText(bot, task, thread.isManager());
@@ -386,10 +392,13 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     }
     String wamid;
     try {
-      wamid = delivery.send(bot, thread, text);
+      wamid = thread.isManager()
+          ? delivery.sendChunks(bot, thread, text, tasks.reportOffset(task.id()),
+              offset -> tasks.advanceReport(task.id(), offset))
+          : delivery.send(bot, thread, text);
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[owner-task] report send failed for " + task.id().value(), ex);
-      releaseDelivery(task.id());
+      tasks.releaseDelivery(task.id(), now);
       return false;
     }
     // Send first, persist after: a bubble written before a failing send is a message the owner
@@ -398,24 +407,11 @@ public class RunOwnerTaskService implements OwnerTaskUseCase {
     Conversation live = conversations.findById(thread.id()).orElse(thread);
     Message bubble = live.appendAssistantMessage(
         MessageId.of(ids.newId()), text, now, MessageOrigin.PROACTIVE);
-    conversations.save(live);
+    conversations.saveOwnerPost(live);
     if (wamid != null) {
       conversations.attachWabaMessageId(bubble.id(), wamid);
     }
     return true;
-  }
-
-  /** Puts a claimed-but-unsent report back in the undelivered queue. Re-read + save, like every
-   *  other write here; retries are bounded by the owner writing again. */
-  private void releaseDelivery(OwnerTaskId id) {
-    OwnerTask fresh = tasks.findById(id).orElse(null);
-    if (fresh == null
-        || (fresh.status() != OwnerTask.Status.DONE
-            && fresh.status() != OwnerTask.Status.FAILED)) {
-      return;
-    }
-    fresh.releaseDelivery();
-    tasks.save(fresh);
   }
 
   @Override

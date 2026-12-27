@@ -93,6 +93,9 @@ public interface ConversationRepository {
 
   Conversation save(Conversation conversation);
 
+  /** Append owner bubbles without saving stale state. Apply edited facts only before a reset. */
+  void saveOwnerPost(Conversation conversation);
+
   /** Used by UpdateBotSettings: clears conversation history when settings change (MVP parity). */
   void deleteAllByBotId(BotId botId);
 
@@ -120,7 +123,7 @@ public interface ConversationRepository {
    *  the conversation is unknown. */
   void markOwnerRead(ConversationId id, Instant at);
 
-  /** The admin-phone unlink's teardown write (spec 2026-09-05 v2): stamps the AI-context
+  /** The admin-phone unlink clears owner memory and stamps the AI-context
    *  checkpoint AND the owner-read marker at {@code at} on one thread, as a targeted column
    *  update in the {@link #markOwnerRead} style — never a full-row save, which would clobber an
    *  in-flight owner turn's own write of the same row. Idempotent; no-op on an unknown id;

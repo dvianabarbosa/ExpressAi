@@ -5,6 +5,8 @@ import com.expressai.application.port.out.BotContactRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
+import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.PhoneNumbers;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.BotContact;
@@ -34,11 +36,16 @@ public class SyncPhoneContactsService implements SyncPhoneContactsUseCase {
   private final ConversationRepository conversations;
   private final Clock clock;
 
+  private final ManagerNumber manager;
+  private final ManagerLinks links;
+
   public SyncPhoneContactsService(
       BotRepository bots,
       BotContactRepository contacts,
       ConversationRepository conversations,
-      Clock clock) {
+      Clock clock, ManagerNumber manager, ManagerLinks links) {
+    this.manager = manager;
+    this.links = links;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.contacts = Objects.requireNonNull(contacts, "contacts");
     this.conversations = Objects.requireNonNull(conversations, "conversations");
@@ -98,7 +105,9 @@ public class SyncPhoneContactsService implements SyncPhoneContactsUseCase {
       return false;
     }
     String digits = PhoneNumbers.digitsOnly(phone.value());
-    if (digits.equals(PhoneNumbers.digitsOnly(bot.whatsappNumber().orElse(null)))
+    if ((manager.matches(bot.whatsappPhoneNumberId().orElse(null))
+            && links.byPhone(digits).isPresent())
+        || digits.equals(PhoneNumbers.digitsOnly(bot.whatsappNumber().orElse(null)))
         || (bot.hasVerifiedAdminPhone() && digits.equals(bot.adminPhone().orElse(null)))) {
       return false; // the owner's own line is never a contact of the bot
     }

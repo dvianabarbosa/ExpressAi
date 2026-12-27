@@ -235,7 +235,7 @@ class DetectEmailRepliesServiceTest {
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
         new TemplateSummary("t-1", DetectEmailRepliesService.OWNER_REPLY_ALERT_TEMPLATE,
-            "APPROVED", "UTILITY", "es")));
+            "APPROVED", "UTILITY", "es", 0, 2, null, List.of(), -1, null, null, List.of(), null)));
     when(whatsapp.sendTemplate(any(), any(), any()))
         .thenThrow(new RuntimeException("waba 500"));
 
@@ -272,7 +272,7 @@ class DetectEmailRepliesServiceTest {
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     // Overrides the lenient default stub from setUp — this is the ONLY conversations.save call on
     // this path, so it's safe to make it throw unconditionally.
-    when(conversations.save(any())).thenThrow(new RuntimeException("db unavailable"));
+    org.mockito.Mockito.doThrow(new RuntimeException("db unavailable")).when(conversations).saveOwnerPost(any());
 
     Result result = service.run();
 
@@ -357,7 +357,7 @@ class DetectEmailRepliesServiceTest {
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
         new TemplateSummary("t-1", DetectEmailRepliesService.OWNER_REPLY_ALERT_TEMPLATE,
-            "APPROVED", "UTILITY", "es")));
+            "APPROVED", "UTILITY", "es", 0, 2, null, List.of(), -1, null, null, List.of(), null)));
     when(whatsapp.sendTemplate(eq(PHONE_NUMBER_ID), eq(OWNER_JID), any())).thenReturn("wamid.2");
 
     Result result = service.run();
@@ -396,7 +396,7 @@ class DetectEmailRepliesServiceTest {
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
         new TemplateSummary("t-1", DetectEmailRepliesService.OWNER_REPLY_ALERT_TEMPLATE,
-            "APPROVED", "UTILITY", "es")));
+            "APPROVED", "UTILITY", "es", 0, 2, null, List.of(), -1, null, null, List.of(), null)));
     when(whatsapp.sendTemplate(eq(PHONE_NUMBER_ID), eq(OWNER_JID), any())).thenReturn("wamid.2");
 
     Result result = service.run();
@@ -460,7 +460,7 @@ class DetectEmailRepliesServiceTest {
     when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
         new TemplateSummary("t-1", DetectEmailRepliesService.OWNER_REPLY_ALERT_TEMPLATE,
-            "PENDING", "UTILITY", "es")));
+            "PENDING", "UTILITY", "es", 0, 2, null, List.of(), -1, null, null, List.of(), null)));
 
     Result result = service.run();
 
@@ -621,5 +621,22 @@ class DetectEmailRepliesServiceTest {
     service.run();
     verify(whatsapp).sendText(eq("manager"), eq(OWNER_JID),
         org.mockito.ArgumentMatchers.startsWith("*Ana*\n"));
+  }
+
+  @Test void heldReplyIsRetriedAfterApprovalWithoutAnotherOpenEmail() {
+    var sent = unrepliedEmail("last", NOW.minusSeconds(500));
+    sent.markReplied("visitor@example.test", "subject", NOW);
+    when(sentEmails.botIdsWithHeldReplies()).thenReturn(List.of(BOT_ID));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot("es")));
+    when(conversations.findByBotIdAndJid(BOT_ID, OWNER_JID))
+        .thenReturn(Optional.of(ownerConversation(NOW.minusSeconds(90000))));
+    when(sentEmails.findRepliedUnnotifiedByConversation(ADMIN_CONV_ID)).thenReturn(List.of(sent));
+    when(templates.listTemplates(WABA_ID)).thenReturn(List.of()).thenReturn(List.of(
+        new TemplateSummary("t", DetectEmailRepliesService.OWNER_REPLY_ALERT_TEMPLATE,
+            "APPROVED", "UTILITY", "es", 0, 2, null, List.of(), -1, null, null, List.of(), null)));
+    assertThat(service.run().alertsHeld()).isOne();
+    assertThat(service.run().alertsSent()).isOne();
+    verify(whatsapp).sendTemplate(eq(PHONE_NUMBER_ID), eq(OWNER_JID), any());
+    org.mockito.Mockito.verifyNoInteractions(mailReader);
   }
 }

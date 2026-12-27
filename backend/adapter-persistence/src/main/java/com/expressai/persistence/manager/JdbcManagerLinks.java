@@ -1,6 +1,7 @@
 package com.expressai.persistence.manager;
 
 import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.service.support.LinkTokens;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.UserId;
 import java.sql.Timestamp;
@@ -11,6 +12,7 @@ import java.util.function.Consumer;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -49,7 +51,7 @@ public class JdbcManagerLinks implements ManagerLinks {
   }
 
   @Override public boolean stage(String hash, String phone, String tokenHash, Instant now,
-      Consumer<UserId> mail) {
+      Instant inbound, Consumer<UserId> mail) {
     // The row lock serializes two senders. A mail exception rolls back consumption.
     return tx.execute(status -> {
       var claimed = db.query("""
@@ -58,7 +60,7 @@ public class JdbcManagerLinks implements ManagerLinks {
           WHERE code_hash = ? AND expires_at > ?
             AND NOT EXISTS (SELECT 1 FROM account_manager_links WHERE phone = ?)
           RETURNING user_id
-          """, (r, i) -> UserId.of(r.getString(1)), phone, tokenHash, Timestamp.from(now),
+          """, (r, i) -> UserId.of(r.getString(1)), phone, tokenHash, Timestamp.from(inbound),
           Timestamp.from(now.plusSeconds(900)), hash, Timestamp.from(now), phone);
       claimed.forEach(mail);
       return !claimed.isEmpty();
@@ -85,6 +87,7 @@ public class JdbcManagerLinks implements ManagerLinks {
             RETURNING sent_at
             """, (r, i) -> r.getTimestamp(1), tokenHash, Timestamp.from(now));
         if (claimed.isEmpty()) return false;
+        lockBots(next.userId());
         var old = byUser(next.userId());
         if (byPhone(next.phone()).filter(l -> !l.userId().equals(next.userId())).isPresent()) {
           return false;
@@ -111,6 +114,7 @@ public class JdbcManagerLinks implements ManagerLinks {
   @Override public Optional<Link> unlink(UserId id, Link expected, Consumer<Link> teardown) {
     return tx.execute(status -> {
       lockAccount(id);
+      lockBots(id);
       Optional<Link> old = byUser(id);
       if (expected != null && old.filter(l -> l.phone().equals(expected.phone())
           && l.verifiedAt().equals(expected.verifiedAt())).isEmpty()) return Optional.empty();
@@ -131,11 +135,13 @@ public class JdbcManagerLinks implements ManagerLinks {
 
   @Override public boolean hold(Link link, String text, Instant at) {
     return db.update("""
-        UPDATE account_manager_links SET held_text = ?, held_at = ?
+        UPDATE account_manager_links SET held_text = left(concat_ws(chr(10),
+          CASE WHEN held_at > ? THEN held_text END, cast(? as text)), 4096), held_at = ?
         WHERE user_id = ? AND phone = ? AND verified_at = ?
           AND active_bot_id IS NOT DISTINCT FROM ?
-        """, text, Timestamp.from(at), link.userId().value(), link.phone(),
-        Timestamp.from(link.verifiedAt()), link.active() == null ? null : link.active().value()) == 1;
+        """, Timestamp.from(at.minusSeconds(600)), text, Timestamp.from(at),
+        link.userId().value(), link.phone(), Timestamp.from(link.verifiedAt()),
+        link.active() == null ? null : link.active().value()) == 1;
   }
 
   @Override public Optional<Choice> choose(Link link, BotId bot, Instant now) {
@@ -157,5 +163,75 @@ public class JdbcManagerLinks implements ManagerLinks {
   @Override public boolean active(String hash, Instant now) {
     return db.queryForObject("SELECT EXISTS(SELECT 1 FROM account_manager_codes"
         + " WHERE code_hash = ? AND expires_at > ?)", Boolean.class, hash, Timestamp.from(now));
+  }
+
+  // Deletion locks the bot before cascading to links and conversations.
+  private void lockBots(UserId user) {
+    db.queryForList("SELECT id FROM bots WHERE user_id = ? ORDER BY id FOR NO KEY UPDATE",
+        String.class, user.value());
+  }
+
+  /** Longer than any history Meta can replay, and no longer: these rows survive the account. */
+  @Scheduled(cron = "0 40 4 * * *")
+  public void purge() {
+    db.update("DELETE FROM manager_link_intervals WHERE ended_at < now() - interval '1 year'");
+    db.update("DELETE FROM manager_routes WHERE created_at < now() - interval '1 year'");
+  }
+
+  private static String generation(Link link) {
+    return LinkTokens.sha256Hex(link.userId().value() + ":" + link.phone() + ":" + link.verifiedAt());
+  }
+
+  @Override public void remember(String hash, Link link) {
+    db.update("""
+        INSERT INTO manager_routes(message_hash, generation, completed) VALUES (?, ?, ?)
+        ON CONFLICT DO NOTHING
+        """, hash, link == null ? null : generation(link), link == null);
+  }
+
+  @Override public boolean routed(String hash) {
+    return db.queryForObject("SELECT EXISTS(SELECT 1 FROM manager_routes WHERE message_hash=?)",
+        Boolean.class, hash);
+  }
+
+  @Override public boolean past(String phone, Instant at) {
+    if (at == null) {
+      return db.queryForObject("SELECT EXISTS(SELECT 1 FROM manager_link_intervals WHERE phone=?)",
+          Boolean.class, phone);
+    }
+    // Meta timestamps have one-second precision. Protect both boundary seconds.
+    return db.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM manager_link_intervals WHERE phone = ?
+          AND verified_at < ? AND ended_at >= ?)
+        """, Boolean.class, phone, Timestamp.from(at.plusSeconds(1)), Timestamp.from(at));
+  }
+
+  @Override public void process(String hash, Link link, Runnable prepare, Consumer<Link> work) {
+    // A failed enqueue must not roll back an already sent digest or partial report.
+    phase(hash, link, true, ignored -> prepare.run());
+    phase(hash, link, false, work);
+  }
+
+  private void phase(String hash, Link link, boolean preparing, Consumer<Link> work) {
+    tx.executeWithoutResult(status -> {
+      String claim = preparing
+          ? "UPDATE manager_routes SET prepared = true WHERE NOT prepared"
+          : "UPDATE manager_routes SET completed = true WHERE prepared";
+      if (db.update(claim + " AND message_hash = ? AND generation = ? AND NOT completed",
+          hash, generation(link)) == 0) return;
+      lockAccount(link.userId());
+      lockBots(link.userId());
+      byUser(link.userId()).filter(l -> link.phone().equals(l.phone())
+          && link.verifiedAt().equals(l.verifiedAt())).ifPresent(work);
+    });
+  }
+
+  @Override public String withBotLock(BotId bot, java.util.function.Supplier<String> action) {
+    return tx.execute(status -> {
+      // Compatible with the FK check on a task queued in its own transaction.
+      db.queryForObject("SELECT id FROM bots WHERE id = ? FOR NO KEY UPDATE", String.class,
+          bot.value());
+      return action.get();
+    });
   }
 }

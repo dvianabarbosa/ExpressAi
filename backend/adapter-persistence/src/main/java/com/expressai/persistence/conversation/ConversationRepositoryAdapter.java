@@ -181,6 +181,27 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
     }
     conversationsJpa.save(row);
 
+    appendMissing(conversation);
+    return conversation;
+  }
+
+  @Override
+  @Transactional
+  public void saveOwnerPost(Conversation conversation) {
+    String id = conversation.id().value();
+    if (conversationsJpa.touchOwner(id, conversation.updatedAt()) == 0) {
+      // First contact or promotion of an existing WhatsApp conversation.
+      save(conversation);
+      return;
+    }
+    if (conversation.memoryEdited()) {
+      conversationsJpa.editOwnerMemory(id, conversation.contextCheckpointAt().orElse(null),
+          conversation.customerMemory().orElse(null));
+    }
+    appendMissing(conversation);
+  }
+
+  private void appendMissing(Conversation conversation) {
     Set<String> existingMessageIds = messagesJpa
         .findByConversationIdOrderByCreatedAtAsc(conversation.id().value())
         .stream()
@@ -206,7 +227,6 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
       messageRow.setActionCard(msg.actionCard().orElse(null));
       messagesJpa.save(messageRow);
     }
-    return conversation;
   }
 
   @Override

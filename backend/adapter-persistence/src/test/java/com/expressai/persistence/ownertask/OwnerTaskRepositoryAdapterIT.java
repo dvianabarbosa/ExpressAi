@@ -205,4 +205,40 @@ class OwnerTaskRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
     assertThat(tasks.findUndeliveredByConversation(convId)).isEmpty();
     assertThat(tasks.findRecentByConversation(convId, 3)).hasSize(1);
   }
+
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+
+  @Test void cancellationRollsBackWithUnlinkAndDefeatsStaleWorker() {
+    var task = queued("race", T0);
+    tasks.save(task);
+    tasks.claimForRun(task.id(), T0);
+    var stale = tasks.findById(task.id()).orElseThrow();
+    new org.springframework.transaction.support.TransactionTemplate(transactions)
+        .executeWithoutResult(tx -> {
+          assertThat(tasks.cancelActive(task.id(), T0.plusSeconds(1))).isTrue();
+          tx.setRollbackOnly();
+        });
+    assertThat(tasks.findById(task.id()).orElseThrow().status()).isEqualTo(OwnerTask.Status.RUNNING);
+    assertThat(tasks.cancelActive(task.id(), T0.plusSeconds(2))).isTrue();
+    stale.roundDone(T0.plusSeconds(3));
+    assertThat(tasks.updateRunning(stale)).isFalse();
+    stale.complete("report", T0.plusSeconds(4));
+    assertThat(tasks.updateRunning(stale)).isFalse();
+    assertThat(tasks.findById(task.id()).orElseThrow().status()).isEqualTo(OwnerTask.Status.CANCELLED);
+  }
+
+  @Test void releasedReportRetainsCommittedChunkProgress() {
+    var task = queued("progress", T0);
+    tasks.save(task);
+    assertThat(tasks.claimForRun(task.id(), T0)).isTrue();
+    var worker = tasks.findById(task.id()).orElseThrow();
+    worker.complete("chunk one and chunk two", T0.plusSeconds(1));
+    assertThat(tasks.updateRunning(worker)).isTrue();
+    var claimed = T0.plusSeconds(2);
+    assertThat(tasks.claimForDelivery(task.id(), claimed)).isTrue();
+    tasks.advanceReport(task.id(), 9);
+    tasks.releaseDelivery(task.id(), claimed);
+    assertThat(tasks.claimForDelivery(task.id(), T0.plusSeconds(3))).isTrue();
+    assertThat(tasks.reportOffset(task.id())).isEqualTo(9);
+  }
 }

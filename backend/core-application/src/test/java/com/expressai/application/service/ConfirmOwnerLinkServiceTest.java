@@ -23,6 +23,7 @@ import com.expressai.application.port.out.UserRepository;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerPhoneTeardown;
 import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.application.service.support.LinkTokens;
@@ -79,7 +80,7 @@ class ConfirmOwnerLinkServiceTest {
         codes, bots, conversations, whatsapp, ids, clock, templates,
         new AdminLinkAlerts(users, notifier, "https://app.example.test"),
         new OwnerPhoneTeardown(conversations, reminders,
-            new ProposalDecisions(proposals, ledger, () -> "log"), tasks));
+            new ProposalDecisions(proposals, ledger, () -> "log"), tasks), OwnerFixtures.OFF, (id, change) -> change.get());
   }
 
   private Bot bot() {
@@ -339,5 +340,18 @@ class ConfirmOwnerLinkServiceTest {
     service.confirm(TOKEN);
 
     org.mockito.Mockito.verifyNoInteractions(reminders, proposals, tasks);
+  }
+
+  @Test void pendingLegacyTokenExpiresInManagerMode() {
+    lenient().when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    var enabled = new ConfirmOwnerLinkService(codes, bots, conversations, whatsapp, ids, clock,
+        templates, new AdminLinkAlerts(users, notifier, "https://app.example.test"),
+        new OwnerPhoneTeardown(conversations, reminders,
+            new ProposalDecisions(proposals, ledger, () -> "log"), tasks),
+        new ManagerNumber("meta", "34999", ""), (id, change) -> change.get());
+    assertThat(enabled.preview(TOKEN)).isEmpty();
+    assertThat(enabled.confirm(TOKEN)).isEmpty();
+    org.mockito.Mockito.verifyNoInteractions(bots, whatsapp, codes);
   }
 }

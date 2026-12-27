@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import org.springframework.stereotype.Component;
 
 /** Resolves the preferred phone for notifications separately from authority to act in a chat. */
@@ -112,7 +113,7 @@ public class OwnerLines {
 
   public boolean bound(Bot bot, Conversation thread) {
     if (thread.isManager()) return manager(bot, thread).isPresent();
-    if (number.available() && thread.isOwnerAdmin()
+    if (thread.isOwnerAdmin()
         && thread.channel() == ConversationChannel.WHATSAPP) {
       return bot.id().equals(thread.botId()) && bot.whatsappPhoneNumberId().isPresent()
           && bot.hasVerifiedAdminPhone()
@@ -150,5 +151,34 @@ public class OwnerLines {
 
   public String prefix(Bot bot) {
     return owned(bot.ownerId()).size() > 1 ? "*" + name(bot) + "*\n" : "";
+  }
+
+  void rememberSend(String id) {
+    links.remember(LinkTokens.sha256Hex(id), null);
+  }
+
+  /** Capture the verification generation before the first model call, including for a
+   * re-verification of the very same digits. Never use a later selection as authority. */
+  public BooleanSupplier authority(Bot bot, Conversation thread, Instant consumedThrough) {
+    if (!bot.id().equals(thread.botId())) return () -> false;
+    if (thread.channel() == ConversationChannel.DASHBOARD) return () -> true;
+    if (!thread.isOwnerAdmin()) return () -> false;
+    if (thread.isManager()) {
+      var expected = manager(bot, thread).filter(l -> !consumedThrough.isBefore(l.verifiedAt()));
+      return () -> expected.filter(this::current).isPresent();
+    }
+    var phone = bot.adminPhone();
+    var verified = bot.adminPhoneVerifiedAt();
+    var sender = bot.whatsappPhoneNumberId();
+    if (thread.channel() != ConversationChannel.WHATSAPP || phone.isEmpty() || sender.isEmpty()
+        || verified.isEmpty() || consumedThrough.isBefore(verified.get())
+        || !thread.jid().value().equals(phone.get() + "@s.whatsapp.net")) return () -> false;
+    return () -> bots.findById(bot.id()).filter(b -> b.ownerId().equals(bot.ownerId())
+        && phone.equals(b.adminPhone()) && verified.equals(b.adminPhoneVerifiedAt())
+        && sender.equals(b.whatsappPhoneNumberId())).isPresent();
+  }
+
+  public String withBotLock(Bot bot, java.util.function.Supplier<String> action) {
+    return links.withBotLock(bot.id(), action);
   }
 }

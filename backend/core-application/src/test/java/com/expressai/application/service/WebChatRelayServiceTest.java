@@ -23,6 +23,7 @@ import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway.TemplateSummary;
+import com.expressai.application.whatsapp.BurstTail;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.WebChatMessage;
@@ -439,11 +440,14 @@ class WebChatRelayServiceTest {
     when(chats.findHeld(BOT_ID)).thenReturn(List.of(stale, fresh));
     when(whatsapp.sendText(any(), any(), anyString())).thenReturn("wamid.F7");
 
+    thread.appendAssistantMessage(MessageId.of("prior"), "answer", NOW.minusSeconds(30));
     service.flushHeld(bot, thread, NOW);
 
     verify(chats).markExpired(5L);
     verify(chats, never()).claimForSend(5L);
     verify(chats).markSent(7L, "wamid.F7");
+    thread.appendUserMessage(MessageId.of("question"), "question", NOW);
+    assertThat(BurstTail.split(thread.messages()).text()).isEqualTo("question");
     ArgumentCaptor<WebChatSession> saved = ArgumentCaptor.forClass(WebChatSession.class);
     verify(chats).saveSession(saved.capture());
     assertThat(saved.getValue().alertedAt()).isNull();

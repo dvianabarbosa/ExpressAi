@@ -98,6 +98,9 @@ public final class Conversation {
    *  Null means the bot knows nothing yet. Survives {@link #recordCompletedOrder}'s checkpoint
    *  (that is the point of it) and is cleared by {@link #resetAiContext}. */
   private CustomerMemory customerMemory;
+  private boolean memoryEdited;
+
+  public boolean memoryEdited() { return memoryEdited; }
   /** When the counterpart last <em>called</em> us on WhatsApp, if ever. Tracked separately from
    *  the message history because a call leaves no {@code USER} message behind, yet Meta treats it
    *  exactly like an inbound message for the purposes of the 24-hour customer service window —
@@ -386,6 +389,10 @@ public final class Conversation {
     List<Message> visible = contextCheckpointAt == null
         ? messages
         : messages.stream().filter(m -> m.createdAt().isAfter(contextCheckpointAt)).toList();
+    if (isOwnerAdmin()) {
+      visible = visible.stream().filter(m -> m.origin().orElse(null) != MessageOrigin.WEB_REPLY)
+          .toList();
+    }
     int from = Math.max(0, visible.size() - limit);
     return List.copyOf(visible.subList(from, visible.size()));
   }
@@ -741,6 +748,7 @@ public final class Conversation {
     CustomerMemory.Change change = current.remember(key, value, now);
     this.customerMemory = change.memory().hasFacts() ? change.memory() : null;
     if (change.outcome() != CustomerMemory.Outcome.NOTHING_TO_FORGET) {
+      memoryEdited = true;
       this.updatedAt = now;
     }
     return change;
@@ -751,6 +759,7 @@ public final class Conversation {
    *  thread is not customer activity and must not re-sort the list. An empty memory is stored as
    *  null so "nothing remembered" has one representation. */
   public void replaceCustomerMemory(CustomerMemory memory) {
+    memoryEdited = true;
     this.customerMemory = memory == null || !memory.hasFacts() ? null : memory;
   }
 

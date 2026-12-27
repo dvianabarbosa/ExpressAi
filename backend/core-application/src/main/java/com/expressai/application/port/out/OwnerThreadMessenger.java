@@ -40,4 +40,7 @@ public interface OwnerThreadMessenger {
   default int prefixLength(Bot bot, Conversation thread) {
     return 0;
   }
+
+  /** True only while this proposal is the latest send on the physical manager chat. */
+  boolean latestManagerProposal(Conversation thread, String proposalId);
 }

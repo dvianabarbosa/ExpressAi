@@ -20,6 +20,7 @@ import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway.TemplateSummary;
 import com.expressai.application.service.support.OwnerConversationAlerts;
+import com.expressai.application.whatsapp.BurstTail;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.OwnerConversationEvent;
@@ -111,6 +112,7 @@ class DeliverOwnerConversationAlertsServiceTest {
   @Test
   void aHandoffDeliversOnTheFirstTickInsideTheWindow() {
     Conversation thread = ownerThread(60);
+    thread.appendAssistantMessage(MessageId.of("prior"), "answer", NOW.minusSeconds(30));
     when(events.findPendingByBot(BOT_ID)).thenReturn(List.of(
         event("e1", Kind.HANDOFF, NOW.minusSeconds(5))));
     when(whatsapp.sendText(eq(PHONE_NUMBER_ID), eq(OWNER_JID), anyString())).thenReturn("wamid.1");
@@ -125,6 +127,8 @@ class DeliverOwnerConversationAlertsServiceTest {
     assertThat(text.getValue()).contains("🙋 Marta");
     assertThat(thread.messages()).extracting(m -> m.content()).contains(text.getValue());
     verify(conversations).attachWabaMessageId(any(), eq("wamid.1"));
+    thread.appendUserMessage(MessageId.of("question"), "question", NOW);
+    assertThat(BurstTail.split(thread.messages()).text()).isEqualTo("question");
   }
 
   @Test
@@ -152,7 +156,7 @@ class DeliverOwnerConversationAlertsServiceTest {
         event("e2", Kind.HANDOFF, NOW.minusSeconds(30))));
     when(templates.listTemplates(WABA_ID)).thenReturn(List.of(
         new TemplateSummary("t-1", OwnerConversationAlerts.TEMPLATE_NAME, "APPROVED", "UTILITY",
-            "es")));
+            "es", 0, 3, null, List.of(), -1, null, null, List.of(), null)));
     when(whatsapp.sendTemplate(eq(PHONE_NUMBER_ID), eq(OWNER_JID), any())).thenReturn("wamid.2");
 
     Result result = service.run();

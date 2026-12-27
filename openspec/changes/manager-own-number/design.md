@@ -84,6 +84,16 @@ applies only to codes. Copies of messages typed in the WhatsApp Business app, an
 skipped for linked phones, so an owner's chat never enters the assistant's inbox.
 - *Alternative: a second number.* Still possible, by leaving the setting empty.
 
+### D11. A private message stays private after the link ends
+Meta can redeliver a message, and replays up to six months of history when a number is connected again.
+The routing of each manager message (a hash of its id) and the period of each past link are kept, so a
+later replay never reaches the sharing assistant, its relay or its inbox. Both outlive the link and the
+account and are deleted after one year. A failed message is retried five times, thirty seconds apart, in
+memory. Every action checks that the same link is still verified just before it runs.
+
+The database work of a message commits first; messages, transcriptions and approved actions run after it,
+once. If one of them fails the owner is told to check before repeating it, because it may have happened.
+
 ## Risks / Trade-offs
 
 - **[Risk] A shared number that is also in the WhatsApp Business app shows every manager chat on that

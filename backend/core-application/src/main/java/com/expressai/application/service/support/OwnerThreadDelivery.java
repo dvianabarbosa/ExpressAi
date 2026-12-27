@@ -1,18 +1,19 @@
 package com.expressai.application.service.support;
 
-import com.expressai.application.port.out.ManagerLinks;
-import com.expressai.domain.valuetype.WhatsappJid;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.port.out.OwnerThreadMessenger;
 import com.expressai.application.port.out.ProcessedMessageStore;
 import com.expressai.application.port.out.WhatsappGateway;
+import com.expressai.application.port.out.WhatsappTemplateGateway.TemplateSummary;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.enums.ActionCard;
 import com.expressai.domain.enums.ConversationChannel;
 import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.id.MessageId;
+import com.expressai.domain.valuetype.WhatsappJid;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -51,10 +52,13 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
   public void post(Bot bot, Conversation ownerThread, String text, Instant at, boolean proactive,
       ActionCard card) {
     if (ownerThread.isManager() && lines.manager(bot, ownerThread).isEmpty()) return;
-    ownerThread.appendAssistantMessage(MessageId.of(ids.newId()), text, at,
+    var bubble = ownerThread.appendAssistantMessage(MessageId.of(ids.newId()), text, at,
         proactive ? MessageOrigin.PROACTIVE : null, card);
-    conversations.save(ownerThread);
+    conversations.saveOwnerPost(ownerThread);
     String sentId = send(bot, ownerThread, text);
+    if (sentId != null && ownerThread.isManager()) {
+      conversations.attachWabaMessageId(bubble.id(), sentId);
+    }
     if (sentId != null && processedMessages != null) {
       processedMessages.recordIfAbsent(sentId);
     }
@@ -69,10 +73,30 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
     return lines;
   }
 
+  // Same lifetime as OwnerProposalButtons.shown. Invalidate before sending as well as after:
+  // a typed approval racing an in-flight send must ask again.
+  private final java.util.Map<WhatsappJid, Object> latest =
+      java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<WhatsappJid, Object> e) {
+          return size() > 500;
+        }
+      });
+
+  @Override public boolean latestManagerProposal(Conversation thread, String proposalId) {
+    return (OwnerProposalButtons.APPROVE + proposalId).equals(latest.get(thread.jid()));
+  }
+
+  private String sent(WhatsappJid address, String id) {
+    latest.remove(address);
+    if (id != null && !id.isBlank()) lines.rememberSend(id);
+    return id;
+  }
+
   private record Destination(String id, WhatsappJid jid) {}
 
   private Destination account(String phone) {
     if (!number.available()) throw new IllegalStateException("manager disabled");
+    latest.remove(WhatsappJid.ofManager(phone));
     return new Destination(number.phoneId(), WhatsappJid.of(phone + "@s.whatsapp.net"));
   }
 
@@ -86,13 +110,13 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
   /** Account-level replies have no assistant thread (link instructions, picker, commands). */
   public void fixed(String phone, String body) {
     Destination to = account(phone);
-    whatsapp.sendText(to.id(), to.jid(), body);
+    sent(WhatsappJid.ofManager(phone), whatsapp.sendText(to.id(), to.jid(), body));
   }
 
   public void list(ManagerLinks.Link link, WhatsappGateway.ListMessage message) {
     if (!lines.current(link)) return;
     Destination to = account(link.phone());
-    whatsapp.sendInteractiveList(to.id(), to.jid(), message);
+    sent(WhatsappJid.ofManager(link.phone()), whatsapp.sendInteractiveList(to.id(), to.jid(), message));
   }
 
   @Override
@@ -107,7 +131,16 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
         || !thread.isOwnerAdmin()) throw new IllegalArgumentException("phone thread required");
     String rendered = thread.isManager() ? lines.prefix(bot) + body : body;
     Destination to = destination(bot, thread);
-    return whatsapp.sendReplyButtons(to.id(), to.jid(), rendered, buttons);
+    if (!thread.isManager()) return whatsapp.sendReplyButtons(to.id(), to.jid(), rendered, buttons);
+    // If sends overlap, callback order alone cannot tell us which was displayed last.
+    Object pending = new Object();
+    latest.put(thread.jid(), pending);
+    String id = whatsapp.sendReplyButtons(to.id(), to.jid(), rendered, buttons);
+    if (id != null && !id.isBlank()) {
+      lines.rememberSend(id);
+      if (!latest.replace(thread.jid(), pending, buttons.get(0).id())) latest.remove(thread.jid());
+    }
+    return id;
   }
 
   @Override
@@ -128,17 +161,27 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
             template.headerParams(), params);
       }
       Destination to = destination(bot, thread);
-      return whatsapp.sendTemplate(to.id(), to.jid(), template);
+      String id = whatsapp.sendTemplate(to.id(), to.jid(), template);
+      return thread.isManager() ? sent(thread.jid(), id) : id;
     }
     if (!thread.isManager()) {
       return whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), thread.jid(), text);
     }
+    return sendChunks(bot, thread, text, 0, ignored -> {});
+  }
+
+  public String sendChunks(Bot bot, Conversation thread, String text, int offset,
+      java.util.function.IntConsumer accepted) {
     String prefix = lines.prefix(bot);
     String last = null;
+    text = text.substring(offset);
     while (!text.isEmpty()) {
       String chunk = OwnerLines.clip(text, 4096 - prefix.length());
       Destination to = destination(bot, thread);
       last = whatsapp.sendText(to.id(), to.jid(), prefix + chunk);
+      sent(thread.jid(), last);
+      offset += chunk.length();
+      accepted.accept(offset);
       text = text.substring(chunk.length());
     }
     return last;
@@ -146,5 +189,10 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
 
   public static boolean isDashboard(Conversation conversation) {
     return conversation.channel() == ConversationChannel.DASHBOARD;
+  }
+
+  public static boolean fits(Conversation thread, TemplateSummary template, int bodyParams) {
+    return template.headerParamCount() == 0
+        && template.bodyParamCount() == bodyParams + (thread.isManager() ? 1 : 0);
   }
 }

@@ -31,7 +31,7 @@ function load(): Promise<InstanceFeatures | null> {
   return cached;
 }
 
-export function useInstanceFeaturesState(): {
+function useInstanceFeaturesState(): {
   features: InstanceFeatures | null;
   loading: boolean;
 } {
@@ -52,6 +52,38 @@ export function useInstanceFeaturesState(): {
   }, []);
 
   return { features, loading };
+}
+
+/** Whether owners link through the shared manager. `null` once loaded means nobody could say: the
+ *  per-assistant steps must not be offered then, because a server with a manager refuses them. */
+export function useSharedManager(): { shared: boolean | null; loading: boolean } {
+  const [state, setState] = useState<{ shared: boolean | null; loading: boolean }>({
+    shared: null,
+    loading: true,
+  });
+
+  useEffect(() => {
+    let live = true;
+    load()
+      .then((features) =>
+        features
+          ? !!features.managerWhatsapp
+          : fetch("/api/account/manager-link")
+              .then((res) => (res.ok ? res.json() : null))
+              .then((status) =>
+                typeof status?.available === "boolean" ? status.available : null,
+              ),
+      )
+      .catch(() => null)
+      .then((shared) => {
+        if (live) setState({ shared, loading: false });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return state;
 }
 
 /** The instance's features, or null while loading or when they could not be read. A control is

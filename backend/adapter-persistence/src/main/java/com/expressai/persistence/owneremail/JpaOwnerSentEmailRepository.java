@@ -31,4 +31,8 @@ interface JpaOwnerSentEmailRepository extends JpaRepository<OwnerSentEmailJpaEnt
   @Query("UPDATE OwnerSentEmailJpaEntity e SET e.notifiedAt = :at "
       + "WHERE e.messageId = :messageId AND e.notifiedAt IS NULL")
   int tryMarkNotified(@Param("messageId") String messageId, @Param("at") Instant at);
+
+  @Query("SELECT DISTINCT e.botId FROM OwnerSentEmailJpaEntity e "
+      + "WHERE e.repliedAt IS NOT NULL AND e.notifiedAt IS NULL")
+  List<String> distinctBotIdsWithHeldReplies();
 }

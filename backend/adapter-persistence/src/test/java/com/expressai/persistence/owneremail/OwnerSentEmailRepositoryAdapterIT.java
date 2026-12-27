@@ -129,6 +129,9 @@ class OwnerSentEmailRepositoryAdapterIT extends AbstractPostgresIntegrationTest 
     List<BotId> result = repo.botIdsWithUnrepliedSince(T0);
 
     assertThat(result).containsExactly(unrepliedBot.botId());
+    assertThat(repo.botIdsWithHeldReplies()).contains(repliedBot.botId());
+    repo.tryMarkNotified("msg-replied", T0.plusSeconds(200));
+    assertThat(repo.botIdsWithHeldReplies()).doesNotContain(repliedBot.botId());
   }
 
   @Test

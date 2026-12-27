@@ -1,6 +1,7 @@
 package com.expressai.application.port.in;
 
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.AudioPayload;
+import java.time.Instant;
 
 public interface ManagerMessagesUseCase {
   boolean matches(String phoneNumberId);
@@ -12,7 +13,14 @@ public interface ManagerMessagesUseCase {
   boolean manages(String phoneNumberId, String phone);
 
   record Incoming(String id, String phone, String text, AudioPayload voice, String action,
-      String quotedId) {}
+      String quotedId, Instant receivedAt) {
+    public Incoming(String id, String phone, String text, AudioPayload voice, String action,
+        String quotedId) {
+      this(id, phone, text, voice, action, quotedId, null);
+    }
+  }
+
+  boolean privateEvent(String phoneNumberId, String phone, String id, Instant at);
 
   /** @return false when the message is for the assistant sharing the number. Nothing was done with
    *  it, so the customer path must handle it. */

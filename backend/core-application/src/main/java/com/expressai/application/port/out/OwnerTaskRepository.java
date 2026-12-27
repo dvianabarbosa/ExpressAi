@@ -37,4 +37,10 @@ public interface OwnerTaskRepository {
    *  flush both start from {@code delivered_at is null}, and the WhatsApp round trip between the
    *  read and the write is exactly the window in which the owner writes "¿ya está?". */
   boolean claimForDelivery(OwnerTaskId id, Instant now);
+
+  boolean updateRunning(OwnerTask task);
+  boolean cancelActive(OwnerTaskId id, Instant now);
+  int reportOffset(OwnerTaskId id);
+  void advanceReport(OwnerTaskId id, int offset);
+  void releaseDelivery(OwnerTaskId id, Instant claimedAt);
 }

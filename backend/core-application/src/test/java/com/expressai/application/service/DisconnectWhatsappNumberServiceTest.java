@@ -13,6 +13,7 @@ import com.expressai.application.port.in.DisconnectWhatsappNumberUseCase.Command
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.enums.BotStatus;
 import com.expressai.domain.exception.BotOwnershipException;
@@ -42,7 +43,7 @@ class DisconnectWhatsappNumberServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new DisconnectWhatsappNumberService(bots, subscription, clock);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, OwnerFixtures.OFF);
   }
 
   /** A bot connected in coexistence mode with a WABA and phone number bound. */
@@ -145,5 +146,16 @@ class DisconnectWhatsappNumberServiceTest {
 
     verifyNoInteractions(subscription);
     verify(bots, never()).save(any(Bot.class));
+  }
+
+  @Test void managerKeepsSubscriptionAndRepairsItWithoutBots() {
+    var manager = new ManagerNumber("PNID_1", "34999", "WABA_1", BOT.value());
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, manager);
+    when(bots.findById(BOT)).thenReturn(Optional.of(connectedBot()));
+    when(clock.now()).thenReturn(NOW);
+    service.disconnect(cmd());
+    verify(subscription, never()).unsubscribeApp(any());
+    new CheckWabaSubscriptionsService(bots, subscription, manager).run();
+    verify(subscription).subscribeApp("WABA_1");
   }
 }

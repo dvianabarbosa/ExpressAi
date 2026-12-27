@@ -3,6 +3,7 @@ package com.expressai.application.service;
 import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.BotAdminLinkUseCase;
 import com.expressai.application.port.out.BotAdminLinkCodeRepository;
+import com.expressai.application.port.out.BotChangeLock;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
@@ -31,6 +32,7 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
 
   static final Duration CODE_TTL = Duration.ofMinutes(10);
 
+  private final BotChangeLock changes;
   private final ManagerNumber manager;
   private final BotAdminLinkCodeRepository codes;
   private final BotRepository bots;
@@ -50,7 +52,8 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
       ProposalDecisions decisions,
       Clock clock,
       OwnerPhoneTeardown teardown,
-      AdminLinkAlerts alerts, ManagerNumber manager) {
+      AdminLinkAlerts alerts, ManagerNumber manager, BotChangeLock changes) {
+    this.changes = changes;
     this.manager = manager;
     this.codes = Objects.requireNonNull(codes, "codes");
     this.bots = Objects.requireNonNull(bots, "bots");
@@ -97,15 +100,18 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
    *  an interrupted unlink can be retried (spec 2026-09-05-unlink-and-paused-visibility). */
   @Override
   public void unlink(UserId userId, BotId botId) {
-    Bot bot = ownedBot(userId, botId);
     Instant now = clock.now();
-    Optional<String> wasLinked =
-        bot.hasVerifiedAdminPhone() ? bot.adminPhone() : Optional.empty();
-    teardown.run(bot, now);
-    codes.delete(bot.id());
-    bot.unlinkAdminPhone(now);
-    bots.save(bot);
-    wasLinked.ifPresent(phone -> alerts.unlinked(bot, phone, now));
+    var previous = new java.util.concurrent.atomic.AtomicReference<String>();
+    Bot bot = changes.during(botId, () -> {
+      Bot current = ownedBot(userId, botId);
+      if (current.hasVerifiedAdminPhone()) current.adminPhone().ifPresent(previous::set);
+      teardown.run(current, now);
+      codes.delete(botId);
+      current.unlinkAdminPhone(now);
+      bots.save(current);
+      return current;
+    });
+    if (previous.get() != null) alerts.unlinked(bot, previous.get(), now);
   }
 
   @Override

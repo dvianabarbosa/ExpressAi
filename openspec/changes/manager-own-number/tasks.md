@@ -18,6 +18,7 @@
 - [x] 3.4 Unknown phones; verify no store, download or model call
 
 - [x] 3.5 Share the number with one named assistant; verify that unlinked phones reach it untouched and linked ones never do
+- [x] 3.6 Keep manager messages private after unlinking, and fix the findings of the independent review, each with a regression test
 
 ## 4. Delivery
 - [x] 4.1 `OwnerLines` and delivery from the manager number with the assistant's name; verify alerts, reminders, reports, email notices and web chat forwards

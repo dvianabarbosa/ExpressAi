@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useLanguage, pick } from "@/lib/language-context";
-import { useInstanceFeaturesState } from "@/lib/instance-features";
+import { useSharedManager } from "@/lib/instance-features";
 import ManagerAccessCard from "@/app/dashboard/ManagerAccessCard";
 
 interface LinkStatus {
@@ -135,7 +135,7 @@ export default function AdminAccessCard({
 }) {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
-  const { features, loading: featuresLoading } = useInstanceFeaturesState();
+  const { shared, loading: featuresLoading } = useSharedManager();
   const [status, setStatus] = useState<LinkStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -240,7 +240,17 @@ export default function AdminAccessCard({
     );
   }
 
-  if (features?.managerWhatsapp && status && !status.linked) {
+  // Unknown, so neither way of linking can be offered. An existing link can still be managed.
+  if (shared === null && !featuresLoading && !status?.linked) {
+    return (
+      <div className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
+        <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{c.title}</p>
+        <p className="mt-4 text-sm text-red-600 dark:text-red-400" role="alert">{c.error}</p>
+      </div>
+    );
+  }
+
+  if (shared && status && !status.linked) {
     return (
       <div className="mt-6">
         <ManagerAccessCard />
@@ -303,7 +313,7 @@ export default function AdminAccessCard({
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{c.resetContextNote}</p>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{c.unlinkNote}</p>
 
-          {features?.managerWhatsapp && (
+          {shared && (
             <p className="pt-2 text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-100 dark:border-zinc-800">
               {c.accountLinksNote}{" "}
               <Link

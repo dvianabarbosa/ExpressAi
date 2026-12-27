@@ -420,4 +420,24 @@ class BotRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> bots.save(preview))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test void migrationDoesNotRestoreDisconnectedChannelOrOldReplyMode() {
+    var bot = Bot.create(BotId.of("migration"), ownerId, "B", "p", T0);
+    bot.attachWhatsappPhoneNumber("pn-migration", null, T0);
+    bot.linkAdminPhone("34555", T0);
+    bots.save(bot);
+    var snapshot = bots.findById(bot.id()).orElseThrow();
+    bot.disconnectWhatsapp(T0.plusSeconds(1));
+    bot.changeReplyMode(ReplyMode.SELF_ONLY, T0.plusSeconds(1));
+    bots.save(bot);
+    bots.clearAdminPhone(snapshot);
+    var current = bots.findById(bot.id()).orElseThrow();
+    assertThat(current.whatsappPhoneNumberId()).isEmpty();
+    assertThat(current.replyMode()).isEqualTo(ReplyMode.SELF_ONLY);
+    assertThat(current.adminPhone()).isEmpty();
+    current.linkAdminPhone("34666", T0.plusSeconds(2));
+    bots.save(current);
+    bots.clearAdminPhone(snapshot);
+    assertThat(bots.findById(bot.id()).orElseThrow().adminPhone()).contains("34666");
+  }
 }

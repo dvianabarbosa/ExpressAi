@@ -3,11 +3,37 @@ package com.expressai.persistence.manager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.expressai.application.port.out.AssistantProposalRepository;
+import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.port.out.OneShotReminderRepository;
+import com.expressai.application.port.out.OwnerActionLogRepository;
+import com.expressai.application.port.out.OwnerTaskRepository;
+import com.expressai.application.port.out.PendingAiTurnRepository;
+import com.expressai.application.service.support.OwnerPhoneTeardown;
+import com.expressai.application.service.support.ProposalDecisions;
+import com.expressai.domain.entity.AssistantProposal;
+import com.expressai.domain.entity.Conversation;
+import com.expressai.domain.entity.OneShotReminder;
 import com.expressai.domain.id.BotId;
+import com.expressai.domain.id.ConversationId;
+import com.expressai.domain.id.MessageId;
+import com.expressai.domain.id.OneShotReminderId;
 import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.WhatsappJid;
 import com.expressai.persistence.AbstractPostgresIntegrationTest;
+import com.expressai.persistence.assistant.AssistantProposalRepositoryAdapter;
+import com.expressai.persistence.bot.BotRepositoryAdapter;
+import com.expressai.persistence.conversation.ConversationRepositoryAdapter;
+import com.expressai.persistence.owneraction.OwnerActionLogRepositoryAdapter;
+import com.expressai.persistence.ownertask.OwnerTaskRepositoryAdapter;
+import com.expressai.persistence.pendingaiturn.PendingAiTurnRepositoryAdapter;
+import com.expressai.persistence.reminder.OneShotReminderRepositoryAdapter;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,13 +41,25 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(JdbcManagerLinks.class)
+@Import({JdbcManagerLinks.class, BotRepositoryAdapter.class, ConversationRepositoryAdapter.class,
+    OneShotReminderRepositoryAdapter.class, OwnerTaskRepositoryAdapter.class,
+    OwnerActionLogRepositoryAdapter.class, AssistantProposalRepositoryAdapter.class,
+    PendingAiTurnRepositoryAdapter.class})
 class ManagerLinksIT extends AbstractPostgresIntegrationTest {
   @Autowired JdbcTemplate db;
   @Autowired ManagerLinks links;
+  @Autowired BotRepository bots;
+  @Autowired ConversationRepository conversations;
+  @Autowired OneShotReminderRepository reminders;
+  @Autowired OwnerTaskRepository tasks;
+  @Autowired OwnerActionLogRepository ledger;
+  @Autowired AssistantProposalRepository proposals;
+  @Autowired PendingAiTurnRepository queue;
   private static final Instant NOW = Instant.parse("2026-12-01T10:00:00Z");
   private final UserId user = UserId.of("a");
 
@@ -37,8 +75,22 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
   private void stage(UserId id, String token) {
     String hash = id.value().repeat(64);
     links.mint(id, hash, NOW.plusSeconds(600));
-    assertThat(links.stage(hash, "34555", token, NOW, ignored -> {})).isTrue();
-    assertThat(links.stage(hash, "34556", token, NOW, ignored -> {})).isFalse();
+    assertThat(links.stage(hash, "34555", token, NOW, NOW, ignored -> {})).isTrue();
+    assertThat(links.stage(hash, "34556", token, NOW, NOW, ignored -> {})).isFalse();
+  }
+
+  @Test void purgeForgetsOldLinksAndKeepsWhatHistoryCanStillReplay() {
+    for (int months : new int[] {11, 13}) {
+      db.update("INSERT INTO manager_link_intervals VALUES (?, now() - interval '2 years',"
+          + " now() - make_interval(months => ?))", "3460" + months, months);
+      db.update("INSERT INTO manager_routes(message_hash, completed, created_at)"
+          + " VALUES (?, true, now() - make_interval(months => ?))", "purge" + months, months);
+    }
+    ((JdbcManagerLinks) links).purge();
+    assertThat(links.past("346011", null)).isTrue();
+    assertThat(links.routed("purge11")).isTrue();
+    assertThat(links.past("346013", null)).isFalse();
+    assertThat(links.routed("purge13")).isFalse();
   }
 
   @Test void singleUseAndUniquePhone() {
@@ -76,7 +128,7 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
     String hash = "a".repeat(64);
     String token = "1".repeat(64);
     links.mint(user, hash, NOW);
-    assertThat(links.stage(hash, "34555", token, NOW, ignored -> {})).isFalse();
+    assertThat(links.stage(hash, "34555", token, NOW, NOW, ignored -> {})).isFalse();
     stage(user, token);
     links.confirm(token, NOW, (p, old) -> {});
     var link = links.byUser(user).orElseThrow();
@@ -93,19 +145,18 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
   /** Separate committed transactions are essential here. A test transaction would hide the
    * seed rows from both connections and never exercise a contended update. */
   @Test
-  @org.springframework.transaction.annotation.Transactional(
-      propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void twoSessionsCanClaimEachSecretAndQuestionOnlyOnce() throws Exception {
     try {
       String hash = "3".repeat(64);
       String token = "4".repeat(64);
       links.mint(user, hash, NOW.plusSeconds(600));
-      assertThatThrownBy(() -> links.stage(hash, "34555", token, NOW, ignored -> {
+      assertThatThrownBy(() -> links.stage(hash, "34555", token, NOW, NOW, ignored -> {
         throw new IllegalStateException("mail failed");
       })).isInstanceOf(IllegalStateException.class);
       assertThat(links.pending(token, NOW)).isEmpty();
-      race(() -> links.stage(hash, "34555", token, NOW, ignored -> {}),
-          () -> links.stage(hash, "34555", token, NOW, ignored -> {}));
+      race(() -> links.stage(hash, "34555", token, NOW, NOW, ignored -> {}),
+          () -> links.stage(hash, "34555", token, NOW, NOW, ignored -> {}));
       race(() -> links.confirm(token, NOW, (p, old) -> {}),
           () -> links.confirm(token, NOW, (p, old) -> {}));
       var link = links.byUser(user).orElseThrow();
@@ -118,8 +169,7 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
       race(() -> links.confirm(token, NOW, (p, old) -> {}),
           () -> links.confirm("5".repeat(64), NOW, (p, old) -> {}));
     } finally {
-      db.update("DELETE FROM bots WHERE id IN ('a','b')");
-      db.update("DELETE FROM users WHERE id IN ('a','b')");
+      clean();
     }
   }
 
@@ -141,5 +191,192 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
     } finally {
       pool.shutdownNow();
     }
+  }
+
+  @Test void privateRoutingSurvivesUnlinkAndDelayedHistory() {
+    stage(user, "token");
+    Instant start = db.queryForObject("SELECT clock_timestamp()", java.sql.Timestamp.class)
+        .toInstant().minusSeconds(10);
+    db.update("UPDATE account_manager_codes SET expires_at = clock_timestamp() + interval '1 hour' "
+        + "WHERE user_id='a'");
+    links.confirm("token", start, (p, old) -> {});
+    var link = links.byUser(user).orElseThrow();
+    links.remember("message", link);
+    links.unlink(user, link, ignored -> {});
+    assertThat(links.routed("message")).isTrue();
+    assertThat(links.past("34555", start.plusSeconds(1))).isTrue();
+    assertThat(links.past("34555", start.minusSeconds(1))).isFalse();
+    assertThat(links.past("34666", NOW)).isFalse();
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void failedChoiceRollsBackClaimQuestionAndEnqueue() {
+    try {
+      stage(user, "token");
+      links.confirm("token", NOW, (p, old) -> {});
+      var link = links.byUser(user).orElseThrow();
+      links.hold(link, "secret", NOW);
+      links.remember("choice", link);
+      var conversation = ConversationId.of("choice-test");
+      var bot = BotId.of("a");
+      conversations.save(Conversation.startManager(conversation, bot,
+          WhatsappJid.ofManager("34555"), NOW));
+      var flushes = new java.util.concurrent.atomic.AtomicInteger();
+      for (int step = 0; step < 3; step++) {
+        int failure = step;
+        assertThatThrownBy(() -> links.process("choice", link, () -> {
+          if (failure == 0) throw new RuntimeException("injected " + failure);
+          flushes.incrementAndGet();
+        }, current -> {
+          links.touch(current, NOW.plusSeconds(5));
+          assertThat(links.choose(link, BotId.of("a"), NOW).orElseThrow().text()).isEqualTo("secret");
+          if (failure == 1) throw new RuntimeException("injected " + failure);
+          var thread = conversations.findById(conversation).orElseThrow();
+          thread.appendUserMessage(MessageId.of("question"), "secret", NOW);
+          conversations.save(thread);
+          queue.enqueue(conversation, bot, NOW, Duration.ofSeconds(3), Duration.ofSeconds(12));
+          throw new RuntimeException("injected " + failure);
+        })).hasMessage("injected " + failure);
+        assertThat(links.routed("choice")).isTrue();
+        assertThat(links.byUser(user).orElseThrow()).isEqualTo(link);
+        assertThat(conversations.findById(conversation).orElseThrow().messages()).isEmpty();
+        assertThat(db.queryForObject("SELECT count(*) FROM pending_ai_turns WHERE conversation_id=?",
+            Integer.class, conversation.value())).isZero();
+      }
+      var answers = new java.util.ArrayList<String>();
+      for (int i = 0; i < 2; i++) {
+        links.process("choice", link, flushes::incrementAndGet, current -> {
+          String held = links.choose(link, bot, NOW).orElseThrow().text();
+          answers.add(held);
+          var thread = conversations.findById(conversation).orElseThrow();
+          thread.appendUserMessage(MessageId.of("question"), held, NOW);
+          conversations.save(thread);
+          queue.enqueue(conversation, bot, NOW, Duration.ofSeconds(3), Duration.ofSeconds(12));
+        });
+      }
+      assertThat(flushes.get()).isOne();
+      assertThat(answers).containsExactly("secret");
+      assertThat(conversations.findById(conversation).orElseThrow().messages()).hasSize(1);
+      assertThat(db.queryForObject("SELECT revision FROM pending_ai_turns WHERE conversation_id=?",
+          Long.class, conversation.value())).isOne();
+    } finally {
+      db.update("DELETE FROM manager_routes WHERE message_hash='choice'");
+      clean();
+    }
+  }
+
+  @Test void holdsMergeUntilExpiryAndRespectSelection() {
+    stage(user, "token");
+    links.confirm("token", NOW, (p, old) -> {});
+    var link = links.byUser(user).orElseThrow();
+    links.hold(link, "first", NOW);
+    links.hold(link, "second", NOW.plusSeconds(1));
+    assertThat(links.choose(link, BotId.of("a"), NOW.plusSeconds(2)).orElseThrow().text())
+        .isEqualTo("first\nsecond");
+    assertThat(links.hold(link, "late", NOW.plusSeconds(3))).isFalse();
+    var selected = links.byUser(user).orElseThrow();
+    links.hold(selected, "expired", NOW);
+    links.hold(selected, "x".repeat(4095), NOW.plusSeconds(601));
+    links.hold(selected, "tail", NOW.plusSeconds(602));
+    assertThat(links.choose(selected, BotId.of("a"), NOW.plusSeconds(603)).orElseThrow().text())
+        .isEqualTo("x".repeat(4095) + "\n");
+  }
+
+  @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void confirmationCommitsEveryLegacyTeardownAndLedgerEntry() {
+    try {
+      db.update("UPDATE bots SET user_id='a', admin_phone='34555', admin_phone_verified_at=now() "
+          + "WHERE id IN ('a','b')");
+      for (var bot : bots.findByOwner(user)) {
+        var id = ConversationId.of("legacy-" + bot.id().value());
+        var thread = Conversation.start(id, bot.id(), WhatsappJid.of("34555@s.whatsapp.net"), NOW);
+        thread.markOwnerAdmin();
+        thread.rememberFact("old", "owner", NOW);
+        conversations.save(thread);
+        reminders.save(OneShotReminder.create(OneShotReminderId.of("r-" + id.value()),
+            id, NOW.plusSeconds(5), "note", null, NOW));
+        for (int i = 0; i < 2; i++) {
+          proposals.insert(AssistantProposal.pending("p-" + id.value() + i, bot.id(), id,
+              AssistantProposal.Kind.SEND_EMAIL, java.util.Map.of(), "summary", NOW));
+        }
+      }
+      var decisions = new ProposalDecisions(proposals, ledger, () -> java.util.UUID.randomUUID().toString());
+      var teardown = new OwnerPhoneTeardown(conversations, reminders, decisions, tasks);
+      stage(user, "migrate");
+      assertThat(links.confirm("migrate", NOW, (pending, old) -> {
+        for (var bot : bots.findByOwner(user)) {
+          teardown.run(bot, NOW);
+          bots.clearAdminPhone(bot);
+        }
+      })).isTrue();
+      assertThat(bots.findByOwner(user)).hasSize(2).allSatisfy(bot -> {
+        var id = ConversationId.of("legacy-" + bot.id().value());
+        assertThat(bot.adminPhone()).isEmpty();
+        var thread = conversations.findById(id).orElseThrow();
+        assertThat(thread.contextCheckpointAt()).contains(NOW);
+        assertThat(thread.customerMemory()).isEmpty();
+        assertThat(reminders.findDue(NOW.plusSeconds(6))).noneMatch(r -> id.equals(r.conversationId()));
+        assertThat(proposals.findPendingByThread(id)).isEmpty();
+        assertThat(ledger.recentByConversation(id, 10)).hasSize(2);
+      });
+    } finally {
+      clean();
+    }
+  }
+
+  @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void confirmationOwnsBotBeforeDeletionCanCascade() throws Exception {
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    var entered = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    try {
+      var thread = Conversation.start(ConversationId.of("delete-race"), BotId.of("a"),
+          WhatsappJid.of("34555@s.whatsapp.net"), NOW);
+      thread.markOwnerAdmin();
+      conversations.save(thread);
+      db.update("UPDATE bots SET admin_phone='34555', admin_phone_verified_at=now() WHERE id='a'");
+      stage(user, "delete");
+      var confirm = pool.submit(() -> links.confirm("delete", NOW, (pending, old) -> {
+        entered.countDown();
+        try {
+          assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException interrupted) {
+          throw new AssertionError(interrupted);
+        }
+        conversations.checkpointAndMarkRead(thread.id(), NOW);
+        bots.clearAdminPhone(bots.findById(thread.botId()).orElseThrow());
+      }));
+      assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+      // This separate connection must already see the parent lock before the checkpoint.
+      assertThatThrownBy(() -> db.queryForObject(
+          "SELECT id FROM bots WHERE id='a' FOR UPDATE NOWAIT", String.class))
+          .isInstanceOf(org.springframework.dao.DataAccessException.class)
+          .hasRootCauseInstanceOf(java.sql.SQLException.class);
+      var deletion = pool.submit(() -> db.update("DELETE FROM bots WHERE id='a'"));
+      resume.countDown();
+      assertThat(confirm.get(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(deletion.get(10, TimeUnit.SECONDS)).isOne();
+      assertThat(conversations.findById(thread.id())).isEmpty();
+    } finally {
+      resume.countDown();
+      pool.shutdownNow();
+      pool.awaitTermination(10, TimeUnit.SECONDS);
+      clean();
+    }
+  }
+
+  private void clean() {
+    db.update("DELETE FROM bots WHERE id IN ('a','b')");
+    db.update("DELETE FROM users WHERE id IN ('a','b')");
+    db.update("DELETE FROM manager_link_intervals");
+  }
+
+  @Test void delayedCodeDoesNotExtendInitialWindow() {
+    var at = NOW.minusSeconds(500);
+    links.mint(user, "code", NOW.plusSeconds(60));
+    assertThat(links.stage("code", "34555", "token", NOW, at, ignored -> {})).isTrue();
+    assertThat(links.confirm("token", NOW, (p, old) -> {})).isTrue();
+    assertThat(links.byUser(user).orElseThrow().inbound()).isEqualTo(at);
   }
 }

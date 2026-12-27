@@ -539,4 +539,10 @@ public class BotRepositoryAdapter implements BotRepository {
     for (String v : values) out.add(Email.of(v));
     return out;
   }
+
+  @Override @Transactional
+  public void clearAdminPhone(Bot expected) {
+    jpa.clearAdminPhone(expected.id().value(), expected.ownerId().value(),
+        expected.adminPhone().orElseThrow(), expected.adminPhoneVerifiedAt().orElseThrow());
+  }
 }
