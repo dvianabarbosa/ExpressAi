@@ -101,7 +101,7 @@ public class MetaGraphEmbeddedSignupClient implements MetaEmbeddedSignupClient {
           ex.getStatusCode().value(), LogText.bounded(ex.getResponseBodyAsString()));
       throw new WabaLookupException("Meta did not confirm this WhatsApp account. Connect it again.", ex);
     } catch (ResourceAccessException | JsonProcessingException ex) {
-      throw new WabaLookupException("Meta did not answer. Try again.", ex);
+      throw new WabaLookupException("Meta did not answer. Connect the number again.", ex);
     }
   }
 

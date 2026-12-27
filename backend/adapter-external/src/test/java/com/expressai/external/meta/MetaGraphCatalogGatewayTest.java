@@ -171,7 +171,7 @@ class MetaGraphCatalogGatewayTest {
     server.expect(requestTo("https://graph.facebook.test/v21.0/waba-1/product_catalogs?catalog_id=cat-1"))
         .andExpect(method(HttpMethod.DELETE))
         .andRespond(withSuccess("{\"success\":true}", MediaType.APPLICATION_JSON));
-    server.expect(requestTo("https://graph.facebook.test/v21.0/waba-1/product_catalogs?fields=id"))
+    server.expect(requestTo("https://graph.facebook.test/v21.0/waba-1/product_catalogs?fields=id&limit=100"))
         .andRespond(withSuccess("{\"data\":[{\"id\":\"cat-1\"},{\"id\":\"cat-2\"}]}", MediaType.APPLICATION_JSON));
 
     gateway.disconnectFromWaba("waba-1", "cat-1");

@@ -454,4 +454,19 @@ class CreateMessageTemplateServiceTest {
     assertThat(reader.get(OWNER, BOT_ID, "promo")).isEmpty();
     assertThat(reader.get(OWNER, BOT_ID, "promo")).isPresent();
   }
+
+  @Test
+  void anOldRowPointingAtAnotherBotsPictureIsNeitherSentNorDeleted() {
+    var whatsapp = org.mockito.Mockito.mock(com.expressai.application.port.out.WhatsappGateway.class);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(botWithWaba()));
+    when(headerImages.findByBotIdAndTemplateName(BOT_ID, "promo")).thenReturn(
+        Optional.of(new com.expressai.domain.entity.TemplateHeaderImage(
+            BOT_ID, "promo", "bot-2/template-headers/a.png", "image/png")));
+    assertThat(new TemplateHeaderImageMediaUploader(headerImages, storage, whatsapp)
+        .uploadFor(BOT_ID, "PNID_1", "promo")).isEmpty();
+    new DeleteMessageTemplateService(bots, templates, headerImages, storage)
+        .delete(OWNER, BOT_ID, "promo");
+    verify(headerImages).deleteByBotIdAndTemplateName(BOT_ID, "promo");
+    org.mockito.Mockito.verifyNoInteractions(storage, whatsapp);
+  }
 }
