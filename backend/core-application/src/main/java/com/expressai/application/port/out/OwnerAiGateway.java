@@ -33,7 +33,12 @@ public interface OwnerAiGateway {
    *      result rejects the request.
    *  @param allowTools false on the final round: forces a text answer. */
   record Request(Mode mode, String botContext, List<Message> history, String userMessage,
-      Continuation continuation, List<ToolOutcome> outcomes, boolean allowTools) {
+      Continuation continuation, List<ToolOutcome> outcomes, boolean allowTools, boolean manager) {
+
+    public Request(Mode mode, String botContext, List<Message> history, String userMessage,
+        Continuation continuation, List<ToolOutcome> outcomes, boolean allowTools) {
+      this(mode, botContext, history, userMessage, continuation, outcomes, allowTools, false);
+    }
 
     public Request(String botContext, List<Message> history, String userMessage,
         Continuation continuation, List<ToolOutcome> outcomes, boolean allowTools) {

@@ -22,6 +22,14 @@ public final class EmailReplyAlerts {
 
   private EmailReplyAlerts() {}
 
+  public static String alertText(Bot bot, OwnerSentEmail email, boolean manager) {
+    if (manager && "va".equalsIgnoreCase(bot.language())) {
+      return "📬 " + replyFrom(bot, email) + " ha respost al correu «" + replySubject(bot, email)
+          + "». Escriu-me i et llegiré la resposta.";
+    }
+    return alertText(bot, email);
+  }
+
   public static String alertText(Bot bot, OwnerSentEmail email) {
     return isEnglish(bot)
         ? "📬 " + replyFrom(bot, email) + " replied to the email \"" + replySubject(bot, email)

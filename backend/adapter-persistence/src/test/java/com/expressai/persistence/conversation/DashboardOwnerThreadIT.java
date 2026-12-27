@@ -186,4 +186,17 @@ class DashboardOwnerThreadIT extends AbstractPostgresIntegrationTest {
     bots.save(Bot.create(id, owner, "Luna", "personality", T0));
     return id;
   }
+
+  @Test void greetingIsReadAfterAppendAndReload() {
+    BotId bot = seedBot();
+    var thread = Conversation.startDashboard(ConversationId.of("greet-" + System.nanoTime()),
+        bot, WhatsappJid.ofDashboard(bot.value()), T0);
+    conversations.save(thread);
+    assertThat(conversations.claimOwnerGreeting(thread.id(), T0)).isTrue();
+    thread.markOwnerRead(T0);
+    thread.appendAssistantMessage(MessageId.of("welcome"), "hello", T0, MessageOrigin.PROACTIVE);
+    conversations.saveOwnerPost(thread);
+    assertThat(conversations.findById(thread.id()).orElseThrow().ownerReadAt()).contains(T0);
+    assertThat(conversations.countOwnerUnread(List.of(bot))).isEmpty();
+  }
 }

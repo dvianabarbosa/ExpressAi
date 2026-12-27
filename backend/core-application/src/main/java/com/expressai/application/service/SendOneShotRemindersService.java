@@ -58,6 +58,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private static final Logger log = Logger.getLogger(SendOneShotRemindersService.class.getName());
   private static final Pattern META_CODE = Pattern.compile("\"code\"\\s*:\\s*(\\d+)");
 
+  private final OwnerThreadDelivery delivery;
   private final OneShotReminderRepository reminders;
   private final ConversationRepository conversations;
   private final BotRepository bots;
@@ -78,7 +79,8 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
       WhatsappTemplateGateway templates,
       AiGateway ai,
       Clock clock,
-      IdGenerator ids) {
+      IdGenerator ids, OwnerThreadDelivery delivery) {
+    this.delivery = delivery;
     this.reminders = Objects.requireNonNull(reminders);
     this.conversations = Objects.requireNonNull(conversations);
     this.bots = Objects.requireNonNull(bots);
@@ -107,16 +109,20 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
         // dailyReminderEnabled governs the CUSTOMER reminder automation. The owner's own reminder
         // was scheduled with that gate waived (ScheduleReminderService), so it must be waived here
         // too — otherwise the row is stored, skipped every tick and never arrives (prod, 2026-09-02).
-        if (!convo.isOwnerAdmin() && !bot.dailyReminderEnabled()) continue;
+        if (!reminder.forOwner() && !bot.dailyReminderEnabled()) continue;
         // The dashboard owner thread needs no number.
-        if (bot.whatsappPhoneNumberId().isEmpty() && !OwnerThreadDelivery.isDashboard(convo)) {
-          continue;
-        }
+        if (reminder.forOwner() && !convo.isOwnerAdmin()) continue;
+        if (!reminder.forOwner() && (convo.channel() != ConversationChannel.WHATSAPP
+            || bot.whatsappPhoneNumberId().isEmpty()
+            || (convo.isOwnerAdmin() && delivery.lines().bound(bot, convo)))) continue;
+        var target = reminder.forOwner() ? delivery.lines().notificationTarget(bot, convo)
+            : Optional.of(convo);
+        if (target.isEmpty()) continue;
         // Menu-dish reminders are revalidated against the LIVE menu here: if the owner moved the
         // dish to another day (or dropped it) after scheduling, we reschedule/cancel instead of
         // firing stale content. readyToFire returns false in that case so we skip this tick.
         if (!readyToFire(bot, reminder, now)) continue;
-        if (deliver(bot, convo, reminder, now, approvedLanguages)) {
+        if (deliver(bot, target.get(), reminder, now, approvedLanguages)) {
           sent++;
         }
       } catch (RuntimeException ex) {
@@ -167,14 +173,15 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
     return false;
   }
 
-  private Optional<String> approvedLanguage(Bot bot, OneShotReminder reminder) {
+  private Optional<String> approvedLanguage(Bot bot, Conversation convo, OneShotReminder reminder) {
     String reason = "missing WABA";
-    Optional<String> wabaId = bot.whatsappBusinessAccountId();
+    Optional<String> wabaId = delivery.lines().waba(bot, convo);
     if (wabaId.isPresent()) {
       String language = EmailReplyAlerts.isEnglish(bot) ? "en" : "es";
       try {
         boolean approved = templates.listTemplates(wabaId.get()).stream()
             .anyMatch(t -> OwnerConversationAlerts.REMINDER_TEMPLATE_NAME.equals(t.name())
+                && OwnerThreadDelivery.fits(convo, t, 1)
                 && language.equals(t.language()) && "APPROVED".equals(t.status()));
         if (approved) {
           loggedHolds.remove(bot.id());
@@ -195,10 +202,11 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private boolean deliver(Bot bot, Conversation convo, OneShotReminder reminder, Instant now,
       Map<BotId, Optional<String>> approvedLanguages) {
     TemplateMessage template = null;
-    if (convo.isOwnerAdmin() && convo.channel() == ConversationChannel.WHATSAPP
-        && !convo.withinServiceWindow(now)) {
+    if (reminder.forOwner() && (convo.isManager() || convo.channel() == ConversationChannel.WHATSAPP)
+        && !delivery.reachable(bot, convo, now)) {
       Optional<String> language =
-          approvedLanguages.computeIfAbsent(bot.id(), ignored -> approvedLanguage(bot, reminder));
+          convo.isManager() ? approvedLanguage(bot, convo, reminder)
+              : approvedLanguages.computeIfAbsent(bot.id(), ignored -> approvedLanguage(bot, convo, reminder));
       if (language.isEmpty()) {
         return false;
       }
@@ -216,7 +224,7 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
   private boolean deliverUnscoped(Bot bot, Conversation convo, OneShotReminder reminder,
       Instant now, TemplateMessage template) {
     String text;
-    if (convo.isOwnerAdmin()) {
+    if (reminder.forOwner()) {
       // The owner's own reminder, delivered word for word. Two reasons not to run it through the
       // model: bot.personality() is the CUSTOMER persona, which must never reach an owner thread
       // (spec 2026-08-29-owner-admin-agent), and an owner who wrote "llamar a la clínica a las
@@ -248,8 +256,9 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
 
     // Owner threads: a proactive post. Customer threads: a bulk send, counted apart from replies.
     Message persisted = convo.appendAssistantMessage(MessageId.of(ids.newId()), text, now,
-        convo.isOwnerAdmin() ? MessageOrigin.PROACTIVE : MessageOrigin.BULK);
-    conversations.save(convo);
+        reminder.forOwner() ? MessageOrigin.PROACTIVE : MessageOrigin.BULK);
+    if (reminder.forOwner()) conversations.saveOwnerPost(convo);
+    else conversations.save(convo);
 
     // Mark fired BEFORE attempting the send. If the send fails, we still consume the schedule —
     // re-firing on the next tick would double-message the customer when WhatsApp recovers. The
@@ -259,8 +268,8 @@ public final class SendOneShotRemindersService implements SendOneShotRemindersUs
 
     String wamid;
     try {
-      wamid = convo.isOwnerAdmin()
-          ? OwnerThreadDelivery.send(whatsapp, bot, convo, text, template)
+      wamid = reminder.forOwner()
+          ? delivery.send(bot, convo, text, template)
           : whatsapp.sendText(bot.whatsappPhoneNumberId().orElseThrow(), convo.jid(), text);
     } catch (RuntimeException ex) {
       // A provider error can echo the payload, so only the class name and numeric codes are kept.

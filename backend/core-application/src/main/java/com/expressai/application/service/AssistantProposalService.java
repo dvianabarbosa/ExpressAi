@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.OwnerLines;
 import com.expressai.application.port.in.AssistantProposalUseCase;
 import com.expressai.application.port.in.ConfigureAutomationUseCase;
 import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
@@ -41,6 +42,7 @@ public class AssistantProposalService implements AssistantProposalUseCase {
 
   private static final Logger log = Logger.getLogger(AssistantProposalService.class.getName());
 
+  private final OwnerLines lines;
   private final BotRepository bots;
   private final AssistantProposalRepository proposals;
   private final BotKnowledgeEntryRepository entries;
@@ -57,7 +59,8 @@ public class AssistantProposalService implements AssistantProposalUseCase {
       BotKnowledgeEntryRepository entries, ExecuteOwnerActionUseCase ownerActions,
       ConfigureAutomationUseCase automations, ProposalDecisions decisions,
       ConversationRepository conversations, OwnerThreadMessenger messenger, IdGenerator ids,
-      Clock clock, UpdateBotSettingsUseCase settings) {
+      Clock clock, UpdateBotSettingsUseCase settings, OwnerLines lines) {
+    this.lines = lines;
     this.settings = Objects.requireNonNull(settings);
     this.bots = Objects.requireNonNull(bots);
     this.proposals = Objects.requireNonNull(proposals);
@@ -106,6 +109,11 @@ public class AssistantProposalService implements AssistantProposalUseCase {
     if (!proposals.decide(proposalId, Status.EXECUTING, now)) {
       throw new AssistantConflictException("proposal_decided", "That proposal was already decided.");
     }
+    return finish(bot, proposal, now);
+  }
+
+  private AssistantProposal finish(Bot bot, AssistantProposal proposal, Instant now) {
+    String proposalId = proposal.id();
     ExecuteOwnerActionUseCase.Outcome outcome = execute(bot, proposal, now);
     proposals.finish(proposalId, outcome.ran() ? Status.EXECUTED : Status.FAILED, clock.now());
     report(bot, proposal, outcome.message());
@@ -144,37 +152,63 @@ public class AssistantProposalService implements AssistantProposalUseCase {
   }
 
   @Override
-  public boolean settleWhatsapp(BotId botId, WhatsappJid sender, String proposalId, boolean approve) {
+  public boolean settleWhatsapp(BotId botId, WhatsappJid sender, String proposalId, boolean approve,
+      Instant verifiedAt) {
+    Runnable afterCommit = admitWhatsapp(botId, sender, proposalId, approve, verifiedAt);
+    if (afterCommit == null) return false;
+    afterCommit.run();
+    return true;
+  }
+
+  @Override
+  public Runnable admitWhatsapp(BotId botId, WhatsappJid sender, String proposalId, boolean approve,
+      Instant verifiedAt) {
+    if (verifiedAt == null) return null;
+    return lines.withBotLock(botId, () -> admit(botId, sender, proposalId, approve, verifiedAt));
+  }
+
+  private Runnable admit(BotId botId, WhatsappJid sender, String proposalId, boolean approve,
+      Instant verifiedAt) {
     Bot bot = bots.findById(botId).orElse(null);
-    if (bot == null || bot.inboundRelayOnly() || !bot.hasVerifiedAdminPhone()
-        || !sender.value().equals(bot.adminPhone().orElseThrow() + "@s.whatsapp.net")) {
-      return false;
+    if (bot == null || (!sender.isManager() && (bot.inboundRelayOnly()
+        || !bot.hasVerifiedAdminPhone()
+        || bot.adminPhoneVerifiedAt().filter(verifiedAt::equals).isEmpty()
+        || !sender.value().equals(bot.adminPhone().orElseThrow() + "@s.whatsapp.net")))) {
+      return null;
     }
     AssistantProposal proposal = proposals.findById(proposalId)
         .filter(p -> p.botId().equals(botId)).orElse(null);
-    if (proposal == null) return false;
+    if (proposal == null) return null;
     Conversation thread = conversations.findById(proposal.ownerConversationId())
-        .filter(c -> c.botId().equals(botId) && c.channel() == ConversationChannel.WHATSAPP
+        .filter(c -> c.botId().equals(botId) && (sender.isManager()
+            ? lines.manager(bot, c).filter(l -> verifiedAt.equals(l.verifiedAt())).isPresent()
+            : c.channel() == ConversationChannel.WHATSAPP)
             && c.isOwnerAdmin() && c.jid().equals(sender)).orElse(null);
-    if (thread == null) return false;
+    if (thread == null) return null;
 
     boolean en = "en".equalsIgnoreCase(bot.language());
+    boolean va = thread.isManager() && "va".equalsIgnoreCase(bot.language());
     String reply;
     try {
       if (approve) {
-        approve(bot, proposal, null); // Includes the outcome post.
-        return true;
+        Instant now = clock.now();
+        requireUnexpired(proposal, now);
+        if (!proposals.decide(proposalId, Status.EXECUTING, now)) {
+          throw new AssistantConflictException("proposal_decided", "That proposal was already decided.");
+        }
+        return () -> finish(bot, proposal, now);
       }
       decline(bot, proposal);
       reply = en ? "Proposal declined. Nothing changed."
+          : va ? "Proposta rebutjada. No ha canviat res."
           : "Propuesta rechazada. No se ha cambiado nada.";
     } catch (AssistantConflictException conflict) {
       reply = "proposal_expired".equals(conflict.code())
-          ? (en ? "That proposal expired." : "Esa propuesta ha caducado.")
-          : (en ? "Already decided." : "Ya se ha decidido.");
+          ? (en ? "That proposal expired." : va ? "La proposta ha caducat." : "Esa propuesta ha caducado.")
+          : (en ? "Already decided." : va ? "Ja s’ha decidit." : "Ya se ha decidido.");
     }
-    messenger.post(bot, thread, reply, clock.now(), false);
-    return true;
+    String message = reply;
+    return () -> messenger.post(bot, thread, message, clock.now(), false);
   }
 
   @Override

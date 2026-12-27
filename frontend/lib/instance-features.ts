@@ -12,6 +12,7 @@ export type InstanceFeatures = {
   objectStorage: boolean;
   platformMail: boolean;
   platformAi: { anthropic: boolean; openai: boolean; gemini: boolean };
+  managerWhatsapp?: boolean;
 };
 
 let cached: Promise<InstanceFeatures | null> | null = null;
@@ -30,18 +31,64 @@ function load(): Promise<InstanceFeatures | null> {
   return cached;
 }
 
-/** The instance's features, or null while loading or when they could not be read. A control is
- *  disabled only on an explicit `false`, so `features?.google === false` is the test to use. */
-export function useInstanceFeatures(): InstanceFeatures | null {
+function useInstanceFeaturesState(): {
+  features: InstanceFeatures | null;
+  loading: boolean;
+} {
   const [features, setFeatures] = useState<InstanceFeatures | null>(null);
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
     let live = true;
     load().then((f) => {
-      if (live) setFeatures(f);
+      if (live) {
+        setFeatures(f);
+        setLoading(false);
+      }
     });
     return () => {
       live = false;
     };
   }, []);
+
+  return { features, loading };
+}
+
+/** Whether owners link through the shared manager. `null` once loaded means nobody could say: the
+ *  per-assistant steps must not be offered then, because a server with a manager refuses them. */
+export function useSharedManager(): { shared: boolean | null; loading: boolean } {
+  const [state, setState] = useState<{ shared: boolean | null; loading: boolean }>({
+    shared: null,
+    loading: true,
+  });
+
+  useEffect(() => {
+    let live = true;
+    load()
+      .then((features) =>
+        features
+          ? !!features.managerWhatsapp
+          : fetch("/api/account/manager-link")
+              .then((res) => (res.ok ? res.json() : null))
+              .then((status) =>
+                typeof status?.available === "boolean" ? status.available : null,
+              ),
+      )
+      .catch(() => null)
+      .then((shared) => {
+        if (live) setState({ shared, loading: false });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return state;
+}
+
+/** The instance's features, or null while loading or when they could not be read. A control is
+ *  disabled only on an explicit `false`, so `features?.google === false` is the test to use. */
+export function useInstanceFeatures(): InstanceFeatures | null {
+  const { features } = useInstanceFeaturesState();
   return features;
 }

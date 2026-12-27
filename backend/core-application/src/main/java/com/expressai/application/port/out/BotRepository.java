@@ -65,4 +65,7 @@ public interface BotRepository {
   Bot save(Bot bot);
 
   void delete(BotId id);
+
+  /** Clear just the verified link observed during account migration. */
+  void clearAdminPhone(Bot expected);
 }

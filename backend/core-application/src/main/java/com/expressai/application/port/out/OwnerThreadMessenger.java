@@ -35,4 +35,12 @@ public interface OwnerThreadMessenger {
   /** Whether free-form text can reach the thread now: always on the dashboard, and on WhatsApp
    *  only with a number and inside the 24h window. */
   boolean reachable(Bot bot, Conversation ownerThread, Instant now);
+
+  /** Space reserved for the delivery-only assistant label. */
+  default int prefixLength(Bot bot, Conversation thread) {
+    return 0;
+  }
+
+  /** True only while this proposal is the latest send on the physical manager chat. */
+  boolean latestManagerProposal(Conversation thread, String proposalId);
 }

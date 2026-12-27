@@ -302,7 +302,7 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
     body.put("max_tokens", MAX_TOKENS);
     body.put("system", buildSystem(request.mode()));
     body.put("messages", buildMessages(request));
-    body.put("tools", buildTools(request.mode()));
+    body.put("tools", buildTools(request.mode(), request.manager()));
     if (!request.allowTools()) {
       body.put("tool_choice", Map.of("type", "none"));
     }
@@ -422,6 +422,10 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
    *  task never stages anything and never starts another task. Both end in the server-side web
    *  tools, capped per mode. */
   static List<Object> buildTools(Mode mode) {
+    return buildTools(mode, false);
+  }
+
+  static List<Object> buildTools(Mode mode, boolean manager) {
     List<Object> tools = new ArrayList<>();
     if (mode == Mode.WAKE) {
       tools.add(getBotOverviewTool());
@@ -494,7 +498,13 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
         "name", "cancel_background_task",
         "description", "Cancel the task that is queued or running for this owner.",
         "input_schema", Map.of("type", "object", "properties", Map.of())));
-    tools.add(Map.of(
+    if (manager) {
+      tools.add(Map.of(
+          "name", "show_assistant_picker",
+          "description", "Show the assistant list when asked to switch. Only the owner can "
+              + "choose. Do not claim to switch assistants or connect accounts.",
+          "input_schema", Map.of("type", "object", "properties", Map.of())));
+    } else tools.add(Map.of(
         "name", "offer_connection",
         "description", "Show the owner a Connect card for WhatsApp, Instagram or Google "
             + "(Calendar and Gmail) under your reply. It connects nothing: the owner finishes "

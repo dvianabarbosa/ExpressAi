@@ -33,6 +33,8 @@ public interface BotAdminLinkCodeRepository {
   /** The unexpired pending confirmation matching this token hash, if any. */
   Optional<PendingConfirmation> findPendingByTokenHash(String tokenHash, Instant now);
 
+  boolean consumePending(PendingConfirmation pending, String tokenHash, Instant now);
+
   void delete(BotId botId);
 
   record PendingConfirmation(BotId botId, String phoneDigits) {}

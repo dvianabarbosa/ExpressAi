@@ -122,4 +122,14 @@ class BotAdminLinkCodeRepositoryAdapterIT extends AbstractPostgresIntegrationTes
     assertThat(repo.findPendingByTokenHash("hash-d", T0)).isEmpty();
     assertThat(repo.isActiveCode(botId, "123456", T0)).isFalse();
   }
+
+  @Test void staleConfirmationCannotConsumeReplacement() {
+    repo.putPending(botId, "34670111222", "old", T0.plusSeconds(600));
+    var pending = repo.findPendingByTokenHash("old", T0).orElseThrow();
+    repo.put(botId, "654321", T0.plusSeconds(600));
+    repo.putPending(botId, "34670111222", "new", T0.plusSeconds(600));
+    assertThat(repo.consumePending(pending, "old", T0)).isFalse();
+    assertThat(repo.consumePending(pending, "new", T0)).isTrue();
+    assertThat(repo.consumePending(pending, "new", T0)).isFalse();
+  }
 }

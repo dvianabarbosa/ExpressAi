@@ -269,4 +269,25 @@ class ScheduleReminderServiceTest {
             new Command("conv-1", "2026-08-10T10:00", "Avisar", null)))
         .isInstanceOf(ConversationNotFoundException.class);
   }
+
+  @Test
+  void anOwnersCallSchedulesTheirOwnReminderAndAFormerAdminsStaysACustomers() {
+    for (String phone : new String[] {"34600000091", "34600000092"}) {
+      Bot bot = reminderBot();
+      bot.linkAdminPhone("34600000091", NOW.minusSeconds(3600));
+      Conversation thread = Conversation.start(CONVERSATION_ID, BOT_ID,
+          WhatsappJid.of(phone + "@s.whatsapp.net"), NOW.minusSeconds(3600));
+      thread.markOwnerAdmin();
+      when(conversations.findById(CONVERSATION_ID)).thenReturn(Optional.of(thread));
+      when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+      when(clock.now()).thenReturn(NOW);
+      when(ids.newId()).thenReturn("r-" + phone);
+
+      service().schedule(new Command(CONVERSATION_ID.value(), "2026-08-10T10:00", "Llamar", null));
+    }
+
+    ArgumentCaptor<OneShotReminder> saved = ArgumentCaptor.forClass(OneShotReminder.class);
+    verify(reminders, org.mockito.Mockito.times(2)).save(saved.capture());
+    assertThat(saved.getAllValues()).extracting(OneShotReminder::forOwner).containsExactly(true, false);
+  }
 }

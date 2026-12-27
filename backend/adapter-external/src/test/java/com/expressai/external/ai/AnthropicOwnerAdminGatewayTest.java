@@ -586,4 +586,15 @@ class AnthropicOwnerAdminGatewayTest {
             "preview_instructions", "proposalId", "examples", "notification email")
         .doesNotContain("change core bot settings");
   }
+
+  @Test void onlyManagerChatCanShowThePickerAndItCannotOfferConnections() {
+    assertThat(namesOf(AnthropicOwnerAdminGateway.buildTools(Mode.CHAT, true)))
+        .contains("show_assistant_picker").doesNotContain("offer_connection");
+    for (Mode mode : Mode.values()) {
+      assertThat(namesOf(AnthropicOwnerAdminGateway.buildTools(mode)))
+          .doesNotContain("show_assistant_picker");
+    }
+    assertThat(OwnerActionPolicy.level("show_assistant_picker"))
+        .contains(OwnerActionPolicy.Level.DIRECT);
+  }
 }

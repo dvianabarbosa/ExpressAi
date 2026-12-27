@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
@@ -20,11 +19,9 @@ public class PendingAiTurnRepositoryAdapter implements PendingAiTurnRepository {
     this.jpa = jpa;
   }
 
-  /** REQUIRES_NEW for the same reason the old media claim used it: ingest() is deliberately
-   *  non-transactional (it makes LLM, S3 and WhatsApp calls), so this write needs a transaction
-   *  of its own and must commit immediately rather than joining a caller's. */
+  /** Join manager ingest so the claim, bubble and queue entry commit together. */
   @Override
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  @Transactional
   public void enqueue(
       ConversationId id, BotId botId, Instant now, Duration idle, Duration max) {
     jpa.enqueue(

@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.enums.ConversationChannel;
 import com.expressai.application.port.in.AnnounceChannelUseCase;
 import com.expressai.application.port.in.OnboardCoexistenceNumberUseCase;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 @Service
 public final class OnboardCoexistenceNumberService implements OnboardCoexistenceNumberUseCase {
 
+  private final ManagerNumber manager;
   private final BotRepository bots;
   private final MetaEmbeddedSignupClient embeddedSignup;
   private final WabaAppSubscriptionGateway subscription;
@@ -30,7 +32,8 @@ public final class OnboardCoexistenceNumberService implements OnboardCoexistence
       WabaAppSubscriptionGateway subscription,
       Clock clock,
       ProvisionVoicemailUseCase provisionVoicemail,
-      AnnounceChannelUseCase announceChannel) {
+      AnnounceChannelUseCase announceChannel, ManagerNumber manager) {
+    this.manager = manager;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.embeddedSignup = Objects.requireNonNull(embeddedSignup, "embeddedSignup");
     this.subscription = Objects.requireNonNull(subscription, "subscription");
@@ -44,6 +47,7 @@ public final class OnboardCoexistenceNumberService implements OnboardCoexistence
     Bot bot = bots.findById(command.botId())
         .orElseThrow(() -> new BotNotFoundException(command.botId()));
     bot.assertOwnedBy(command.ownerId());
+    manager.requireAssistantNumber(command.phoneNumberId(), bot.id());
 
     // Idempotency: this number is already attached to THIS bot in coexistence mode → no-op. The
     // embedded-signup code is single-use, so we must not try to exchange it again on a retry.

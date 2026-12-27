@@ -1,5 +1,6 @@
 package com.expressai.web.webhook;
 
+import com.expressai.application.port.in.ManagerMessagesUseCase;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -48,6 +49,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class WabaWebhookControllerTest {
 
   @Autowired MockMvc mvc;
+  @MockitoBean ManagerMessagesUseCase manager;
 
   @MockitoBean IngestIncomingWhatsappMessageUseCase ingest;
   @MockitoBean com.expressai.application.port.in.IngestOwnerEchoUseCase ingestOwnerEcho;

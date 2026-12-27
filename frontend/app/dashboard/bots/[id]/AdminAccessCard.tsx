@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useLanguage, pick } from "@/lib/language-context";
+import { useSharedManager } from "@/lib/instance-features";
+import ManagerAccessCard from "@/app/dashboard/ManagerAccessCard";
 
 interface LinkStatus {
   linked: boolean;
@@ -53,6 +55,8 @@ const COPY = {
     codeExpired: "This code has expired. If you already sent it, check your email.",
     newCode: "Get a new code",
     ask: "Ask about your business",
+    accountLinksNote: "New WhatsApp links are now made to your whole account.",
+    accountLinkText: "Manage in Account",
   },
   es: {
     title: "Acceso admin por WhatsApp",
@@ -83,6 +87,8 @@ const COPY = {
     codeExpired: "Este código ha caducado. Si ya lo enviaste, revisa tu email.",
     newCode: "Obtener otro código",
     ask: "Pregunta por tu negocio",
+    accountLinksNote: "Las nuevas vinculaciones de WhatsApp ahora se hacen para toda la cuenta.",
+    accountLinkText: "Gestionar en Cuenta",
   },
   va: {
     title: "Accés admin per WhatsApp",
@@ -113,6 +119,8 @@ const COPY = {
     codeExpired: "Este codi ha caducat. Si ja l'has enviat, revisa el teu email.",
     newCode: "Obtindre un altre codi",
     ask: "Pregunta pel teu negoci",
+    accountLinksNote: "Les noves vinculacions de WhatsApp ara es fan per a tot el compte.",
+    accountLinkText: "Gestionar en Compte",
   },
 };
 
@@ -127,6 +135,7 @@ export default function AdminAccessCard({
 }) {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
+  const { shared, loading: featuresLoading } = useSharedManager();
   const [status, setStatus] = useState<LinkStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -220,6 +229,35 @@ export default function AdminAccessCard({
     }
   }
 
+  if (!error && (featuresLoading || !status)) {
+    return (
+      <div className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
+        <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{c.title}</p>
+        <p className="mt-4 text-sm text-zinc-500 dark:text-zinc-400" role="status">
+          {c.loading}
+        </p>
+      </div>
+    );
+  }
+
+  // Unknown, so neither way of linking can be offered. An existing link can still be managed.
+  if (shared === null && !featuresLoading && !status?.linked) {
+    return (
+      <div className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
+        <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{c.title}</p>
+        <p className="mt-4 text-sm text-red-600 dark:text-red-400" role="alert">{c.error}</p>
+      </div>
+    );
+  }
+
+  if (shared && status && !status.linked) {
+    return (
+      <div className="mt-6">
+        <ManagerAccessCard />
+      </div>
+    );
+  }
+
   const blocked = !status
     ? null
     : !status.whatsappConnected
@@ -232,9 +270,9 @@ export default function AdminAccessCard({
   const assistantDigits = whatsappNumber?.replace(/\D/g, "") ?? "";
 
   const primaryBtn =
-    "inline-block bg-[#25D366] text-[#052e16] text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#1ebe5d] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:opacity-50";
+    "inline-flex items-center justify-center min-h-[40px] bg-[#25D366] text-[#052e16] text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#1ebe5d] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:opacity-50";
   const secondaryBtn =
-    "border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-medium px-4 py-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] disabled:opacity-50";
+    "inline-flex items-center justify-center min-h-[40px] border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-medium px-4 py-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] disabled:opacity-50";
 
   return (
     <div className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
@@ -243,10 +281,10 @@ export default function AdminAccessCard({
         <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{c.explainer}</p>
       )}
 
-      {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{c.error}</p>}
+      {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400" role="alert">{c.error}</p>}
 
       {!status && !error && (
-        <p className="mt-4 text-sm text-zinc-500 dark:text-zinc-400">{c.loading}</p>
+        <p className="mt-4 text-sm text-zinc-500 dark:text-zinc-400" role="status">{c.loading}</p>
       )}
 
       {status?.linked && (
@@ -274,6 +312,19 @@ export default function AdminAccessCard({
           )}
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{c.resetContextNote}</p>
           <p className="text-xs text-zinc-400 dark:text-zinc-500">{c.unlinkNote}</p>
+
+          {shared && (
+            <p className="pt-2 text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-100 dark:border-zinc-800">
+              {c.accountLinksNote}{" "}
+              <Link
+                href="/dashboard/account"
+                className="text-green-700 hover:underline dark:text-[#25D366] font-medium"
+              >
+                {c.accountLinkText}
+              </Link>
+              .
+            </p>
+          )}
         </div>
       )}
 

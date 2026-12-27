@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.port.in.OnboardCoexistenceNumberUseCase.Command;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
@@ -45,7 +46,7 @@ class OnboardCoexistenceNumberServiceTest {
   @BeforeEach
   void setUp() {
     service = new OnboardCoexistenceNumberService(
-        bots, embeddedSignup, subscription, clock, provisionVoicemail, announceChannel);
+        bots, embeddedSignup, subscription, clock, provisionVoicemail, announceChannel, OwnerFixtures.OFF);
   }
 
   // ── Voicemail follows the number (2026-09-05) ────────────────────────────
@@ -160,6 +161,16 @@ class OnboardCoexistenceNumberServiceTest {
 
     verifyNoInteractions(embeddedSignup, subscription);
     org.mockito.Mockito.verifyNoInteractions(announceChannel);
+  }
+
+  @Test
+  void refusesManagerNumber() {
+    service = new OnboardCoexistenceNumberService(
+        bots, embeddedSignup, subscription, clock, provisionVoicemail, announceChannel, new ManagerNumber(cmd().phoneNumberId(), "34555", ""));
+    when(bots.findById(BOT)).thenReturn(java.util.Optional.of(draftBot()));
+    assertThatThrownBy(() -> service.onboard(cmd()))
+        .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
+    verify(bots, never()).save(any());
   }
 
   @Test

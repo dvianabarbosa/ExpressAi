@@ -388,7 +388,40 @@ any path has already closed the leg.
 
 OpenSpec change `openspec/changes/owner-manager-on-whatsapp/`.
 
-**Admin access is per assistant** (`bots.admin_phone`). The same `OwnerAgentService` runs the
+### Shared WhatsApp manager
+
+OpenSpec change `openspec/changes/manager-own-number/`. See
+[operator setup and template parameters](docs/self-hosting/configuration.md#shared-whatsapp-manager).
+`MANAGER_WHATSAPP_PHONE_NUMBER_ID` and `MANAGER_WHATSAPP_NUMBER` enable the account path together.
+The optional `MANAGER_WHATSAPP_WABA_ID` is read only for approved templates. No assistant may
+attach this number, except the one in `MANAGER_WHATSAPP_ASSISTANT_ID`: it answers every phone that is
+not linked (`ManagerMessagesService.receive` returns false and marks nothing as processed). Both required values empty keeps the per-assistant flow below.
+
+`ManagerLinkService` uses the session user for `/api/account/manager-link`. V4 stores only SHA-256
+hashes of the ten-character code and random confirmation token. The code claim rolls back on mail
+failure. Public GET previews and POST consumes `/api/manager-link/confirm/{token}`. Only login mail
+receives the token. Never log the URL, sender or message. The phone is unique across accounts.
+Confirmation tears down matching legacy links in that account. Different phones keep their links.
+Unlink and replacement clear only the departing manager's threads, reminders, tasks and proposals.
+
+`WabaWebhookController` intercepts the reserved ID ahead of relay, catalog and customer ingest.
+`ManagerMessagesService` deduplicates, resolves identity by sender and validates ownership. Unknown
+phones get hourly bilingual help. A choice atomically claims one held question within ten minutes.
+`/bots` or `/asistentes` and the manager-only DIRECT tool `show_assistant_picker` display the list.
+Only a phone choice or unique name switches. `/reset` affects the selected thread. `/unlink` or
+`/desvincular` removes the account link. Voice requires a selection and spend attribution first.
+Approval buttons follow the original proposal even after a switch. Connect cards stay on dashboard.
+
+`MANAGER` is a hidden `OWNER_ADMIN` thread per assistant and sender, addressed as
+`<digits>@manager`. Never parse this JID as E.164. The burst worker and inline router must drop
+revoked turns. `OwnerLines.live` prefers the existing assistant phone for alerts, otherwise it
+opens the account thread. The window comes from `account_manager_links.last_inbound_at`.
+`OwnerThreadDelivery` alone converts the address for Meta and prefixes multi-assistant replies.
+Store the original text. Supervisor wakes and briefs remain on dashboard.
+
+### Per-assistant links
+
+**By default, admin access is per assistant** (`bots.admin_phone`). The same `OwnerAgentService` runs the
 dashboard and linked WhatsApp threads. `BotAdminLinkService` issues a ten-minute code when
 WhatsApp is connected, relay-only mode is off and platform mail is available (`MAIL_FROM`).
 Text it from a different number. Codes are matched per bot and can repeat across bots. Five

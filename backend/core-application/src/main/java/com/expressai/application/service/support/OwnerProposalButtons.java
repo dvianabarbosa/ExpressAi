@@ -67,10 +67,14 @@ public class OwnerProposalButtons {
   /** A typed answer counts only for something the owner has been shown: the proposal is stored
    *  before the turn that sends it has finished. Not once the assistant has said something else
    *  since: a YES then may be answering that. */
-  public boolean wasShown(AssistantProposal proposal, Conversation thread) {
+  public boolean wasShown(AssistantProposal proposal, Conversation thread, Instant providerTime) {
+    Instant now = clock.now();
+    if (providerTime == null || providerTime.isAfter(now)
+        || providerTime.isBefore(now.minusSeconds(5))) return false;
     Shown last = shown.get(proposal.id());
     return last != null
-        && !clock.now().isBefore(last.at().plus(READING_TIME.multipliedBy(last.messages())))
+        && (!thread.isManager() || messenger.latestManagerProposal(thread, proposal.id()))
+        && !providerTime.isBefore(last.at().plus(READING_TIME.multipliedBy(last.messages())))
         && last.saidBefore().containsAll(assistantMessages(thread));
   }
 
@@ -85,11 +89,13 @@ public class OwnerProposalButtons {
   public void remindAfterVoice(Bot bot, Conversation thread) {
     messenger.post(bot, thread, "en".equalsIgnoreCase(bot.language())
         ? "Please use the buttons on the proposal to approve or decline it."
+        : thread.isManager() && "va".equalsIgnoreCase(bot.language())
+            ? "Usa els botons de la proposta per a aprovar-la o rebutjar-la."
         : "Usa los botones de la propuesta para aprobarla o rechazarla.", clock.now(), false);
   }
 
   public void show(Bot bot, Conversation thread, Collection<AssistantProposal> proposals) {
-    if (thread.channel() != ConversationChannel.WHATSAPP) return;
+    if (!thread.isManager() && thread.channel() != ConversationChannel.WHATSAPP) return;
     boolean en = "en".equalsIgnoreCase(bot.language());
     boolean va = "va".equalsIgnoreCase(bot.language());
     for (AssistantProposal proposal : proposals) {
@@ -99,10 +105,11 @@ public class OwnerProposalButtons {
       try {
         int messages = 1;
         String body = proposal.summary();
-        if (body.codePointCount(0, body.length()) > WhatsappGateway.BUTTON_BODY_LIMIT) {
+        int reserved = messenger.prefixLength(bot, thread);
+        if ((thread.isManager() ? body.length() : body.codePointCount(0, body.length())) + reserved > WhatsappGateway.BUTTON_BODY_LIMIT) {
           // A normal WhatsApp text holds 4096 characters. Never split a surrogate pair.
           for (int start = 0; start < body.length();) {
-            int end = Math.min(start + 4096, body.length());
+            int end = Math.min(start + 4096 - reserved, body.length());
             if (end < body.length() && Character.isHighSurrogate(body.charAt(end - 1))) end--;
             sent(messenger.send(bot, thread, body.substring(start, end)));
             messages++;
@@ -120,6 +127,7 @@ public class OwnerProposalButtons {
           try {
             messenger.post(bot, thread, en
                 ? "I couldn't ask for approval. I cancelled that proposal."
+                : va && thread.isManager() ? "No he pogut demanar aprovació. He cancel·lat la proposta."
                 : "No he podido pedirte aprobación. He cancelado esa propuesta.", clock.now(), false);
           } catch (RuntimeException unavailable) {
             // Still try the other proposals in this turn.

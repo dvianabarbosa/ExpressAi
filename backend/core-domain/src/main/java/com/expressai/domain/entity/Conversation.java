@@ -98,6 +98,9 @@ public final class Conversation {
    *  Null means the bot knows nothing yet. Survives {@link #recordCompletedOrder}'s checkpoint
    *  (that is the point of it) and is cleared by {@link #resetAiContext}. */
   private CustomerMemory customerMemory;
+  private boolean memoryEdited;
+
+  public boolean memoryEdited() { return memoryEdited; }
   /** When the counterpart last <em>called</em> us on WhatsApp, if ever. Tracked separately from
    *  the message history because a call leaves no {@code USER} message behind, yet Meta treats it
    *  exactly like an inbound message for the purposes of the 24-hour customer service window —
@@ -386,6 +389,27 @@ public final class Conversation {
     List<Message> visible = contextCheckpointAt == null
         ? messages
         : messages.stream().filter(m -> m.createdAt().isAfter(contextCheckpointAt)).toList();
+    if (isOwnerAdmin()) {
+      // Notifications neither close the user burst nor spend its context budget.
+      List<Message> recent = new ArrayList<>();
+      int proactive = 0;
+      int ordinary = 0;
+      boolean tail = true;
+      for (int i = visible.size() - 1; i >= 0; i--) {
+        Message message = visible.get(i);
+        MessageOrigin origin = message.origin().orElse(null);
+        if (origin == MessageOrigin.WEB_REPLY) continue;
+        if (origin == MessageOrigin.PROACTIVE) {
+          if (proactive++ >= limit) continue;
+        } else {
+          tail &= message.role() == MessageRole.USER;
+          if (!tail && ordinary++ >= limit) continue;
+        }
+        recent.add(message);
+      }
+      Collections.reverse(recent);
+      return List.copyOf(recent);
+    }
     int from = Math.max(0, visible.size() - limit);
     return List.copyOf(visible.subList(from, visible.size()));
   }
@@ -741,6 +765,7 @@ public final class Conversation {
     CustomerMemory.Change change = current.remember(key, value, now);
     this.customerMemory = change.memory().hasFacts() ? change.memory() : null;
     if (change.outcome() != CustomerMemory.Outcome.NOTHING_TO_FORGET) {
+      memoryEdited = true;
       this.updatedAt = now;
     }
     return change;
@@ -751,6 +776,7 @@ public final class Conversation {
    *  thread is not customer activity and must not re-sort the list. An empty memory is stored as
    *  null so "nothing remembered" has one representation. */
   public void replaceCustomerMemory(CustomerMemory memory) {
+    memoryEdited = true;
     this.customerMemory = memory == null || !memory.hasFacts() ? null : memory;
   }
 
@@ -864,4 +890,17 @@ public final class Conversation {
   public List<Message> messages() { return List.copyOf(messages); }
   public Instant createdAt() { return createdAt; }
   public Instant updatedAt() { return updatedAt; }
+
+  public static Conversation startManager(
+      ConversationId id, BotId botId, WhatsappJid jid, Instant now) {
+    if (!jid.isManager()) throw new IllegalArgumentException("manager jid required");
+    Conversation thread = new Conversation(id, botId, jid, now);
+    thread.channel = ConversationChannel.MANAGER;
+    thread.kind = ConversationKind.OWNER_ADMIN;
+    return thread;
+  }
+
+  public boolean isManager() {
+    return channel == ConversationChannel.MANAGER;
+  }
 }

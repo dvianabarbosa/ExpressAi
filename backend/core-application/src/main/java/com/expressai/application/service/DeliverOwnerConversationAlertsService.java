@@ -1,15 +1,14 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.application.port.in.DeliverOwnerConversationAlertsUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.OwnerConversationEventRepository;
-import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
-import com.expressai.application.service.support.OwnerThreads;
 import com.expressai.application.service.support.EmailReplyAlerts;
 import com.expressai.application.service.support.OwnerConversationAlerts;
 import com.expressai.domain.entity.Bot;
@@ -18,6 +17,7 @@ import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.OwnerConversationEvent;
 import com.expressai.domain.entity.OwnerConversationEvent.Kind;
 import com.expressai.domain.entity.OwnerConversationEvent.Outcome;
+import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.MessageId;
 import java.time.Duration;
@@ -45,7 +45,7 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
   private final OwnerConversationEventRepository events;
   private final BotRepository bots;
   private final ConversationRepository conversations;
-  private final WhatsappGateway whatsapp;
+  private final OwnerThreadDelivery delivery;
   private final WhatsappTemplateGateway templates;
   private final IdGenerator ids;
   private final Clock clock;
@@ -54,14 +54,14 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
       OwnerConversationEventRepository events,
       BotRepository bots,
       ConversationRepository conversations,
-      WhatsappGateway whatsapp,
+      OwnerThreadDelivery delivery,
       WhatsappTemplateGateway templates,
       IdGenerator ids,
       Clock clock) {
     this.events = Objects.requireNonNull(events, "events");
     this.bots = Objects.requireNonNull(bots, "bots");
     this.conversations = Objects.requireNonNull(conversations, "conversations");
-    this.whatsapp = Objects.requireNonNull(whatsapp, "whatsapp");
+    this.delivery = Objects.requireNonNull(delivery);
     this.templates = Objects.requireNonNull(templates, "templates");
     this.ids = Objects.requireNonNull(ids, "ids");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -88,7 +88,7 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
         List<OwnerConversationEvent> pending = new ArrayList<>(events.findPendingByBot(botId));
         expired += expireStale(pending, now);
         Optional<Conversation> thread =
-            OwnerThreads.livePhone(conversations, bot);
+            delivery.lines().live(bot);
         if (thread.isEmpty()) {
           continue; // nowhere to deliver; stale rows were just expired above, fresh ones wait for a thread
         }
@@ -96,9 +96,9 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
         if (pending.isEmpty() || !due(pending, now)) {
           continue;
         }
-        Branch branch = thread.get().withinServiceWindow(now)
+        Branch branch = delivery.reachable(bot, thread.get(), now)
             ? Branch.FREE_FORM
-            : templateApproved(bot) ? Branch.TEMPLATE : Branch.HELD;
+            : templateApproved(bot, thread.get()) ? Branch.TEMPLATE : Branch.HELD;
         switch (deliver(bot, thread.get(), pending, branch, now)) {
           case SENT -> sent++;
           case HELD -> held++;
@@ -157,8 +157,7 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
 
   private DeliveryOutcome deliver(Bot bot, Conversation thread,
       List<OwnerConversationEvent> pending, Branch branch, Instant now) {
-    Optional<String> phoneNumberId = bot.whatsappPhoneNumberId();
-    if (branch == Branch.HELD || phoneNumberId.isEmpty()) {
+    if (branch == Branch.HELD || !delivery.lines().bound(bot, thread)) {
       return DeliveryOutcome.HELD;
     }
     List<OwnerConversationEvent> claimed = new ArrayList<>();
@@ -172,12 +171,12 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
     }
     List<String> ids = claimed.stream().map(OwnerConversationEvent::id).toList();
     try {
-      String text = OwnerConversationAlerts.digest(bot, claimed, now);
-      Message persisted = thread.appendAssistantMessage(MessageId.of(this.ids.newId()), text, now);
-      conversations.save(thread);
+      String text = OwnerConversationAlerts.digest(bot, claimed, now, thread.isManager());
+      Message persisted = thread.appendAssistantMessage(MessageId.of(this.ids.newId()), text, now, MessageOrigin.PROACTIVE);
+      conversations.saveOwnerPost(thread);
       String wamid = branch == Branch.FREE_FORM
-          ? whatsapp.sendText(phoneNumberId.get(), thread.jid(), text)
-          : whatsapp.sendTemplate(phoneNumberId.get(), thread.jid(),
+          ? delivery.send(bot, thread, text)
+          : delivery.send(bot, thread, text,
               new TemplateMessage(OwnerConversationAlerts.TEMPLATE_NAME, templateLanguage(bot),
                   List.of(), OwnerConversationAlerts.templateParams(claimed)));
       if (wamid != null) {
@@ -192,14 +191,15 @@ public class DeliverOwnerConversationAlertsService implements DeliverOwnerConver
     }
   }
 
-  private boolean templateApproved(Bot bot) {
-    Optional<String> wabaId = bot.whatsappBusinessAccountId();
+  private boolean templateApproved(Bot bot, Conversation thread) {
+    Optional<String> wabaId = delivery.lines().waba(bot, thread);
     if (wabaId.isEmpty()) {
       return false;
     }
     String language = templateLanguage(bot);
     return templates.listTemplates(wabaId.get()).stream().anyMatch(t ->
         OwnerConversationAlerts.TEMPLATE_NAME.equals(t.name())
+            && OwnerThreadDelivery.fits(thread, t, 3)
             && language.equals(t.language())
             && APPROVED_STATUS.equals(t.status()));
   }

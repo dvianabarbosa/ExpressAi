@@ -13,5 +13,7 @@ public enum MessageOrigin {
   CALL_LOG,
   /** The note a handoff writes into the thread. It is stored as a USER message but the customer
    *  did not type it, and only this mark (never the text) makes it a handoff. */
-  HANDOFF
+  HANDOFF,
+  /** Owner reply destined only for the quoted website chat. */
+  WEB_REPLY
 }

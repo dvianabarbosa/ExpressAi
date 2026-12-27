@@ -36,7 +36,7 @@ class CheckWabaSubscriptionsServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new CheckWabaSubscriptionsService(bots, subscription);
+    service = new CheckWabaSubscriptionsService(bots, subscription, OwnerFixtures.OFF, org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class));
   }
 
   private static Bot connected(String id, String wabaId) {

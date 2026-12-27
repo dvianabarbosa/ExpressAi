@@ -35,4 +35,6 @@ public interface OwnerSentEmailRepository {
    *  this INSTEAD of {@code OwnerSentEmail.markNotified} + {@code save}, and must skip the send
    *  entirely when it returns {@code false} — the row is already someone else's to deliver. */
   boolean tryMarkNotified(String messageId, Instant at);
+
+  List<BotId> botIdsWithHeldReplies();
 }

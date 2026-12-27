@@ -48,6 +48,7 @@ public final class BurstTail {
    *  milliseconds later than the reply that closed the previous tail, so nothing real is traded
    *  away. */
   public static Turn split(List<Message> all) {
+    all = all.stream().filter(m -> m.origin().orElse(null) != MessageOrigin.WEB_REPLY).toList();
     // A proactive post (owner threads only) answers nothing: split as if it were not there, then
     // hand it back as context.
     List<Message> proactive = all.stream().filter(BurstTail::isProactive).toList();

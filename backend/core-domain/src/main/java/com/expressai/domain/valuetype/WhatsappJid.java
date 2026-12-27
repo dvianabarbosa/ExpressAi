@@ -25,6 +25,7 @@ public final class WhatsappJid {
   private static final String GROUP_SUFFIX = "@g.us";
   private static final String INSTAGRAM_SUFFIX = "@instagram";
   private static final String WEB_SUFFIX = "@web";
+  private static final String MANAGER_SUFFIX = "@manager";
   private static final String DASHBOARD_SUFFIX = "@dashboard";
 
   private final String value;
@@ -40,6 +41,9 @@ public final class WhatsappJid {
     String trimmed = raw.trim();
     if (trimmed.isEmpty()) {
       throw new IllegalArgumentException("jid must not be blank");
+    }
+    if (trimmed.endsWith(MANAGER_SUFFIX)) {
+      return ofManager(trimmed.substring(0, trimmed.length() - MANAGER_SUFFIX.length()));
     }
     if (!trimmed.endsWith(INDIVIDUAL_SUFFIX)
         && !trimmed.endsWith(GROUP_SUFFIX)
@@ -124,6 +128,7 @@ public final class WhatsappJid {
    *     phone number)
    */
   public E164Phone toE164() {
+    if (isManager()) throw new IllegalStateException("manager jid is synthetic");
     if (isGroup()) {
       throw new IllegalStateException("group jid has no E.164 representation: " + value);
     }
@@ -155,5 +160,16 @@ public final class WhatsappJid {
   @Override
   public String toString() {
     return value;
+  }
+
+  public static WhatsappJid ofManager(String digits) {
+    if (digits == null || !digits.matches("[1-9][0-9]{1,14}")) {
+      throw new IllegalArgumentException("invalid manager sender");
+    }
+    return new WhatsappJid(digits + MANAGER_SUFFIX);
+  }
+
+  public boolean isManager() {
+    return value.endsWith(MANAGER_SUFFIX);
   }
 }

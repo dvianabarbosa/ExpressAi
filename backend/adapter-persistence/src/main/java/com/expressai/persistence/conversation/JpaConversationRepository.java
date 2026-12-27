@@ -1,5 +1,6 @@
 package com.expressai.persistence.conversation;
 
+import com.expressai.domain.valuetype.CustomerMemory;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +24,7 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
    *  checks as {@code Bot.hasVerifiedAdminPhone} — and the number is compared as the jid's
    *  digits before {@code @}. Every dashboard-facing read here builds on it, so the list, the
    *  {@code /bot} resume-all and the bot card's paused badge can never disagree. */
-  String VISIBLE_TO_OWNER = " c.hiddenAt IS NULL AND c.channel <> 'DASHBOARD'"
+  String VISIBLE_TO_OWNER = " c.hiddenAt IS NULL AND c.channel NOT IN ('DASHBOARD', 'MANAGER')"
       + " AND (c.kind <> 'OWNER_ADMIN' OR NOT EXISTS ("
       + "SELECT 1 FROM BotJpaEntity b WHERE b.id = c.botId"
       + " AND b.adminPhone IS NOT NULL AND b.adminPhoneVerifiedAt IS NOT NULL"
@@ -43,7 +44,7 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
    *  alerts, web chat relay, unlink teardown) means the owner's PHONE thread. The dashboard
    *  thread is looked up by its jid instead. */
   @Query("SELECT c FROM ConversationJpaEntity c WHERE c.botId = :botId AND c.kind = :kind"
-      + " AND c.channel <> 'DASHBOARD' ORDER BY c.updatedAt DESC")
+      + " AND c.channel NOT IN ('DASHBOARD', 'MANAGER') ORDER BY c.updatedAt DESC")
   List<ConversationJpaEntity> findPhoneThreadsByKind(
       @Param("botId") String botId, @Param("kind") String kind);
 
@@ -70,11 +71,12 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
       + " GROUP BY c.botId")
   List<Object[]> countPausedVisibleByBotIds(@Param("botIds") List<String> botIds);
 
-  /** The unlink teardown's write: two columns, nothing else (see
+  /** The unlink teardown clears private memory and checkpoints the transcript (see
    *  {@code ConversationRepository.checkpointAndMarkRead}). */
-  @Modifying(clearAutomatically = true)
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Transactional
   @Query("UPDATE ConversationJpaEntity c SET c.contextCheckpointAt = :at, c.ownerLastReadAt = :at"
+      + ", c.customerMemory = NULL"
       + " WHERE c.id = :id")
   int checkpointAndMarkRead(@Param("id") String id, @Param("at") Instant at);
 
@@ -103,7 +105,7 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
   /** Compare-and-set: exactly one caller flips NULL to {@code at}; the count says who won. */
   @Modifying(clearAutomatically = true)
   @Transactional
-  @Query("UPDATE ConversationJpaEntity c SET c.ownerGreetedAt = :at"
+  @Query("UPDATE ConversationJpaEntity c SET c.ownerGreetedAt = :at, c.ownerReadAt = :at"
       + " WHERE c.id = :id AND c.ownerGreetedAt IS NULL")
   int claimOwnerGreeting(@Param("id") String id, @Param("at") Instant at);
 
@@ -159,4 +161,22 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
       nativeQuery = true)
   List<Object[]> findRecentActivity(
       @Param("botId") String botId, @Param("since") Instant since, @Param("limit") int limit);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Transactional
+  @Query("UPDATE ConversationJpaEntity c SET c.customerMemory = NULL"
+      + " WHERE c.channel = 'MANAGER' AND c.id = :id")
+  int clearManagerMemory(@Param("id") String id);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("UPDATE ConversationJpaEntity c SET c.updatedAt = "
+      + "CASE WHEN c.updatedAt < :at THEN :at ELSE c.updatedAt END "
+      + "WHERE c.id = :id AND c.kind = 'OWNER_ADMIN'")
+  int touchOwner(@Param("id") String id, @Param("at") Instant at);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("UPDATE ConversationJpaEntity c SET c.customerMemory = :memory WHERE c.id = :id "
+      + "AND c.contextCheckpointAt IS NOT DISTINCT FROM :checkpoint")
+  int editOwnerMemory(@Param("id") String id, @Param("checkpoint") Instant checkpoint,
+      @Param("memory") CustomerMemory memory);
 }

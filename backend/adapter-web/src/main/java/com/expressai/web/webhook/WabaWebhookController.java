@@ -1,5 +1,6 @@
 package com.expressai.web.webhook;
 
+import com.expressai.application.port.in.ManagerMessagesUseCase;
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase;
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.AudioPayload;
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.ButtonReply;
@@ -60,6 +61,7 @@ public class WabaWebhookController {
   private static final String HMAC_ALGORITHM = "HmacSHA256";
   private static final String SIGNATURE_PREFIX = "sha256=";
 
+  private final ManagerMessagesUseCase manager;
   private final IngestIncomingWhatsappMessageUseCase ingest;
   private final IngestOwnerEchoUseCase ingestOwnerEcho;
   private final ImportConversationHistoryUseCase importHistory;
@@ -79,7 +81,8 @@ public class WabaWebhookController {
       ObjectMapper objectMapper,
       @Value("${expressai.whatsapp.waba.verify-token}") String verifyToken,
       @Value("${expressai.whatsapp.waba.app-secret}") String appSecret,
-      SyncPhoneContactsUseCase syncPhoneContacts) {
+      SyncPhoneContactsUseCase syncPhoneContacts, ManagerMessagesUseCase manager) {
+    this.manager = manager;
     this.ingest = ingest;
     this.ingestOwnerEcho = ingestOwnerEcho;
     this.importHistory = importHistory;
@@ -123,7 +126,7 @@ public class WabaWebhookController {
       WebhookEnvelope envelope = objectMapper.readValue(rawBody, WebhookEnvelope.class);
       dispatch(envelope);
     } catch (RuntimeException | IOException e) {
-      // Always return 200 so Meta does not retry indefinitely; we log the failure and move on.
+      // Signed requests are acknowledged even when an item needs a local retry.
       log.warn("[WABA Webhook] failed to dispatch payload", e);
     }
     return Map.of("ok", true);
@@ -140,12 +143,32 @@ public class WabaWebhookController {
         ChangeValue value = change.value;
         String phoneNumberId = value.metadata == null ? null : value.metadata.phone_number_id;
         String displayPhone = value.metadata == null ? null : value.metadata.display_phone_number;
+        boolean reserved = manager.matches(phoneNumberId);
+        if (reserved && entry.id != null) route(null, () -> manager.observeWaba(entry.id));
+        if (reserved && !manager.shared() && !"messages".equals(change.field)) continue;
         switch (change.field) {
           case "messages" -> {
             if (value.messages != null) {
               for (IncomingMessage message : value.messages) {
-                handleSingle(phoneNumberId, displayPhone, message,
-                    contactName(value.contacts, message.from));
+                if (message == null) continue;
+                String name = contactName(value.contacts, message.from);
+                if (reserved) {
+                  var attempted = new java.util.concurrent.atomic.AtomicBoolean();
+                  route(message.id, () -> {
+                    if (!handleManager(phoneNumberId, message, attempted.getAndSet(true))
+                        && manager.shared()) {
+                      handleSingle(phoneNumberId, displayPhone, message, name);
+                    }
+                  });
+                } else {
+                  route(message.id, () -> {
+                    Instant at = parseEpochSeconds(message.timestamp);
+                    if (manager.privateEvent(phoneNumberId, message.from, message.id, at)) return;
+                    if (message.context != null && message.context.id != null
+                        && manager.privateEvent(phoneNumberId, message.from, message.context.id, at)) return;
+                    handleSingle(phoneNumberId, displayPhone, message, name);
+                  });
+                }
               }
             }
             // Status events ride on the same 'messages' field. They never arrive at the same time
@@ -204,38 +227,44 @@ public class WabaWebhookController {
     if (phoneNumberId == null || echoes == null) return;
     for (EchoMessage echo : echoes) {
       if (echo == null) continue;
-      String content = echo.text == null ? null : echo.text.body;
-      try {
-        IngestOwnerEchoUseCase.Result result = ingestOwnerEcho.ingest(
-            new IngestOwnerEchoUseCase.Command(
-                phoneNumberId, displayPhone, echo.id, echo.to, content));
-        // The self-chat commands send no confirmation to WhatsApp (anything we send there reaches
-        // the customer), so this log is the only trace of them. Everything else stays quiet — normal
-        // echo traffic is high volume.
-        if (result == null) continue;
-        switch (result) {
-          case RESUMED -> log.info(
-              "[WABA Webhook] owner-echo /bot resumed the bot phone={} to={}",
-              phoneNumberId, echo.to);
-          case IGNORED_NO_CONVERSATION -> log.info(
-              "[WABA Webhook] owner-echo command ignored — no conversation phone={} to={}",
-              phoneNumberId, echo.to);
-          case CONTEXT_RESET -> log.info(
-              "[WABA Webhook] owner-echo /reset cleared a thread's AI context phone={} to={}",
-              phoneNumberId, echo.to);
-          // Consumed by the self-chat control channel and deliberately not stored. Normal traffic,
-          // hence INFO — but it MUST leave a trace: if the bot's own number were ever wrong and
-          // happened to match a real customer, every owner reply in that customer's chat would be
-          // dropped, the bot would keep answering over the human, and this line is the only place
-          // that would show it. `to` is not logged: it is the bot's own number by definition.
-          case IGNORED_SELF_CHAT -> log.info(
-              "[WABA Webhook] owner-echo consumed in the owner's self-chat (not stored) phone={}",
-              phoneNumberId);
-          default -> { /* recorded/duplicate/no-bot: normal traffic, not logged */ }
+      route(echo.id, () -> {
+        boolean self = manager.selfChat(phoneNumberId, echo.to);
+        if (!self && manager.privateEvent(phoneNumberId, echo.to, echo.id, parseEpochSeconds(echo.timestamp))) {
+          return;
         }
-      } catch (RuntimeException e) {
-        log.warn("[WABA Webhook] owner-echo ingest failed for {}", echo.id, e);
-      }
+        String content = echo.text == null ? null : echo.text.body;
+        try {
+          IngestOwnerEchoUseCase.Result result = ingestOwnerEcho.ingest(
+              new IngestOwnerEchoUseCase.Command(
+                  phoneNumberId, displayPhone, echo.id, echo.to, content, self));
+          // The self-chat commands send no confirmation to WhatsApp (anything we send there reaches
+          // the customer), so this log is the only trace of them. Everything else stays quiet — normal
+          // echo traffic is high volume.
+          if (result == null) return;
+          switch (result) {
+            case RESUMED -> log.info(
+                "[WABA Webhook] owner-echo /bot resumed the bot phone={} to={}",
+                phoneNumberId, echo.to);
+            case IGNORED_NO_CONVERSATION -> log.info(
+                "[WABA Webhook] owner-echo command ignored — no conversation phone={} to={}",
+                phoneNumberId, echo.to);
+            case CONTEXT_RESET -> log.info(
+                "[WABA Webhook] owner-echo /reset cleared a thread's AI context phone={} to={}",
+                phoneNumberId, echo.to);
+            // Consumed by the self-chat control channel and deliberately not stored. Normal traffic,
+            // hence INFO — but it MUST leave a trace: if the bot's own number were ever wrong and
+            // happened to match a real customer, every owner reply in that customer's chat would be
+            // dropped, the bot would keep answering over the human, and this line is the only place
+            // that would show it. `to` is not logged: it is the bot's own number by definition.
+            case IGNORED_SELF_CHAT -> log.info(
+                "[WABA Webhook] owner-echo consumed in the owner's self-chat (not stored) phone={}",
+                phoneNumberId);
+            default -> { /* recorded/duplicate/no-bot: normal traffic, not logged */ }
+          }
+        } catch (RuntimeException e) {
+          log.warn("[WABA Webhook] owner-echo ingest failed for {}", echo.id, e);
+        }
+      });
     }
   }
 
@@ -253,11 +282,25 @@ public class WabaWebhookController {
           if (m == null) continue;
           String content = m.text == null ? null : m.text.body;
           boolean fromBusiness = m.from != null && !m.from.equals(thread.id);
-          flat.add(new HistoryMessage(
-              thread.id, m.id, fromBusiness, content, parseEpochSeconds(m.timestamp)));
+          Instant at = parseEpochSeconds(m.timestamp);
+          var row = new HistoryMessage(thread.id, m.id, fromBusiness, content, at);
+          String phone = thread.id;
+          try {
+            if (!manager.privateEvent(phoneNumberId, phone, m.id, at)) flat.add(row);
+          } catch (RuntimeException failure) {
+            retryLater(m.id, failure, () -> {
+              if (!manager.privateEvent(phoneNumberId, phone, m.id, at)) {
+                importRows(phoneNumberId, List.of(row));
+              }
+            });
+          }
         }
       }
     }
+    importRows(phoneNumberId, flat);
+  }
+
+  private void importRows(String phoneNumberId, List<HistoryMessage> flat) {
     if (flat.isEmpty()) return;
     try {
       ImportConversationHistoryUseCase.Result result =
@@ -298,7 +341,7 @@ public class WabaWebhookController {
     if (raw == null || raw.isBlank()) return null;
     try {
       return Instant.ofEpochSecond(Long.parseLong(raw.trim()));
-    } catch (NumberFormatException e) {
+    } catch (NumberFormatException | java.time.DateTimeException e) {
       return null;
     }
   }
@@ -429,7 +472,7 @@ public class WabaWebhookController {
       ingest.ingest(new IngestCommand(
           phoneNumberId, message.id, jid, false, text, audio, catalogSelection, order, buttonReply,
           displayPhone, flowResponse, media, location, unsupportedType, contactName,
-          quotedMessageId));
+          quotedMessageId, parseEpochSeconds(message.timestamp)));
     } catch (RuntimeException e) {
       log.warn("[WABA Webhook] ingest failed for {}", message.id, e);
     }
@@ -746,6 +789,9 @@ public class WabaWebhookController {
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public static final class IncomingMessage {
+    public String group_id;
+    public boolean from_me;
+    public boolean fromMe;
     public String id;
     public String from;
     /** Unix seconds as a string. */
@@ -868,5 +914,72 @@ public class WabaWebhookController {
     public Object quantity;
     public Object item_price;
     public String currency;
+  }
+
+  /** @return false when the assistant sharing the number must handle the message. */
+  private boolean handleManager(String phoneNumberId, IncomingMessage message, boolean retry) {
+    if (message == null) return true;
+    if (message.group_id != null || message.from_me || message.fromMe) return true;
+    // A thumbs-up is not a question: answering "I couldn't read that" would be noise.
+    if ("reaction".equals(message.type)) {
+      return !manager.shared() || manager.privateEvent(phoneNumberId, message.from,
+          message.id, parseEpochSeconds(message.timestamp));
+    }
+    String action = null;
+    if ("interactive".equals(message.type) && message.interactive != null) {
+      ListReply row = message.interactive.list_reply != null
+          ? message.interactive.list_reply : message.interactive.button_reply;
+      if (row == null || row.id == null) {
+        return !manager.shared() || manager.privateEvent(phoneNumberId, message.from,
+          message.id, parseEpochSeconds(message.timestamp));
+      }
+      action = row.id;
+    } else if ("button".equals(message.type) && message.button != null) {
+      action = message.button.payload;
+    }
+    String text = "text".equals(message.type) && message.text != null ? message.text.body : null;
+    AudioPayload voice = "audio".equals(message.type) && message.audio != null
+        ? new AudioPayload(message.audio.id, message.audio.mime_type) : null;
+    return manager.receive(new ManagerMessagesUseCase.Incoming(message.id, message.from, text,
+        voice, action, text != null && message.context != null ? message.context.id : null,
+        parseEpochSeconds(message.timestamp), retry));
+  }
+
+  // The signed envelope is acknowledged even on a transient lookup failure. Retry only the
+  // affected item, always through the same gate. Never replay successful siblings. Bounded: an item
+  // that can never succeed must not repeat its side effects, or fill the memory, for ever.
+  private static final int RETRY_ATTEMPTS = 5;
+  private static final int RETRY_QUEUE = 1000;
+  private record Retry(String id, Runnable item, int left) {}
+  private final java.util.Queue<Retry> retries = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+  private void route(String id, Runnable item) {
+    route(new Retry(id, item, RETRY_ATTEMPTS));
+  }
+
+  private void route(Retry retry) {
+    try {
+      retry.item().run();
+    } catch (RuntimeException failure) {
+      retryLater(retry, failure);
+    }
+  }
+
+  private void retryLater(String id, RuntimeException failure, Runnable item) {
+    retryLater(new Retry(id, item, RETRY_ATTEMPTS), failure);
+  }
+
+  private void retryLater(Retry retry, RuntimeException failure) {
+    boolean again = retry.left() > 0 && retries.size() < RETRY_QUEUE;
+    log.warn("[manager] message failed id={} retry={}", retry.id(), again, failure);
+    if (again) retries.add(new Retry(retry.id(), retry.item(), retry.left() - 1));
+  }
+
+  @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 30000)
+  public void retryRouting() {
+    for (int i = Math.min(100, retries.size()); i > 0; i--) {
+      Retry retry = retries.poll();
+      if (retry != null) route(retry);
+    }
   }
 }

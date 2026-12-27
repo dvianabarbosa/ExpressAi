@@ -33,7 +33,7 @@ public class ConversationMessenger {
       // A website visitor only hears from a person, through the web chat relay.
       case WEB -> false;
       // The owner's dashboard thread goes nowhere outside; OwnerThreadMessenger posts there.
-      case DASHBOARD -> false;
+      case DASHBOARD, MANAGER -> false;
     };
   }
 
@@ -45,7 +45,7 @@ public class ConversationMessenger {
     if (conversation.channel() == ConversationChannel.WEB) {
       throw new IllegalStateException("web chat conversations have no automated send path");
     }
-    if (conversation.channel() == ConversationChannel.DASHBOARD) {
+    if (conversation.isManager() || conversation.channel() == ConversationChannel.DASHBOARD) {
       throw new IllegalStateException("the dashboard owner thread has no external send path");
     }
     if (conversation.channel() == ConversationChannel.INSTAGRAM) {

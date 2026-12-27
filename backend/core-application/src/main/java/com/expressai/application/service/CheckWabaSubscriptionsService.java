@@ -2,7 +2,9 @@ package com.expressai.application.service;
 
 import com.expressai.application.port.in.CheckWabaSubscriptionsUseCase;
 import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.entity.Bot;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -28,8 +30,14 @@ public final class CheckWabaSubscriptionsService implements CheckWabaSubscriptio
   private final BotRepository bots;
   private final WabaAppSubscriptionGateway subscription;
 
+  private final ManagerNumber manager;
+  private final ManagerLinks links;
+
   public CheckWabaSubscriptionsService(
-      BotRepository bots, WabaAppSubscriptionGateway subscription) {
+      BotRepository bots, WabaAppSubscriptionGateway subscription, ManagerNumber manager,
+      ManagerLinks links) {
+    this.links = links;
+    this.manager = manager;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.subscription = Objects.requireNonNull(subscription, "subscription");
   }
@@ -43,7 +51,15 @@ public final class CheckWabaSubscriptionsService implements CheckWabaSubscriptio
       if (wabaId == null) {
         withoutWaba.add(bot.id().value());
       } else {
+        if (manager.matches(bot.whatsappPhoneNumberId().orElse(null))) links.retainWaba(wabaId);
         botsByWaba.computeIfAbsent(wabaId, k -> new ArrayList<>()).add(bot.id().value());
+      }
+    }
+    if (manager.available()) {
+      links.managerWaba().ifPresent(id ->
+          botsByWaba.computeIfAbsent(id, k -> new ArrayList<>()).add("manager"));
+      if (!manager.wabaId().isBlank()) {
+        botsByWaba.computeIfAbsent(manager.wabaId(), k -> new ArrayList<>()).add("manager");
       }
     }
     if (!withoutWaba.isEmpty()) {

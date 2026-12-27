@@ -60,7 +60,7 @@ public final class SendConversationReplyService implements SendConversationReply
     Bot bot = bots.findById(conversation.botId())
         .orElseThrow(() -> new BotNotFoundException(conversation.botId()));
     bot.assertOwnedBy(command.requesterId());
-    if (conversation.channel() == ConversationChannel.DASHBOARD) {
+    if (conversation.isManager() || conversation.channel() == ConversationChannel.DASHBOARD) {
       // The owner's own chat with the assistant has no customer on the other end.
       throw new IllegalArgumentException("the assistant thread is written to from its own panel");
     }

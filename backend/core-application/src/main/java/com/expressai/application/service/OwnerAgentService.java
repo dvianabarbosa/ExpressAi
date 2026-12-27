@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.ManagerPicker;
 import static com.expressai.application.service.support.OwnerAgentToolkit.LOCAL_CLOCK;
 import static com.expressai.application.service.support.OwnerAgentToolkit.businessZone;
 import static com.expressai.application.service.support.OwnerAgentToolkit.isEnglish;
@@ -27,7 +28,6 @@ import com.expressai.application.port.out.OwnerAiGateway.Result;
 import com.expressai.application.port.out.OwnerAiGateway.ToolCall;
 import com.expressai.application.port.out.OwnerAiGateway.ToolOutcome;
 import com.expressai.application.port.out.OwnerSentEmailRepository;
-import com.expressai.application.port.out.OwnerThreadMessenger;
 import com.expressai.application.service.support.OwnerProposalButtons;
 import com.expressai.application.port.out.RateLimitCounter;
 import com.expressai.application.service.support.BotEmailSender;
@@ -62,6 +62,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -93,6 +94,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
    *  which is what a search turn wants anyway, since the model answers in the same response. */
   static final Duration TURN_BUDGET = Duration.ofSeconds(50);
 
+  private final ManagerPicker picker;
   private final OwnerAiGateway ai;
   private final OwnerAgentToolkit toolkit;
   private final ClaimAnnotator claimAnnotator;
@@ -117,7 +119,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   private final ManagerProposals manager;
   private final InstructionPreview preview;
   private final OwnerThreads ownerThreads;
-  private final OwnerThreadMessenger messenger;
+  private final OwnerThreadDelivery messenger;
+  private static final Set<String> PHONE_WRITES = Set.of("set_owner_reminder",
+      "start_background_task", "cancel_background_task");
   private com.expressai.application.spend.SpendGuard spendGuard =
       com.expressai.application.spend.SpendGuard.OPEN;
 
@@ -126,7 +130,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       OwnerAgentToolkit toolkit,
       ClaimAnnotator claimAnnotator,
       OwnerTaskUseCase ownerTasks,
-      OwnerThreadMessenger messenger,
+      OwnerThreadDelivery messenger,
       RateLimitCounter rateLimits,
       IdGenerator ids,
       OwnerProposalButtons proposalButtons,
@@ -146,7 +150,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       ProposalDrafts drafts,
       OwnerThreads ownerThreads,
       ManagerProposals manager,
-      InstructionPreview preview) {
+      InstructionPreview preview, ManagerPicker picker) {
+    this.picker = picker;
     this.manager = Objects.requireNonNull(manager);
     this.preview = Objects.requireNonNull(preview);
     this.ai = Objects.requireNonNull(ai);
@@ -185,6 +190,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   public void runOwnerTurn(
       Bot bot, Conversation conversation, List<Message> historyForAi, String text,
       Instant now, Instant consumedThrough) {
+    BooleanSupplier live = messenger.lines().authority(bot, conversation, consumedThrough);
+    if (!live.getAsBoolean()) return;
     // Safety ceiling, not a product quota: bounds a runaway loop or a stolen phone. Owner turns
     // never touch the customer daily limit or the monthly plan quota (spec §6).
     if (rateLimits.incrementToday(TURNS_NAMESPACE, bot.ownerId().value()) > DAILY_TURN_CEILING) {
@@ -194,25 +201,31 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     // The monthly AI spend cap (spec 2026-10-06-spend-cap) DOES apply here: the agent is the
     // most expensive path an account has. Said plainly instead of the generic failure reply.
     if (!spendGuard.canSpend(bot.id().value(), AiProvider.ANTHROPIC)) {
-      deliver(bot, conversation, spendCapReply(bot), consumedThrough);
+      deliver(bot, conversation, spendCapReply(bot, conversation), consumedThrough);
       return;
     }
 
     Map<String, AssistantProposal> staged = new LinkedHashMap<>();
     try {
-      answer(bot, conversation, historyForAi, text, now, consumedThrough,
+      answer(bot, conversation, historyForAi, text, now, consumedThrough, live,
           proposal -> staged.put(proposal.id(), proposal));
     } finally {
       // Even if a later tool, annotation or the reply itself fails, expose every staged action.
-      proposalButtons.show(bot, conversation, staged.values());
+      for (var proposal : staged.values()) {
+        if (!live.getAsBoolean()) break;
+        proposalButtons.show(bot, conversation, List.of(proposal));
+      }
     }
   }
 
   private void answer(Bot bot, Conversation conversation, List<Message> historyForAi, String text,
-      Instant now, Instant consumedThrough, Consumer<AssistantProposal> staged) {
+      Instant now, Instant consumedThrough, BooleanSupplier live, Consumer<AssistantProposal> staged) {
     Instant startedAt = clock.now();
     String botContext = toolkit.buildBotContext(bot, conversation, now)
-        + drafts.pendingInstructions(bot, conversation, now);
+        + drafts.pendingInstructions(bot, conversation, now)
+        + (conversation.isManager() ? "\nsurface: manager WhatsApp. For another assistant, "
+            + "use show_assistant_picker. Only the owner can select. Connections require "
+            + "the dashboard. Do not prefix replies with the assistant name." : "");
     String examples = null;
     String reply = null;
     // The turn's state lives in the gateway's own continuation, not in anything this service
@@ -235,10 +248,11 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       Result result;
       try {
         result = ai.process(
-            new Request(botContext, historyForAi, text, continuation, outcomes, allowTools));
+            new Request(OwnerAiGateway.Mode.CHAT, botContext, historyForAi, text, continuation,
+                outcomes, allowTools, conversation.isManager()));
       } catch (com.expressai.application.spend.AiSpendRefusedException refused) {
         // The allowance ran out during the turn.
-        reply = spendCapReply(bot);
+        reply = spendCapReply(bot, conversation);
         break;
       } catch (RuntimeException ex) {
         // A read timeout or transport fault used to propagate out of the turn, and the owner
@@ -254,7 +268,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         // The answer is cut off mid-sentence. Handing over half of it as if it were the whole
         // answer is exactly the dishonesty this agent must not commit.
         log.log(Level.WARNING, "[owner-agent] answer hit the output ceiling on round " + round);
-        reply = truncatedReply(bot);
+        reply = truncatedReply(bot, conversation);
         break;
       }
       if ((result.toolCalls().isEmpty() && !result.paused()) || !allowTools) {
@@ -275,8 +289,22 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
           if (trying && examples != null) {
             outcome = "Error: one preview batch per turn.";
           } else {
-            outcome = dispatch(bot, conversation, call, now,
-                TURN_BUDGET.minus(Duration.between(startedAt, clock.now())), offeredCard, staged);
+            if (!live.getAsBoolean()) return;
+            Duration remaining = TURN_BUDGET.minus(Duration.between(startedAt, clock.now()));
+            try {
+              boolean localWrite = call.name() != null && (SupervisorLevers.TOOLS.contains(call.name())
+                  || PHONE_WRITES.contains(call.name()));
+              outcome = localWrite
+                  ? write(bot, conversation, live, () ->
+                      dispatch(bot, conversation, call, now, remaining, offeredCard, staged, live))
+                  : dispatch(bot, conversation, call, now, remaining, offeredCard, staged, live);
+            } catch (RuntimeException failure) {
+              // A participating repository may only surface rollback at commit.
+              log.log(Level.WARNING, "[owner-agent] tool " + call.name() + " failed bot="
+                  + bot.id().value() + " cause=" + failure.getClass().getSimpleName());
+              outcome = "Error: could not complete the action.";
+            }
+            if (outcome == null) return;
             if (trying && !outcome.startsWith("Error")) examples = outcome;
             readGuard.ran(call, outcome);
           }
@@ -288,18 +316,25 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     if (reply == null || reply.isBlank()) {
       reply = examples != null ? examples : emptyReplyFallback(bot, conversation);
     }
+    if (!live.getAsBoolean()) return;
     messenger.post(
         bot, conversation, reply, consumedThrough.plusNanos(1000), false, offeredCard[0]);
   }
 
+  private String write(Bot bot, Conversation thread, BooleanSupplier live,
+      java.util.function.Supplier<String> change) {
+    if (OwnerThreadDelivery.isDashboard(thread)) return change.get();
+    return messenger.lines().withBotLock(bot, () -> live.getAsBoolean() ? change.get() : null);
+  }
+
   private String dispatch(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Duration remaining, ActionCard[] offeredCard, Consumer<AssistantProposal> staged) {
+      Duration remaining, ActionCard[] offeredCard, Consumer<AssistantProposal> staged, BooleanSupplier live) {
     var level = OwnerActionPolicy.level(call.name());
     if (level.isEmpty() || "propose_automation_change".equals(call.name())) {
       return "Error: action not available in chat. Direct the owner to the dashboard.";
     }
     if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
-      return stage(bot, conversation, call, now, staged);
+      return stage(bot, conversation, call, now, staged, live);
     }
     if (toolkit.handlesRead(call.name())) {
       return toolkit.dispatchRead(bot, conversation, call, now, remaining);
@@ -312,12 +347,16 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         case "read_assistant_instructions" -> manager.read(bot);
         case "preview_instructions" -> preview.run(bot, call.args(), remaining);
         case "set_owner_reminder" -> scheduleOwnerReminder(bot, conversation, call.args(), now);
-        case "create_calendar_event" -> createCalendarEvent(bot, call.args());
+        case "create_calendar_event" -> createCalendarEvent(bot, conversation, call.args(), live);
         // Pure relays (spec 2026-09-09-owner-background-tasks): the chat turn never runs the
         // work, it hands the goal to the use case and puts its wording back on the round.
         case "start_background_task" ->
             ownerTasks.start(bot, conversation, str(call.args(), "goal"), now);
         case "cancel_background_task" -> ownerTasks.cancel(conversation, now);
+        case "show_assistant_picker" -> conversation.isManager()
+            && Boolean.TRUE.equals(messenger.lines().withBotLock(bot, live::getAsBoolean))
+            && picker.show(bot, conversation)
+            ? "List sent. The owner chooses." : "Error: no assistant choice here.";
         case "offer_connection" -> offerConnection(bot, conversation, call.args(), offeredCard);
         case "list_calendar_events" -> listCalendarEvents(bot, call.args());
         default -> "Error: unknown tool " + call.name();
@@ -488,7 +527,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
    *  one tap to delete), so no approval. Validated by the same {@link CreateEventGuardrail} as
    *  the customer booking path: format, no past dates, 2-year horizon, 50/day. Times are in the
    *  business zone; a missing end_time defaults to one hour after start. */
-  private String createCalendarEvent(Bot bot, Map<String, Object> args) {
+  private String createCalendarEvent(Bot bot, Conversation thread, Map<String, Object> args,
+      BooleanSupplier live) {
     Integration cal = integrations
         .findByBotIdAndType(bot.id(), com.expressai.domain.enums.IntegrationType.GOOGLE_CALENDAR)
         .filter(i -> i.tokens().isPresent())
@@ -512,8 +552,11 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       return "Error: " + check.reason();
     }
     java.time.ZoneId eventZone = businessZone(bot);
+    String token = accessToken(cal);
+    if (!OwnerThreadDelivery.isDashboard(thread)
+        && !messenger.lines().withBotLock(bot, live::getAsBoolean)) return null;
     CalendarGateway.CalendarEvent created = calendar.createEvent(
-        accessToken(cal), CalendarGateway.calendarIdOf(cal),
+        token, CalendarGateway.calendarIdOf(cal),
         new CalendarGateway.NewEvent(
             title, java.time.LocalDate.parse(date), start, end, eventZone.getId()));
     return "Created calendar event \"" + title + "\" on " + date + " " + start + "–" + end
@@ -620,7 +663,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
         return switch (call.name()) {
           case "send_email", "reply_email", "propose_knowledge_entry", "propose_automation_change" ->
-              stage(bot, dashboardThread(bot, ownerThread), call, now, ignored -> {});
+              stage(bot, dashboardThread(bot, ownerThread), call, now, ignored -> {}, () -> true);
           default -> refused;
         };
       }
@@ -644,16 +687,16 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private String stage(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Consumer<AssistantProposal> staged) {
+      Consumer<AssistantProposal> staged, BooleanSupplier live) {
     try {
       return switch (call.name()) {
         case "propose_instructions_edit", "propose_instructions_restore", "propose_settings_change" ->
-            manager.stage(bot, conversation, call, now, staged);
+            write(bot, conversation, live, () -> manager.stage(bot, conversation, call, now, staged));
         case "configure_automation", "propose_automation_change" ->
-            drafts.automationChange(bot, conversation, call.args(), now, staged);
+            write(bot, conversation, live, () -> drafts.automationChange(bot, conversation, call.args(), now, staged));
         case "propose_knowledge_entry" ->
-            drafts.knowledgeEntry(bot, conversation, call.args(), now, staged);
-        default -> stageEmailOrCalendar(bot, conversation, call, now, staged);
+            write(bot, conversation, live, () -> drafts.knowledgeEntry(bot, conversation, call.args(), now, staged));
+        default -> stageEmailOrCalendar(bot, conversation, call, now, staged, live);
       };
     } catch (RuntimeException ex) {
       log.log(Level.WARNING, "[owner-agent] staging failed bot=" + bot.id().value()
@@ -663,7 +706,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private String stageEmailOrCalendar(Bot bot, Conversation conversation, ToolCall call, Instant now,
-      Consumer<AssistantProposal> staged) {
+      Consumer<AssistantProposal> staged, BooleanSupplier live) {
     Map<String, String> args = new LinkedHashMap<>();
     // Only the resolver may supply threading headers, event ids and computed event changes.
     List<String> fields = switch (call.name()) {
@@ -688,8 +731,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       if (resolveError != null) return resolveError;
     }
     String summary = summarize(bot, call.name(), args);
-    return drafts.stage(bot, conversation, proposalKind(call.name()),
-        new LinkedHashMap<>(args), summary, now, staged);
+    return write(bot, conversation, live, () -> drafts.stage(bot, conversation,
+        proposalKind(call.name()), new LinkedHashMap<>(args), summary, now, staged));
   }
 
   private static boolean isCalendarChange(String tool) {
@@ -956,6 +999,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private static String limitReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "Has arribat al límit diari. Es reinicia a mitjanit.";
+    }
     if (isEnglish(bot)) {
       return "Daily admin-chat limit reached. It resets at midnight"
           + elsewhere(thread, " — the dashboard at app.expressai.bot keeps working.");
@@ -964,7 +1010,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
         + elsewhere(thread, " — el panel en app.expressai.bot sigue funcionando.");
   }
 
-  private static String spendCapReply(Bot bot) {
+  private static String spendCapReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "Has esgotat l’assignació mensual d’IA. Revisa el pla al tauler.";
+    }
     if (isEnglish(bot)) {
       return "Your account has used this month's AI allowance, so I'm paused. Customer AI "
           + "replies are paused too; you can still answer them yourself. See your plan at "
@@ -978,6 +1027,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private static String failureReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "No he rebut la resposta. Torna-ho a provar.";
+    }
     if (isEnglish(bot)) {
       return "That one failed on my side — I didn't get an answer back. Try again"
           + elsewhere(thread, ", or use the dashboard at app.expressai.bot.");
@@ -987,7 +1039,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   /** Says the answer was cut off instead of passing the fragment off as complete. */
-  private static String truncatedReply(Bot bot) {
+  private static String truncatedReply(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "La resposta és massa llarga. Demana-me-la per parts.";
+    }
     if (isEnglish(bot)) {
       return "My answer ran past its length limit, so I'm not sending a half-finished one. Ask "
           + "me for it in smaller pieces and I'll get through it.";
@@ -997,6 +1052,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   }
 
   private static String emptyReplyFallback(Bot bot, Conversation thread) {
+    if (thread.isManager() && "va".equalsIgnoreCase(bot.language())) {
+      return "No he pogut completar l’acció. Torna-ho a provar.";
+    }
     if (isEnglish(bot)) {
       return "I couldn't finish that one. Try again"
           + elsewhere(thread, ", or use the dashboard at app.expressai.bot.");

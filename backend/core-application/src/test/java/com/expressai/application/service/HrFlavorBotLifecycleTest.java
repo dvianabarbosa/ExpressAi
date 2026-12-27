@@ -63,7 +63,7 @@ class HrFlavorBotLifecycleTest {
             clock,
             PlanResolver.of(subscriptions, Plan.FREE),
             HR,
-            (bot, channel) -> {});
+            (bot, channel) -> {}, OwnerFixtures.OFF);
     updateService = new UpdateBotSettingsService(bots, clock, HR, websiteKnowledge, wabaSubscription, org.mockito.Mockito.mock(com.expressai.application.port.out.WabaPhoneNumberDirectory.class),
         versions, () -> "v1", (id, change) -> change.get());
   }

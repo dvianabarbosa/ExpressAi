@@ -16,6 +16,8 @@ import com.expressai.application.port.out.BotContactRepository;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.ConversationRepository;
+import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.BotContact;
 import com.expressai.domain.entity.BotContact.Source;
@@ -52,7 +54,7 @@ class SyncPhoneContactsServiceTest {
 
   @BeforeEach
   void setUp() {
-    useCase = new SyncPhoneContactsService(bots, contacts, conversations, clock);
+    useCase = new SyncPhoneContactsService(bots, contacts, conversations, clock, OwnerFixtures.OFF, org.mockito.Mockito.mock(ManagerLinks.class));
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "Bot", "p", NOW.minusSeconds(86400));
     bot.attachWhatsappPhoneNumber("PNID_1", null, NOW.minusSeconds(86400));
     bot.setCoexistence(true, NOW.minusSeconds(86400));
@@ -208,5 +210,19 @@ class SyncPhoneContactsServiceTest {
     when(bots.findByWhatsappPhoneNumberId("PNID_X")).thenReturn(Optional.empty());
     Result r = useCase.apply(new Command("PNID_X", List.of(add("34600111222", "Mamá", null))));
     assertThat(r.applied()).isZero();
+  }
+
+  @Test void sharedPhoneSkipsNormalizedManagerContactOnly() {
+    var links = org.mockito.Mockito.mock(ManagerLinks.class);
+    when(links.byPhone("34600111222")).thenReturn(Optional.of(
+        new ManagerLinks.Link(UserId.of("elsewhere"), "34600111222", NOW, NOW, null)));
+    when(clock.now()).thenReturn(NOW);
+    useCase = new SyncPhoneContactsService(bots, contacts, conversations, clock,
+        new ManagerNumber("PNID_1", "34999", "", BOT_ID.value()), links);
+    Result result = useCase.apply(new Command("PNID_1", List.of(
+        add("+34 600 111 222", "private", null), add("34600111223", "visitor", null))));
+    assertThat(result.applied()).isOne();
+    assertThat(result.skipped()).isOne();
+    verify(contacts, never()).find(BOT_ID, PHONE);
   }
 }

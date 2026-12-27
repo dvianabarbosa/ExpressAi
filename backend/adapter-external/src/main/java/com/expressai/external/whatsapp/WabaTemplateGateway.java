@@ -327,8 +327,8 @@ public class WabaTemplateGateway implements WhatsappTemplateGateway {
           headerParams = countPlaceholders(compText);
           headerText = compText;
           headerFormat = "TEXT";
-        } else if ("HEADER".equalsIgnoreCase(type) && "IMAGE".equalsIgnoreCase(format)) {
-          headerFormat = "IMAGE";
+        } else if ("HEADER".equalsIgnoreCase(type)) {
+          headerFormat = format == null ? "UNKNOWN" : format;
         } else if ("BODY".equalsIgnoreCase(type)) {
           bodyParams = countPlaceholders(compText);
           bodyText = compText;

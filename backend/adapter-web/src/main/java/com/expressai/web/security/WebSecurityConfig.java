@@ -66,6 +66,7 @@ public class WebSecurityConfig {
                 // Confirmed from the email link on any device — no session, no CSRF cookie;
                 // the unguessable token in the path is the credential.
                 "/api/owner-link/confirm/*",
+                "/api/manager-link/confirm/*",
                 "/api/auth/signup",
                 "/api/auth/login",
                 "/api/auth/verify-email",
@@ -84,7 +85,7 @@ public class WebSecurityConfig {
                 "/api/auth/session",
                 "/api/auth/logout").permitAll()
             .requestMatchers(HttpMethod.POST, "/api/demo-requests").permitAll()
-            .requestMatchers("/api/owner-link/confirm/*").permitAll()
+            .requestMatchers("/api/owner-link/confirm/*", "/api/manager-link/confirm/*").permitAll()
             .requestMatchers("/api/webhooks/**").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/google/callback").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/stripe/connect/callback").permitAll()

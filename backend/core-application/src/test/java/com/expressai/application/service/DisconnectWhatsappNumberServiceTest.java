@@ -13,6 +13,7 @@ import com.expressai.application.port.in.DisconnectWhatsappNumberUseCase.Command
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WabaAppSubscriptionGateway;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.enums.BotStatus;
 import com.expressai.domain.exception.BotOwnershipException;
@@ -42,7 +43,7 @@ class DisconnectWhatsappNumberServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new DisconnectWhatsappNumberService(bots, subscription, clock);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, OwnerFixtures.OFF, org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class));
   }
 
   /** A bot connected in coexistence mode with a WABA and phone number bound. */
@@ -145,5 +146,36 @@ class DisconnectWhatsappNumberServiceTest {
 
     verifyNoInteractions(subscription);
     verify(bots, never()).save(any(Bot.class));
+  }
+
+  @Test void managerKeepsSubscriptionAndRepairsItWithoutBots() {
+    var manager = new ManagerNumber("PNID_1", "34999", "WABA_1", BOT.value());
+    var links = org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, manager, links);
+    when(bots.findById(BOT)).thenReturn(Optional.of(connectedBot()));
+    when(clock.now()).thenReturn(NOW);
+    service.disconnect(cmd());
+    verify(subscription, never()).unsubscribeApp(any());
+    new CheckWabaSubscriptionsService(bots, subscription, manager, links).run();
+    verify(subscription).subscribeApp("WABA_1");
+  }
+
+  @Test void disconnectingLastSiblingPreservesLearnedManagerWaba() {
+    var manager = new ManagerNumber("PNID_1", "34999", "", BOT.value());
+    var links = org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class);
+    service = new DisconnectWhatsappNumberService(bots, subscription, clock, manager, links);
+    when(clock.now()).thenReturn(NOW);
+    when(bots.findById(BOT)).thenReturn(Optional.of(connectedBot()));
+    service.disconnect(cmd());
+    verify(links).retainWaba("WABA_1");
+    var other = Bot.create(BotId.of("other"), OWNER, "Other", "p", NOW);
+    other.setWhatsappBusinessAccountId("WABA_1", NOW);
+    other.attachWhatsappPhoneNumber("PNID_2", null, NOW);
+    when(bots.findById(other.id())).thenReturn(Optional.of(other));
+    when(links.managerWaba()).thenReturn(Optional.of("WABA_1"));
+    service.disconnect(new Command(OWNER, other.id()));
+    verify(subscription, never()).unsubscribeApp(any());
+    new CheckWabaSubscriptionsService(bots, subscription, manager, links).run();
+    verify(subscription).subscribeApp("WABA_1");
   }
 }

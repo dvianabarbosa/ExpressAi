@@ -1,0 +1,306 @@
+package com.expressai.application.service;
+
+import static com.expressai.application.service.support.ManagerText.language;
+import static com.expressai.application.service.support.ManagerText.say;
+
+import com.expressai.application.port.in.ManagerLinkUseCase;
+import com.expressai.application.port.out.AccountSecurityNotifier;
+import com.expressai.application.port.out.BotAdminLinkCodeRepository;
+import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.port.out.UserRepository;
+import com.expressai.application.port.out.ManagerLinks.Link;
+import com.expressai.application.service.support.LinkTokens;
+import com.expressai.application.service.support.ManagerNumber;
+import com.expressai.application.service.support.OwnerPhoneTeardown;
+import com.expressai.application.service.support.OwnerThreadDelivery;
+import com.expressai.domain.entity.Bot;
+import com.expressai.domain.exception.AssistantConflictException;
+import com.expressai.domain.id.UserId;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ManagerLinkService implements ManagerLinkUseCase {
+  private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  private static final Pattern CODE = Pattern.compile(
+      "(?i)(?<![a-z0-9])[a-z0-9]{5}-?[a-z0-9]{5}(?![a-z0-9])");
+  private static final Logger log = Logger.getLogger(ManagerLinkService.class.getName());
+  private final SecureRandom random = new SecureRandom();
+  private final ManagerNumber number;
+  private final ManagerLinks links;
+  private final BotRepository bots;
+  private final UserRepository users;
+  private final AccountSecurityNotifier mail;
+  private final OwnerPhoneTeardown teardown;
+  private final BotAdminLinkCodeRepository legacy;
+  private final OwnerThreadDelivery delivery;
+  private final Clock clock;
+  private final String base;
+
+  public ManagerLinkService(ManagerNumber number, ManagerLinks links, BotRepository bots,
+      UserRepository users, AccountSecurityNotifier mail, OwnerPhoneTeardown teardown,
+      BotAdminLinkCodeRepository legacy, OwnerThreadDelivery delivery, Clock clock,
+      @Value("${expressai.app.base-url}") String base) {
+    this.number = number;
+    this.links = links;
+    this.bots = bots;
+    this.users = users;
+    this.mail = mail;
+    this.teardown = teardown;
+    this.legacy = legacy;
+    this.delivery = delivery;
+    this.clock = clock;
+    this.base = base.replaceFirst("/+$", "");
+  }
+
+  @Override public Status status(UserId user) {
+    Optional<Link> current = links.byUser(user);
+    return new Status(number.available(), number.available() ? number.number() : null,
+        mail.available(), current.isPresent(), current.map(l -> mask(l.phone())).orElse(null),
+        current.map(Link::verifiedAt).orElse(null));
+  }
+
+  @Override public Code mint(UserId user) {
+    if (!number.available()) {
+      throw new AssistantConflictException("manager_unavailable", "Manager number unavailable.");
+    }
+    if (!mail.available()) {
+      throw new AssistantConflictException("confirmation_email_unavailable",
+          "Platform email unavailable.");
+    }
+    StringBuilder code = new StringBuilder();
+    do {
+      code.setLength(0);
+      for (int i = 0; i < 10; i++) code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+    } while (!codeLike(code.toString()));
+    Instant expires = clock.now().plusSeconds(600);
+    links.mint(user, LinkTokens.sha256Hex(code.toString()), expires);
+    return new Code(code.insert(5, '-').toString(), expires);
+  }
+
+  // Single-instance like webhook deduplication. No raw senders, messages or codes retained.
+  private final Map<String, Attempts> attempts = new HashMap<>();
+  private Instant nextCleanup = Instant.MIN;
+
+  private static class Attempts {
+    Instant until = Instant.MIN;
+    Instant explainedUntil = Instant.MIN;
+    int guesses;
+  }
+
+  private synchronized Attempts attempts(String phone, Instant now) {
+    if (attempts.size() > 1000 && now.isAfter(nextCleanup)) {
+      nextCleanup = now.plusSeconds(60);
+      attempts.values().removeIf(a -> !a.until.isAfter(now) && !a.explainedUntil.isAfter(now));
+    }
+    return attempts.computeIfAbsent(LinkTokens.sha256Hex(phone), k -> new Attempts());
+  }
+
+  /** Scan the sentence, including a code following a ten-letter word. Reserve each guess
+   * before lookup, even for concurrent webhooks. */
+  boolean handle(String phone, Link linked, String text, Instant now) {
+    return handle(phone, linked, text, now, now);
+  }
+
+  boolean handle(String phone, Link linked, String text, Instant now, Instant inbound) {
+    if (linked != null) {
+      Runnable refusal = refusal(linked, text, now);
+      if (refusal == null) return false;
+      refusal.run();
+      return true;
+    }
+    Attempts state = attempts(phone, now);
+    boolean missed = false;
+    var matches = CODE.matcher(text == null ? "" : text);
+    while (matches.find()) {
+      if (!codeLike(matches.group())) continue;
+      synchronized (state) {
+        if (!state.until.isAfter(now)) {
+          state.until = now.plusSeconds(3600);
+          state.guesses = 0;
+        }
+        if (state.guesses >= 10) break;
+        state.guesses++;
+      }
+      String hash = codeHash(matches.group());
+      byte[] raw = new byte[32];
+      random.nextBytes(raw);
+      String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+      try {
+        if (!links.stage(hash, phone, LinkTokens.sha256Hex(token), now, inbound,
+            user -> confirmMail(user, phone, token))) {
+          missed = true;
+          continue;
+        }
+      } catch (RuntimeException failed) {
+        synchronized (state) { state.guesses = Math.max(0, state.guesses - 1); }
+        log.warning("[manager] staging failed" + " cause=" + failed.getClass().getSimpleName());
+        delivery.fixed(phone, "Vuelve a enviar el código. / Please send the code again.");
+        return true;
+      }
+      synchronized (state) { state.guesses = 0; }
+      delivery.fixed(phone, "Confirma en tu correo en 15 minutos. / Check your login email "
+          + "and confirm within 15 minutes.");
+      return true;
+    }
+    if (missed) {
+      // Not the hourly text: whoever sent an expired code is waiting for an answer. The guess
+      // limit bounds these.
+      delivery.fixed(phone, "Este código no es válido o ha caducado. Genera otro en el panel.\n"
+          + "This code is invalid or has expired. Get a new one in the dashboard.\n"
+          + base + "/dashboard/account");
+      return true;
+    }
+    synchronized (state) {
+      if (state.explainedUntil.isAfter(now)) return true;
+      state.explainedUntil = now.plusSeconds(3600);
+    }
+    delivery.fixed(phone, "Vincula tu teléfono desde tu cuenta en el panel.\n"
+        + "Link your phone from your dashboard account.\n" + base + "/dashboard/account");
+    return true;
+  }
+
+  /** Only a live code is a link attempt. Anything else shaped like one ("anglo-saxon", an order
+   *  number) is an ordinary message for the manager and must reach it. */
+  Runnable refusal(Link linked, String text, Instant now) {
+    var matches = CODE.matcher(text == null ? "" : text);
+    while (matches.find()) {
+      if (!links.active(codeHash(matches.group()), now)) continue;
+      String lang = language(delivery.lines().owned(linked.userId()));
+      return () -> delivery.fixed(linked.phone(), say(lang,
+          "Este teléfono ya está vinculado. Para usar otra cuenta, envía antes /desvincular.",
+          "This phone is already linked. To use another account, send /unlink first.",
+          "Este telèfon ja està vinculat. Per a usar un altre compte, envia abans /desvincular."));
+    }
+    return null;
+  }
+
+  /** Every code minted has a letter and a digit, so words and phone numbers are never one. */
+  private static boolean codeLike(String value) {
+    String code = value.replace("-", "").toUpperCase(Locale.ROOT);
+    return code.chars().allMatch(c -> ALPHABET.indexOf(c) >= 0)
+        && code.chars().anyMatch(Character::isDigit) && code.chars().anyMatch(Character::isLetter);
+  }
+
+  static boolean holdsCode(String text) {
+    return text != null && CODE.matcher(text).results().anyMatch(m -> codeLike(m.group()));
+  }
+
+  private static String codeHash(String code) {
+    return LinkTokens.sha256Hex(code.replace("-", "").toUpperCase(Locale.ROOT));
+  }
+
+  private void confirmMail(UserId user, String phone, String token) {
+    String lang = language(delivery.lines().owned(user));
+    String subject = say(lang, "Confirma el acceso por WhatsApp", "Confirm WhatsApp access",
+        "Confirma l’accés per WhatsApp");
+    mail.send(users.findById(user).orElseThrow().email().value(), subject,
+        subject + " · " + mask(phone) + "\n" + say(lang,
+            "Si has sido tú, confirma en 15 minutos. Si no, ignora el mensaje.",
+            "Confirm within 15 minutes if this was you. Otherwise ignore this email.",
+            "Si has sigut tu, confirma en 15 minuts. Si no, ignora el missatge.")
+            + "\n" + base + "/link-confirm?token=" + token + "&kind=manager");
+  }
+
+  private static String mask(String phone) {
+    return "••••" + phone.substring(Math.max(0, phone.length() - 3));
+  }
+
+  private Optional<ManagerLinks.Pending> pending(String token) {
+    return number.available() ? links.pending(LinkTokens.sha256Hex(token), clock.now())
+        : Optional.empty();
+  }
+
+  private Optional<Preview> masked(ManagerLinks.Pending p) {
+    return users.findById(p.userId()).map(user -> {
+      String email = user.email().value();
+      return new Preview(email.substring(0, 1) + "•••" + email.substring(email.indexOf('@')),
+          mask(p.phone()));
+    });
+  }
+
+  @Override public Optional<Preview> preview(String token) {
+    return pending(token).flatMap(this::masked);
+  }
+
+  @Override public Optional<Preview> confirm(String token) {
+    var pending = pending(token);
+    var preview = pending.flatMap(this::masked);
+    if (preview.isEmpty()) return Optional.empty();
+    Instant now = clock.now();
+    var next = pending.orElseThrow();
+    var replaced = new java.util.ArrayList<Link>(1);
+    if (!links.confirm(LinkTokens.sha256Hex(token), now, (p, old) -> {
+      old.filter(l -> !l.phone().equals(p.phone())).ifPresent(replaced::add);
+      for (Bot bot : delivery.lines().owned(p.userId())) {
+        replaced.forEach(l -> teardown.manager(bot, l.phone(), now));
+        if (bot.hasVerifiedAdminPhone() && bot.adminPhone().filter(p.phone()::equals).isPresent()) {
+          teardown.run(bot, now);
+          legacy.delete(bot.id());
+          bots.clearAdminPhone(bot);
+        }
+      }
+    })) return Optional.empty();
+    replaced.forEach(l -> notifyChange(l.userId(), l.phone(), false));
+    notifyChange(next.userId(), next.phone(), true);
+    try {
+      links.byUser(next.userId()).filter(l -> l.phone().equals(next.phone())).ifPresent(l ->
+          delivery.fixed(l.phone(), say(language(delivery.lines().owned(l.userId())),
+              "✅ Teléfono vinculado. ¿En qué te ayudo?",
+              "✅ Phone linked. How can I help?",
+              "✅ Telèfon vinculat. En què et puc ajudar?")));
+    } catch (RuntimeException failure) {
+      log.warning("[manager] welcome failed" + " cause=" + failure.getClass().getSimpleName());
+    }
+    return preview;
+  }
+
+  @Override public void unlink(UserId user) {
+    unlink(user, null).run();
+  }
+
+  Runnable unlink(UserId user, Link expected) {
+    Instant now = clock.now();
+    var removed = links.unlink(user, expected, old -> {
+      for (Bot bot : delivery.lines().owned(user)) teardown.manager(bot, old.phone(), now);
+    });
+    return () -> removed.ifPresent(old -> notifyChange(user, old.phone(), false));
+  }
+
+  private void notifyChange(UserId user, String phone, boolean linked) {
+    try {
+      var owned = delivery.lines().owned(user);
+      Set<String> recipients = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+      users.findById(user).ifPresent(u -> recipients.add(u.email().value()));
+      owned.forEach(b -> b.notificationEmail().ifPresent(e -> recipients.add(e.value())));
+      String lang = language(owned);
+      String title = linked ? say(lang, "WhatsApp vinculado", "WhatsApp linked", "WhatsApp vinculat")
+          : say(lang, "WhatsApp desvinculado", "WhatsApp unlinked", "WhatsApp desvinculat");
+      for (String to : recipients) {
+        try {
+          mail.send(to, title, title + " · " + mask(phone) + "\n" + say(lang,
+              "Si no has sido tú, revisa el acceso a tu cuenta.",
+              "If this wasn't you, secure your account.",
+              "Si no has sigut tu, revisa l’accés al compte.") + "\n" + base + "/dashboard/account");
+        } catch (RuntimeException failure) {
+          log.warning("[manager] notice failed" + " cause=" + failure.getClass().getSimpleName());
+        }
+      }
+    } catch (RuntimeException failure) {
+      log.warning("[manager] account lookup failed" + " cause=" + failure.getClass().getSimpleName());
+    }
+  }
+}

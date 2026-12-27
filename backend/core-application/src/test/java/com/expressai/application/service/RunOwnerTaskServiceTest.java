@@ -117,13 +117,23 @@ class RunOwnerTaskServiceTest {
     // to empty), so annotate() short-circuits and claimVerifier is never invoked unstubbed.
     claimAnnotator = new ClaimAnnotator(claimVerifier);
     service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
-        conversations, whatsapp, ids, rateLimits, clock, 5, 12, 480, 15);
+        conversations, OwnerFixtures.delivery(conversations, whatsapp, ids), ids, rateLimits, clock, 5, 12, 480, 15);
     bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW.minusSeconds(86400));
     bot.attachWhatsappPhoneNumber("PN_1", null, NOW.minusSeconds(86400));
+    bot.linkAdminPhone("34600111222", NOW.minusSeconds(86400));
     thread = Conversation.start(CONV_ID, BOT_ID, WhatsappJid.of("34600111222@s.whatsapp.net"), NOW);
     thread.markOwnerAdmin();
     thread.appendUserMessage(MessageId.of("u-msg"), "búscame caterers", NOW.minusSeconds(60));
     task = OwnerTask.queue(TASK_ID, BOT_ID, CONV_ID, "find 15 caterers", NOW.minusSeconds(60));
+    lenient().when(tasks.updateRunning(any())).thenReturn(true);
+    lenient().when(tasks.cancelActive(any(), any())).thenAnswer(i -> {
+      task.cancel(i.getArgument(1));
+      return true;
+    });
+    org.mockito.Mockito.lenient().doAnswer(i -> {
+      task.releaseDelivery();
+      return null;
+    }).when(tasks).releaseDelivery(any(), any());
     lenient().when(tasks.findById(TASK_ID)).thenReturn(Optional.of(task));
     lenient().when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
     lenient().when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
@@ -150,6 +160,10 @@ class RunOwnerTaskServiceTest {
   void startQueuesSubmitsAndWordsTheResult() {
     when(tasks.findActiveByConversation(CONV_ID)).thenReturn(Optional.empty());
     when(rateLimits.incrementToday("owner-tasks", BOT_ID.value())).thenReturn(1L);
+    org.mockito.Mockito.doAnswer(i -> {
+      i.<Runnable>getArgument(0).run();
+      return null;
+    }).when(tasks).afterCommit(any());
     when(ids.newId()).thenReturn("t-new");
     when(tasks.claimForRun(OwnerTaskId.of("t-new"), NOW)).thenReturn(false); // stop the inline run
 
@@ -351,7 +365,7 @@ class RunOwnerTaskServiceTest {
     when(tasks.findActiveByConversation(CONV_ID)).thenReturn(Optional.of(task));
     assertThat(service.cancel(thread, NOW)).isEqualTo("Cancelled: «find 15 caterers»");
     assertThat(task.status()).isEqualTo(OwnerTask.Status.CANCELLED);
-    verify(tasks).save(task);
+    verify(tasks).cancelActive(TASK_ID, NOW);
 
     when(tasks.findActiveByConversation(CONV_ID)).thenReturn(Optional.empty());
     assertThat(service.cancel(thread, NOW)).startsWith("Nothing to cancel");
@@ -430,7 +444,7 @@ class RunOwnerTaskServiceTest {
 
     ArgumentCaptor<Conversation> saved = ArgumentCaptor.forClass(Conversation.class);
     // Exactly two: the memory round and the report bubble. The read-only round wrote nothing.
-    verify(conversations, org.mockito.Mockito.times(2)).save(saved.capture());
+    verify(conversations, org.mockito.Mockito.times(2)).saveOwnerPost(saved.capture());
     assertThat(saved.getAllValues()).allSatisfy(c -> assertThat(c).isSameAs(reloaded));
     assertThat(reloaded.customerMemory().orElseThrow().promptSection()).contains("Catering Sol");
     assertThat(reloaded.messages()).extracting(m -> m.content()).contains("the report");
@@ -461,7 +475,7 @@ class RunOwnerTaskServiceTest {
       throw new RejectedExecutionException("queue full");
     };
     RunOwnerTaskService full = new RunOwnerTaskService(rejecting, tasks, ai, toolkit,
-        claimAnnotator, bots, conversations, whatsapp, ids, rateLimits, clock, 5, 12, 480, 15);
+        claimAnnotator, bots, conversations, OwnerFixtures.delivery(conversations, whatsapp, ids), ids, rateLimits, clock, 5, 12, 480, 15);
     when(tasks.findQueuedBefore(NOW.minusSeconds(60), 20)).thenReturn(List.of(task));
     when(tasks.findRunningStaleBefore(NOW.minusSeconds(900), 20)).thenReturn(List.of());
 
@@ -519,5 +533,80 @@ class RunOwnerTaskServiceTest {
     assertThat(dashboard.messages()).extracting(m -> m.content()).containsExactly("Found three.");
     assertThat(task.deliveredAt()).isPresent();
     org.mockito.Mockito.verifyNoInteractions(whatsapp);
+  }
+
+  @Test void heldReportCanReachManagerWithNoAssistantNumber() {
+    bot = Bot.create(BOT_ID, UserId.of("u-1"), "Ana", "p", NOW);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
+        conversations, delivery, ids, rateLimits, clock, 5, 12, 480, 15);
+    thread = OwnerFixtures.managerThread(bot, CONV_ID, NOW);
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
+    task.start(NOW);
+    task.complete("report", NOW);
+    when(tasks.findUndeliveredByConversation(CONV_ID)).thenReturn(List.of(task));
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isOne();
+    verify(whatsapp).sendText("manager", OwnerFixtures.OWNER, "*Ana*\nreport");
+    assertThat(thread.messages().get(0).content()).isEqualTo("report");
+  }
+
+  @Test void secondChunkFailureResumesAtFirstUnsentCharacter() {
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
+        conversations, delivery, ids, rateLimits, clock, 5, 12, 480, 15);
+    thread = OwnerFixtures.managerThread(bot, CONV_ID, NOW);
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
+    task.start(NOW);
+    task.complete("x".repeat(4090) + "tail", NOW);
+    when(tasks.findUndeliveredByConversation(CONV_ID)).thenReturn(List.of(task));
+    when(whatsapp.sendText(any(), any(), any())).thenReturn("first")
+        .thenThrow(new IllegalStateException()).thenReturn("second");
+    var offset = new java.util.concurrent.atomic.AtomicInteger();
+    when(tasks.reportOffset(TASK_ID)).thenAnswer(i -> offset.get());
+    org.mockito.Mockito.doAnswer(i -> {
+      offset.set(i.getArgument(1));
+      return null;
+    }).when(tasks).advanceReport(eq(TASK_ID), org.mockito.ArgumentMatchers.anyInt());
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isZero();
+    assertThat(offset.get()).isEqualTo(4090);
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isOne();
+    verify(whatsapp).sendText("manager", OwnerFixtures.OWNER, "*Ana*\n" + "x".repeat(4090));
+    verify(whatsapp, org.mockito.Mockito.times(2)).sendText("manager", OwnerFixtures.OWNER,
+        "*Ana*\ntail");
+  }
+
+  @Test void reportReloadsEmployeeAfterModelReturns() {
+    String employee = "34600111222";
+    bot.linkAdminPhone(employee, NOW);
+    var fresh = Bot.create(BOT_ID, bot.ownerId(), "Ana", "p", NOW);
+    fresh.attachWhatsappPhoneNumber("PN_1", null, NOW);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
+        conversations, delivery, ids, rateLimits, clock, 5, 12, 480, 15);
+    var source = OwnerFixtures.managerThread(bot, CONV_ID, NOW);
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(source));
+    lenient().when(conversations.findByBotIdAndJid(BOT_ID, thread.jid())).thenReturn(Optional.of(thread));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot), Optional.of(fresh));
+    claimed();
+    when(ai.process(any())).thenReturn(new Result("report", List.of()));
+    service.run(TASK_ID);
+    verify(whatsapp, never()).sendText(eq("PN_1"), any(), any());
+    verify(whatsapp).sendText(eq("manager"), eq(OwnerFixtures.OWNER), any());
+  }
+
+  @Test void acceptedChunkIsNeverReleasedOnProgressFailure() {
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, NOW);
+    service = new RunOwnerTaskService(inline, tasks, ai, toolkit, claimAnnotator, bots,
+        conversations, delivery, ids, rateLimits, clock, 5, 12, 480, 15);
+    thread = OwnerFixtures.managerThread(bot, CONV_ID, NOW);
+    task.start(NOW);
+    task.complete("report", NOW);
+    when(tasks.findUndeliveredByConversation(CONV_ID)).thenAnswer(i ->
+        task.deliveredAt().isEmpty() ? List.of(task) : List.of());
+    org.mockito.Mockito.doThrow(new IllegalStateException()).when(tasks).advanceReport(TASK_ID, 6);
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isZero();
+    assertThat(service.flushHeldReports(bot, thread, NOW)).isZero();
+    verify(tasks, never()).releaseDelivery(any(), any());
+    verify(whatsapp).sendText(eq("manager"), any(), any());
   }
 }

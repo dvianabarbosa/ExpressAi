@@ -85,4 +85,9 @@ public class OwnerSentEmailRepositoryAdapter implements OwnerSentEmailRepository
         row.getReplySubject(),
         row.getNotifiedAt());
   }
+
+  @Override
+  public List<BotId> botIdsWithHeldReplies() {
+    return jpa.distinctBotIdsWithHeldReplies().stream().map(BotId::of).toList();
+  }
 }

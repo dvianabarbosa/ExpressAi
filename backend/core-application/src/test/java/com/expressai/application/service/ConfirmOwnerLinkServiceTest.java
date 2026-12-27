@@ -23,6 +23,7 @@ import com.expressai.application.port.out.UserRepository;
 import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.service.support.AdminLinkAlerts;
+import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerPhoneTeardown;
 import com.expressai.application.service.support.ProposalDecisions;
 import com.expressai.application.service.support.LinkTokens;
@@ -75,11 +76,12 @@ class ConfirmOwnerLinkServiceTest {
   void setUp() {
     lenient().when(users.findById(OWNER))
         .thenReturn(Optional.of(User.newSignup(OWNER, Email.of("login@example.com"), NOW)));
+    lenient().when(codes.consumePending(any(), eq(TOKEN_HASH), eq(NOW))).thenReturn(true);
     service = new ConfirmOwnerLinkService(
         codes, bots, conversations, whatsapp, ids, clock, templates,
         new AdminLinkAlerts(users, notifier, "https://app.example.test"),
         new OwnerPhoneTeardown(conversations, reminders,
-            new ProposalDecisions(proposals, ledger, () -> "log"), tasks));
+            new ProposalDecisions(proposals, ledger, () -> "log"), tasks), OwnerFixtures.OFF, (id, change) -> change.get());
   }
 
   private Bot bot() {
@@ -108,7 +110,7 @@ class ConfirmOwnerLinkServiceTest {
     assertThat(bot.hasVerifiedAdminPhone()).isTrue();
     assertThat(bot.adminPhone()).contains("5511999999999");
     verify(bots).save(bot);
-    verify(codes).delete(BOT_ID);
+    verify(codes).consumePending(any(), eq(TOKEN_HASH), eq(NOW));
     assertThat(thread.isOwnerAdmin()).isTrue();
     verify(conversations).save(thread);
     ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
@@ -300,7 +302,7 @@ class ConfirmOwnerLinkServiceTest {
     assertThat(result).isPresent();
     assertThat(bot.hasVerifiedAdminPhone()).isTrue();
     verify(bots).save(bot);
-    verify(codes).delete(BOT_ID);
+    verify(codes).consumePending(any(), eq(TOKEN_HASH), eq(NOW));
   }
 
   @Test
@@ -339,5 +341,29 @@ class ConfirmOwnerLinkServiceTest {
     service.confirm(TOKEN);
 
     org.mockito.Mockito.verifyNoInteractions(reminders, proposals, tasks);
+  }
+
+  @Test void pendingLegacyTokenExpiresInManagerMode() {
+    lenient().when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+        .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    var enabled = new ConfirmOwnerLinkService(codes, bots, conversations, whatsapp, ids, clock,
+        templates, new AdminLinkAlerts(users, notifier, "https://app.example.test"),
+        new OwnerPhoneTeardown(conversations, reminders,
+            new ProposalDecisions(proposals, ledger, () -> "log"), tasks),
+        new ManagerNumber("meta", "34999", ""), (id, change) -> change.get());
+    assertThat(enabled.preview(TOKEN)).isEmpty();
+    assertThat(enabled.confirm(TOKEN)).isEmpty();
+    org.mockito.Mockito.verifyNoInteractions(bots, whatsapp, codes);
+  }
+
+  @Test void confirmationInvalidatedWhileWaitingDoesNotBind() {
+    var pending = new PendingConfirmation(BOT_ID, "5511999999999");
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW)).thenReturn(Optional.of(pending));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
+    when(codes.consumePending(pending, TOKEN_HASH, NOW)).thenReturn(false);
+    assertThat(service.confirm(TOKEN)).isEmpty();
+    verify(bots, never()).save(any());
+    verify(codes, never()).delete(any());
   }
 }

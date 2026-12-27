@@ -22,6 +22,7 @@ import com.expressai.application.port.out.WhatsappGateway;
 import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
 import com.expressai.application.port.out.WhatsappTemplateGateway;
 import com.expressai.application.port.out.WhatsappTemplateGateway.TemplateSummary;
+import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.OneShotReminder;
@@ -78,8 +79,8 @@ class SendOneShotRemindersServiceTest {
   @BeforeEach
   void setUp() {
     service = new SendOneShotRemindersService(
-        reminders, conversations, bots, whatsapp, templates, ai, clock, ids);
-    when(clock.now()).thenReturn(NOW);
+        reminders, conversations, bots, whatsapp, templates, ai, clock, ids, OwnerFixtures.delivery(conversations, whatsapp, ids));
+    org.mockito.Mockito.lenient().when(clock.now()).thenReturn(NOW);
   }
 
   private Bot botWithFeijoadaOn(DayOfWeek day) {
@@ -170,7 +171,13 @@ class SendOneShotRemindersServiceTest {
     return bot;
   }
 
+  private OneShotReminder ownerReminder(Instant fireAt, String menuDish) {
+    return OneShotReminder.create(OneShotReminderId.of("r1"), CONV_ID, fireAt,
+        "Recordar feijoada", menuDish, EARLIER, true);
+  }
+
   private Conversation primeOwner(Bot bot, Instant lastInbound, OneShotReminder... due) {
+    bot.linkAdminPhone("34600000091", EARLIER);
     Conversation thread = Conversation.start(CONV_ID, BOT_ID, JID, EARLIER);
     thread.markOwnerAdmin();
     thread.appendUserMessage(MessageId.of("in"), "hola", lastInbound);
@@ -183,7 +190,8 @@ class SendOneShotRemindersServiceTest {
   }
 
   private TemplateSummary template(String status, String language) {
-    return new TemplateSummary("t1", "owner_reminder", status, "UTILITY", language);
+    return new TemplateSummary("t1", "owner_reminder", status, "UTILITY", language,
+        0, 1, null, List.of(), -1, null, null, List.of(), null);
   }
 
   /** The customer reminder automation (dailyReminderEnabled) gates CUSTOMER reminders. The
@@ -194,7 +202,7 @@ class SendOneShotRemindersServiceTest {
   void insideWindowSendsVerbatimEvenWithCustomerAutomationOff() {
     Bot bot = botWithWaba();
     bot.configureDailyReminder(false, "UTC", null, EARLIER);
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     primeOwner(bot, NOW.minusSeconds(60), reminder);
 
     assertThat(service.run().messagesSent()).isEqualTo(1);
@@ -215,7 +223,7 @@ class SendOneShotRemindersServiceTest {
     bot.setLanguage("en", EARLIER);
     String note = "Call\n\tAna     about " + "x".repeat(300);
     OneShotReminder reminder = OneShotReminder.create(
-        OneShotReminderId.of("r1"), CONV_ID, NOW, note, null, EARLIER);
+        OneShotReminderId.of("r1"), CONV_ID, NOW, note, null, EARLIER, true);
     Conversation thread = primeOwner(bot, EARLIER, reminder);
     when(templates.listTemplates("waba-1")).thenReturn(List.of(template("APPROVED", "en")));
     when(whatsapp.sendTemplate(any(), any(), any())).thenAnswer(inv -> {
@@ -234,13 +242,13 @@ class SendOneShotRemindersServiceTest {
     assertThat(sent.getValue().bodyParams()).containsExactly("Call Ana about " + "x".repeat(145));
     verify(whatsapp, never()).sendText(any(), any(), any());
     verifyNoInteractions(ai);
-    verify(conversations).save(thread);
+    verify(conversations).saveOwnerPost(thread);
     assertThat(thread.messages().get(1).content()).isEqualTo("⏰ " + note);
     verify(conversations).attachWabaMessageId(MessageId.of("m1"), "wamid.owner");
   }
 
   private void assertHeld(Bot bot) {
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     Conversation thread = primeOwner(bot, EARLIER, reminder);
 
     assertThat(service.run().messagesSent()).isZero();
@@ -274,16 +282,17 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void lookupFailureHoldsBothRemindersButDoesNotBlockAnotherBot() {
-    OneShotReminder first = dishReminder(NOW.minusSeconds(120), null);
+    OneShotReminder first = ownerReminder(NOW.minusSeconds(120), null);
     OneShotReminder second = OneShotReminder.create(
-        OneShotReminderId.of("r2"), CONV_ID, NOW.minusSeconds(60), "second", null, EARLIER);
+        OneShotReminderId.of("r2"), CONV_ID, NOW.minusSeconds(60), "second", null, EARLIER, true);
     Bot other = Bot.create(BotId.of("bot-2"), OWNER, "Ben", "Personality", EARLIER);
     other.attachWhatsappPhoneNumber("PNID_2", "+34999999998", EARLIER);
+    other.linkAdminPhone("34600000091", EARLIER);
     other.setWhatsappBusinessAccountId("waba-2", EARLIER);
     Conversation thread = Conversation.start(ConversationId.of("c2"), other.id(), JID, EARLIER);
     thread.markOwnerAdmin();
     OneShotReminder third = OneShotReminder.create(
-        OneShotReminderId.of("r3"), thread.id(), NOW, "third", null, EARLIER);
+        OneShotReminderId.of("r3"), thread.id(), NOW, "third", null, EARLIER, true);
     Conversation held = primeOwner(botWithWaba(), EARLIER, first, second, third);
     when(conversations.findById(thread.id())).thenReturn(Optional.of(thread));
     when(bots.findById(other.id())).thenReturn(Optional.of(other));
@@ -302,7 +311,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void heldReminderGoesOutFreeFormOnFirstTickAfterOwnerWrites() {
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     Conversation thread = primeOwner(botWithWaba(), EARLIER, reminder);
     when(templates.listTemplates("waba-1")).thenReturn(List.of());
 
@@ -322,9 +331,9 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void looksUpOncePerBotAndRechecksApprovalOnTheNextRun() {
-    OneShotReminder first = dishReminder(NOW, null);
+    OneShotReminder first = ownerReminder(NOW, null);
     OneShotReminder second = OneShotReminder.create(
-        OneShotReminderId.of("r2"), CONV_ID, NOW, "second", null, EARLIER);
+        OneShotReminderId.of("r2"), CONV_ID, NOW, "second", null, EARLIER, true);
     primeOwner(botWithWaba(), EARLIER, first, second);
     when(templates.listTemplates("waba-1")).thenReturn(List.of())
         .thenReturn(List.of(template("APPROVED", "es")));
@@ -337,11 +346,12 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void aBotLoadFailureOnOneReminderDoesNotStopTheNext() {
-    OneShotReminder first = dishReminder(NOW.minusSeconds(60), null);
+    OneShotReminder first = ownerReminder(NOW.minusSeconds(60), null);
     OneShotReminder second = OneShotReminder.create(
-        OneShotReminderId.of("r2"), ConversationId.of("c2"), NOW, "second", null, EARLIER);
+        OneShotReminderId.of("r2"), ConversationId.of("c2"), NOW, "second", null, EARLIER, true);
     Bot other = Bot.create(BotId.of("bot-2"), OWNER, "Ben", "Personality", EARLIER);
     other.attachWhatsappPhoneNumber("PNID_2", "+34999999998", EARLIER);
+    other.linkAdminPhone("34600000091", EARLIER);
     Conversation thread = Conversation.start(ConversationId.of("c2"), other.id(), JID, EARLIER);
     thread.markOwnerAdmin();
     thread.appendUserMessage(MessageId.of("in"), "hola", NOW.minusSeconds(60));
@@ -363,7 +373,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void exactly24HoursAfterTheLastOwnerMessageStillSendsFreeForm() {
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     Conversation thread = primeOwner(botWithWaba(), NOW.minus(Duration.ofHours(24)), reminder);
 
     assertThat(thread.withinServiceWindow(NOW)).isTrue();
@@ -376,7 +386,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void oneSecondPast24HoursAfterTheLastOwnerMessageUsesTheTemplate() {
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     Conversation thread = primeOwner(
         botWithWaba(), NOW.minus(Duration.ofHours(24)).minusSeconds(1), reminder);
     when(templates.listTemplates("waba-1")).thenReturn(List.of(template("APPROVED", "es")));
@@ -390,7 +400,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void aFreeFormOwnerSendFailureMarksTheMessageFailedAndIsNotResent() {
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     primeOwner(botWithWaba(), NOW.minusSeconds(60), reminder);
     when(whatsapp.sendText(any(), any(), any())).thenThrow(new RuntimeException("rejected"));
 
@@ -408,7 +418,7 @@ class SendOneShotRemindersServiceTest {
 
   private void assertSendFailureLeaksNoNote(RuntimeException failure, String expectedReason) {
     OneShotReminder reminder = OneShotReminder.create(
-        OneShotReminderId.of("r1"), CONV_ID, NOW, QUOTED_NOTE, null, EARLIER);
+        OneShotReminderId.of("r1"), CONV_ID, NOW, QUOTED_NOTE, null, EARLIER, true);
     primeOwner(botWithWaba(), EARLIER, reminder);
     when(templates.listTemplates("waba-1")).thenReturn(List.of(template("APPROVED", "es")));
     when(whatsapp.sendTemplate(any(), any(), any())).thenThrow(failure);
@@ -440,7 +450,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void failedSendWarnsWithoutLeakingTextAndIsNotRetried() {
-    OneShotReminder reminder = dishReminder(NOW, null);
+    OneShotReminder reminder = ownerReminder(NOW, null);
     primeOwner(botWithWaba(), EARLIER, reminder);
     when(templates.listTemplates("waba-1")).thenReturn(List.of(template("APPROVED", "es")));
     when(whatsapp.sendTemplate(any(), any(), any())).thenThrow(
@@ -475,7 +485,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void aContinuousHoldLogsOnlyOnceAcrossTicks() {
-    primeOwner(botWithWaba(), EARLIER, dishReminder(NOW, null));
+    primeOwner(botWithWaba(), EARLIER, ownerReminder(NOW, null));
     when(templates.listTemplates("waba-1")).thenThrow(new RuntimeException("offline"));
 
     String warning = captureWarning(() -> {
@@ -491,7 +501,7 @@ class SendOneShotRemindersServiceTest {
 
   @Test
   void aHoldIsLoggedOncePerReasonAndAgainWhenTheReasonChanges() {
-    primeOwner(botWithWaba(), EARLIER, dishReminder(NOW, null));
+    primeOwner(botWithWaba(), EARLIER, ownerReminder(NOW, null));
     RuntimeException offline = new RuntimeException("offline");
     when(templates.listTemplates("waba-1")).thenThrow(offline).thenThrow(offline)
         .thenReturn(List.of());
@@ -554,7 +564,7 @@ class SendOneShotRemindersServiceTest {
     Bot numberless = Bot.create(BOT_ID, OWNER, "Ana", "Personality", EARLIER);
     Conversation dashboard = Conversation.startDashboard(
         CONV_ID, BOT_ID, WhatsappJid.ofDashboard(BOT_ID.value()), EARLIER);
-    when(reminders.findDue(NOW)).thenReturn(List.of(dishReminder(NOW, null)));
+    when(reminders.findDue(NOW)).thenReturn(List.of(ownerReminder(NOW, null)));
     when(conversations.findById(CONV_ID)).thenReturn(Optional.of(dashboard));
     when(bots.findById(BOT_ID)).thenReturn(Optional.of(numberless));
     when(ids.newId()).thenReturn("m1");
@@ -567,5 +577,67 @@ class SendOneShotRemindersServiceTest {
     org.assertj.core.api.Assertions.assertThat(dashboard.messages().get(0).origin())
         .contains(com.expressai.domain.enums.MessageOrigin.PROACTIVE);
     verifyNoInteractions(whatsapp, ai, templates);
+  }
+
+  @Test void managerHoldsUntilTemplateHasTheAdditionalNameParameter() {
+    Bot bot = Bot.create(BOT_ID, OWNER, "Ana", "p", EARLIER);
+    var delivery = OwnerFixtures.manager(bot, conversations, bots, whatsapp, ids, clock, EARLIER);
+    service = new SendOneShotRemindersService(
+        reminders, conversations, bots, whatsapp, templates, ai, clock, ids, delivery);
+    OneShotReminder reminder = ownerReminder(NOW, null);
+    Conversation thread = OwnerFixtures.managerThread(bot, CONV_ID, EARLIER);
+    thread.appendUserMessage(MessageId.of("in"), "recent on thread only", NOW);
+    when(reminders.findDue(NOW)).thenReturn(List.of(reminder));
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(thread));
+    when(ids.newId()).thenReturn("out");
+    when(templates.listTemplates("manager-waba")).thenReturn(List.of(template("APPROVED", "es")))
+        .thenReturn(List.of(new TemplateSummary("t1", "owner_reminder", "APPROVED", "UTILITY",
+            "es", 0, 2, null, List.of(), -1, null, null, List.of(), null)));
+    assertThat(service.run().messagesSent()).isZero();
+    assertThat(reminder.isFired()).isFalse();
+    assertThat(service.run().messagesSent()).isOne();
+    ArgumentCaptor<TemplateMessage> sent = ArgumentCaptor.forClass(TemplateMessage.class);
+    verify(whatsapp).sendTemplate(eq("manager"), eq(OwnerFixtures.OWNER), sent.capture());
+    assertThat(sent.getValue().bodyParams()).containsExactly("Ana", "Recordar feijoada");
+    verifyNoInteractions(ai);
+  }
+
+  @Test void allOwnerTemplatesRequireTheDestinationParameterCount() {
+    var legacy = Conversation.start(CONV_ID, BOT_ID, JID, EARLIER);
+    legacy.markOwnerAdmin();
+    var manager = OwnerFixtures.managerThread(botWithWaba(), CONV_ID, EARLIER);
+    var counts = java.util.Map.of("owner_web_chat_alert", 0, "owner_reminder", 1,
+        "owner_email_reply_alert", 2, "owner_activity_alert", 3);
+    counts.forEach((name, count) -> {
+      for (int extra = 0; extra <= 1; extra++) {
+        var summary = new TemplateSummary("t", name, "APPROVED", "UTILITY", "es", 0,
+            count + extra, null, List.of(), -1, null, null, List.of(), null);
+        assertThat(OwnerThreadDelivery.fits(legacy, summary, count)).isEqualTo(extra == 0);
+        assertThat(OwnerThreadDelivery.fits(manager, summary, count)).isEqualTo(extra == 1);
+      }
+    });
+  }
+
+  @Test void formerAdminCustomerReminderFiresAsCustomerWork() {
+    var bot = botWithFeijoadaOn(null);
+    var reminder = dishReminder(NOW, null);
+    prime(bot, reminder);
+    var former = Conversation.start(CONV_ID, BOT_ID, JID, EARLIER);
+    former.markOwnerAdmin();
+    when(conversations.findById(CONV_ID)).thenReturn(Optional.of(former));
+    assertThat(service.run().messagesSent()).isOne();
+    verify(ai).processMessage(any());
+    assertThat(reminder.isFired()).isTrue();
+  }
+
+  @Test void approvedMediaHeaderDoesNotConsumeReminder() {
+    var reminder = ownerReminder(NOW, null);
+    primeOwner(botWithWaba(), EARLIER, reminder);
+    when(templates.listTemplates("waba-1")).thenReturn(List.of(new TemplateSummary("t",
+        "owner_reminder", "APPROVED", "UTILITY", "es", 0, 1, null, List.of(), -1,
+        null, null, List.of(), "IMAGE")));
+    assertThat(service.run().messagesSent()).isZero();
+    assertThat(reminder.isFired()).isFalse();
+    verifyNoInteractions(whatsapp);
   }
 }

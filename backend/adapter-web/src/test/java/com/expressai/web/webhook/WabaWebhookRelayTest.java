@@ -1,5 +1,7 @@
 package com.expressai.web.webhook;
 
+import com.expressai.application.port.in.ImportConversationHistoryUseCase;
+import com.expressai.application.port.in.ManagerMessagesUseCase;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -44,6 +46,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class WabaWebhookRelayTest {
 
   @Autowired MockMvc mvc;
+  @MockitoBean ManagerMessagesUseCase manager;
 
   @MockitoBean IngestIncomingWhatsappMessageUseCase ingest;
   @MockitoBean RelayInboundWhatsappMessageUseCase relay;
@@ -192,5 +195,172 @@ class WabaWebhookRelayTest {
     } catch (java.security.GeneralSecurityException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  @Test void sharedNumberPassesOnOnlyWhatTheManagerLeaves() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "b", null)).thenReturn(true);
+    org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "e", null)).thenReturn(true);
+    org.mockito.Mockito.when(manager.receive(any())).thenAnswer(
+        i -> "34555".equals(i.<ManagerMessagesUseCase.Incoming>getArgument(0).phone()));
+    send(message("a", "34555", "text", "\"text\":{\"body\":\"private\"}", null, null));
+    send(message("b", "34555", "reaction", "\"reaction\":{\"message_id\":\"a\"}", null, null));
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay);
+    send(message("c", "34666", "text", "\"text\":{\"body\":\"hello\"}", null, null));
+    assertThat(captured().messageId()).isEqualTo("c");
+    verify(ingest).ingest(any());
+    String echo = "{\"id\":\"e\",\"from\":\"34999\",\"to\":\"%s\",\"type\":\"text\",\"text\":{\"body\":\"x\"}}";
+    for (String to : java.util.List.of("34555", "34666")) {
+      sendRaw(wrap(echo.formatted(to)).replace("\"field\":\"messages\"", "\"field\":\"smb_message_echoes\"")
+          .replace("\"messages\":", "\"message_echoes\":"));
+    }
+    var sent = ArgumentCaptor.forClass(
+        com.expressai.application.port.in.IngestOwnerEchoUseCase.Command.class);
+    verify(ingestOwnerEcho).ingest(sent.capture());
+    assertThat(sent.getValue().recipientWaId()).isEqualTo("34666");
+  }
+
+  @Test void managerBypassesCustomerRelayAndCoexistence() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    String row = message("msg", "34555", "interactive",
+        "\"interactive\":{\"list_reply\":{\"id\":\"MANAGER_BOT:a\"}}", null, null);
+    send(row);
+    send(row.replace("\"interactive\":", "\"group_id\":\"g\",\"interactive\":"));
+    send(message("text", "34555", "text", "\"text\":{\"body\":\"hello\"}", null, null));
+    send(message("like", "34555", "reaction",
+        "\"reaction\":{\"message_id\":\"text\",\"emoji\":\"+\"}", null, null));
+    for (String field : java.util.List.of("history", "smb_app_state_sync", "smb_message_echoes")) {
+      sendRaw(wrap(row).replace("\"field\":\"messages\"", "\"field\":\"" + field + "\""));
+    }
+    verify(manager).receive(new ManagerMessagesUseCase.Incoming("msg", "34555", null, null,
+        "MANAGER_BOT:a", null));
+    verify(manager).receive(new ManagerMessagesUseCase.Incoming("text", "34555", "hello", null,
+        null, null));
+    verify(manager, org.mockito.Mockito.times(2)).receive(any());
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay, ingestOwnerEcho, importHistory,
+        syncPhoneContacts);
+  }
+
+  @Test void groupsAndSelfNeverLeaveManagerNumber() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    for (String flag : java.util.List.of("\"group_id\":\"g\"", "\"from_me\":true", "\"fromMe\":true")) {
+      send(message("id", "34555", "text", "\"text\":{\"body\":\"private\"}", null, flag));
+    }
+    verify(manager, never()).receive(any());
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay);
+  }
+
+  @Autowired WabaWebhookController controller;
+
+  @Test void lookupFailureIsRetriedWithoutLosingSiblingOrStatus() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "bad", null))
+        .thenThrow(new IllegalStateException()).thenReturn(true);
+    String batch = message("bad", "34555", "reaction", "\"reaction\":{}", null, null)
+        + "," + message("good", "34666", "text", "\"text\":{\"body\":\"hello\"}", null, null);
+    sendRaw(wrap(batch).replace("\"messages\":[",
+        "\"statuses\":[{\"id\":\"out\",\"status\":\"read\"}],\"messages\":["));
+    verify(updateDeliveryStatus).update(any());
+    verify(ingest).ingest(any());
+    assertThat(captured().messageId()).isEqualTo("good");
+    controller.retryRouting();
+    verify(manager, org.mockito.Mockito.times(2)).privateEvent("PNID_1", "34555", "bad", null);
+  }
+
+  @Test void aMessageThatAlwaysFailsIsNotRetriedForEver() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.receive(any())).thenThrow(new IllegalStateException());
+    send(message("bad", "34555", "text", "\"text\":{\"body\":\"hello\"}", null, null));
+    for (int i = 0; i < 20; i++) controller.retryRouting();
+    var attempts = ArgumentCaptor.forClass(ManagerMessagesUseCase.Incoming.class);
+    verify(manager, org.mockito.Mockito.times(6)).receive(attempts.capture());
+    assertThat(attempts.getAllValues()).extracting(ManagerMessagesUseCase.Incoming::retry)
+        .containsExactly(false, true, true, true, true, true);
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void managerFailureStatusIsIndependentOfSharing(boolean shared) throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(shared);
+    sendRaw(wrap("").replace("\"messages\":[]",
+        "\"statuses\":[{\"id\":\"reply\",\"status\":\"failed\"}]"));
+    verify(updateDeliveryStatus).update(new UpdateMessageDeliveryStatusUseCase.Command("reply",
+        com.expressai.domain.enums.MessageDeliveryStatus.FAILED, null));
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay);
+  }
+
+  @Test void signedHistoryChecksEachEventTimeAndEchoOnEveryReplay() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    var at = Instant.ofEpochSecond(1792483262L);
+    org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "hidden", at)).thenReturn(true);
+    org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "echo", at)).thenReturn(true);
+    org.mockito.Mockito.when(importHistory.importHistory(any()))
+        .thenReturn(new ImportConversationHistoryUseCase.Result(1, 0));
+    String history = """
+        {"entry":[{"changes":[{"field":"history","value":{"metadata":{"phone_number_id":"PNID_1"},
+          "history":[{"threads":[{"id":"34555","messages":[
+            {"id":"hidden","from":"34555","timestamp":"1792483262","text":{"body":"private"}},
+            {"id":"visitor","from":"34555","timestamp":"1792483263","text":{"body":"customer"}}
+          ]}]}]}}]}]}
+        """;
+    String echo = """
+        {"entry":[{"changes":[{"field":"smb_message_echoes","value":{
+          "metadata":{"phone_number_id":"PNID_1"},"message_echoes":[
+          {"id":"echo","to":"34555","timestamp":"1792483262","text":{"body":"private"}}]}}]}]}
+        """;
+    for (int i = 0; i < 2; i++) {
+      sendRaw(history);
+      sendRaw(echo);
+    }
+    verify(ingestOwnerEcho, never()).ingest(any());
+    var commands = ArgumentCaptor.forClass(ImportConversationHistoryUseCase.Command.class);
+    verify(importHistory, org.mockito.Mockito.times(2)).importHistory(commands.capture());
+    assertThat(commands.getAllValues()).allSatisfy(command -> assertThat(command.messages())
+        .extracting(ImportConversationHistoryUseCase.HistoryMessage::wamid)
+        .containsExactly("visitor"));
+  }
+
+  @Test void signedInboundKeepsProviderTime() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    send(message("late", "34555", "text", "\"text\":{\"body\":\"hello\"}", "1792483262", null));
+    verify(manager).receive(new ManagerMessagesUseCase.Incoming("late", "34555", "hello",
+        null, null, null, Instant.ofEpochSecond(1792483262L)));
+  }
+
+  @Test void ordinaryNumberDropsBothDirectionsBeforeDispatch() throws Exception {
+    org.mockito.Mockito.when(manager.privateEvent(org.mockito.Mockito.eq("PNID_1"),
+        org.mockito.Mockito.eq("34999"), any(), any())).thenReturn(true);
+    send(message("m", "34999", "text", "\"text\":{\"body\":\"private\"}", null, null));
+    sendRaw("""
+        {"entry":[{"changes":[
+          {"field":"smb_message_echoes","value":{"metadata":{"phone_number_id":"PNID_1"},
+            "message_echoes":[{"id":"e","to":"34999","text":{"body":"private"}}]}},
+          {"field":"history","value":{"metadata":{"phone_number_id":"PNID_1"},
+            "history":[{"threads":[{"id":"34999","messages":[
+              {"id":"h","from":"34999","text":{"body":"private"}}]}]}]}}
+        ]}]}
+        """);
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay, ingestOwnerEcho, importHistory);
+  }
+
+  @Test void sharingAssistantKeepsSelfChatControls() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.selfChat("PNID_1", "34999")).thenReturn(true);
+    org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34999", "self", null)).thenReturn(true);
+    sendRaw("""
+        {"entry":[{"changes":[{"field":"smb_message_echoes","value":{
+          "metadata":{"phone_number_id":"PNID_1"},"message_echoes":[
+          {"id":"self","to":"34999","text":{"body":"/bot"}}]}}]}]}
+        """);
+    verify(ingestOwnerEcho).ingest(org.mockito.Mockito.argThat(c -> c.selfChat()
+        && "/bot".equals(c.content())));
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay, importHistory);
   }
 }
