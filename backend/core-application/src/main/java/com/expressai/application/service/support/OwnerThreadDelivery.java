@@ -24,7 +24,6 @@ import org.springframework.stereotype.Component;
 public class OwnerThreadDelivery implements OwnerThreadMessenger {
 
   private final OwnerLines lines;
-  private final ManagerNumber number;
   private final ConversationRepository conversations;
   private final WhatsappGateway whatsapp;
   private final ProcessedMessageStore processedMessages;
@@ -36,7 +35,6 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       ProcessedMessageStore processedMessages,
       IdGenerator ids, OwnerLines lines, ManagerNumber number) {
     this.lines = lines;
-    this.number = number;
     this.conversations = Objects.requireNonNull(conversations);
     this.whatsapp = Objects.requireNonNull(whatsapp);
     this.processedMessages = processedMessages;
@@ -86,18 +84,18 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
     return (OwnerProposalButtons.APPROVE + proposalId).equals(latest.get(thread.jid()));
   }
 
-  private String sent(WhatsappJid address, String id) {
+  private String sent(Destination to, WhatsappJid address, String id) {
     latest.remove(address);
-    if (id != null && !id.isBlank()) lines.rememberSend(id);
+    if (id != null && !id.isBlank()) lines.rememberSend(to.id(), id);
     return id;
   }
 
   private record Destination(String id, WhatsappJid jid) {}
 
-  private Destination account(String phone) {
-    if (!number.available()) throw new IllegalStateException("manager disabled");
+  private Destination account(String sender, String phone) {
+    if (sender == null || sender.isBlank()) throw new IllegalStateException("manager disabled");
     latest.remove(WhatsappJid.ofManager(phone));
-    return new Destination(number.phoneId(), WhatsappJid.of(phone + "@s.whatsapp.net"));
+    return new Destination(sender, WhatsappJid.of(phone + "@s.whatsapp.net"));
   }
 
   private Destination destination(Bot bot, Conversation thread) {
@@ -107,19 +105,20 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       }
       return new Destination(bot.whatsappPhoneNumberId().orElseThrow(), thread.jid());
     }
-    return account(lines.manager(bot, thread).orElseThrow().phone());
+    var link = lines.manager(bot, thread).orElseThrow();
+    return account(lines.sender(link), link.phone());
   }
 
   /** Account-level replies have no assistant thread (link instructions, picker, commands). */
-  public void fixed(String phone, String body) {
-    Destination to = account(phone);
-    sent(WhatsappJid.ofManager(phone), whatsapp.sendText(to.id(), to.jid(), body));
+  public void fixed(String sender, String phone, String body) {
+    Destination to = account(sender, phone);
+    sent(to, WhatsappJid.ofManager(phone), whatsapp.sendText(to.id(), to.jid(), body));
   }
 
   public void list(ManagerLinks.Link link, WhatsappGateway.ListMessage message) {
     if (!lines.current(link)) return;
-    Destination to = account(link.phone());
-    sent(WhatsappJid.ofManager(link.phone()), whatsapp.sendInteractiveList(to.id(), to.jid(), message));
+    Destination to = account(lines.sender(link), link.phone());
+    sent(to, WhatsappJid.ofManager(link.phone()), whatsapp.sendInteractiveList(to.id(), to.jid(), message));
   }
 
   @Override
@@ -140,7 +139,7 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
     latest.put(thread.jid(), pending);
     String id = whatsapp.sendReplyButtons(to.id(), to.jid(), rendered, buttons);
     if (id != null && !id.isBlank()) {
-      lines.rememberSend(id);
+      lines.rememberSend(to.id(), id);
       if (!latest.replace(thread.jid(), pending, buttons.get(0).id())) latest.remove(thread.jid());
     }
     return id;
@@ -165,7 +164,7 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       }
       Destination to = destination(bot, thread);
       String id = whatsapp.sendTemplate(to.id(), to.jid(), template);
-      return thread.isManager() ? sent(thread.jid(), id) : id;
+      return thread.isManager() ? sent(to, thread.jid(), id) : id;
     }
     if (!thread.isManager()) {
       Destination to = destination(bot, thread);
@@ -185,13 +184,13 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
       last = whatsapp.sendText(to.id(), to.jid(), prefix + chunk);
       offset += chunk.length();
       if (accepted == null) {
-        sent(thread.jid(), last);
+        sent(to, thread.jid(), last);
       } else {
         String id = last;
         int next = offset;
         try {
           lines.withBotLock(bot, () -> {
-            sent(thread.jid(), id);
+            sent(to, thread.jid(), id);
             accepted.accept(next);
             return next;
           });

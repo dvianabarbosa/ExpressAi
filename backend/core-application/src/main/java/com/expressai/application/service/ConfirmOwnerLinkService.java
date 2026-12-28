@@ -78,16 +78,15 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
 
   @Override
   public Optional<LinkPreview> preview(String token) {
-    if (manager.available()) return Optional.empty();
     Instant now = clock.now();
     return codes.findPendingByTokenHash(LinkTokens.sha256Hex(token), now)
         .flatMap(pending -> bots.findById(pending.botId())
+            .filter(bot -> !manager.serves(bot.ownerId(), bots))
             .map(bot -> preview(bot, pending)));
   }
 
   @Override
   public Optional<LinkPreview> confirm(String token) {
-    if (manager.available()) return Optional.empty();
     Instant now = clock.now();
     Optional<PendingConfirmation> pendingOpt =
         codes.findPendingByTokenHash(LinkTokens.sha256Hex(token), now);
@@ -99,7 +98,7 @@ public class ConfirmOwnerLinkService implements ConfirmOwnerLinkUseCase {
     Bot bot = changes.during(pending.botId(), () -> {
       Bot current = bots.findById(pending.botId()).orElse(null);
       Instant verifiedAt = clock.now();
-      if (current == null || !codes.consumePending(pending, LinkTokens.sha256Hex(token),
+      if (current == null || manager.serves(current.ownerId(), bots) || !codes.consumePending(pending, LinkTokens.sha256Hex(token),
           verifiedAt)) return null;
       if (current.hasVerifiedAdminPhone()
           && current.adminPhone().filter(pending.phoneDigits()::equals).isEmpty()) {

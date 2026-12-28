@@ -11,7 +11,7 @@ on AND its sender; a link made on one number never authorizes a message on anoth
 
 ## D3. Giving numbers
 Opening the account page, or creating the first assistant, assigns the free number added first, under a lock that respects capacity. Never moved
-automatically. With no free number the account waits and the operator gets one email per waiting account. Adding a number serves waiting accounts, oldest first.
+automatically. With no free number the account waits and the operator gets one email per waiting account. Adding a number serves the account the operator names, or the waiting accounts, oldest first.
 
 ## D4. Adding a number
 Operator only, with the check `/api/admin/**` already uses. The operator gives the WABA id and phone number id. Meta must confirm that the number is on that

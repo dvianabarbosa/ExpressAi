@@ -33,10 +33,34 @@ public class JdbcManagerLinks implements ManagerLinks {
     this.tx = new TransactionTemplate(transactions);
   }
 
+  @Override public ManagerLinks on(String id) {
+    return phoneId.equals(id) ? this : new JdbcManagerLinks(db, tx.getTransactionManager(), id, "");
+  }
+
+  @Override public boolean managerDigits(String phone) {
+    return db.queryForObject("""
+        SELECT EXISTS(SELECT FROM manager_numbers WHERE digits=?)
+          OR EXISTS(SELECT FROM manager_additions WHERE digits=?)
+        """, Boolean.class, phone, phone);
+  }
+
+  @Override public boolean otherLine(String phone) {
+    return db.queryForObject("""
+        SELECT EXISTS(SELECT FROM account_manager_links WHERE phone=? AND phone_id<>?)
+        """, Boolean.class, phone, phoneId);
+  }
+
   @org.springframework.context.event.EventListener(org.springframework.context.event.ContextRefreshedEvent.class)
   public void registerNumber() {
     if (phoneId.isEmpty() || digits.isEmpty()) return;
     tx.executeWithoutResult(status -> {
+      db.execute("SELECT pg_advisory_xact_lock(17432, 1)");
+      if (db.queryForObject("""
+          SELECT EXISTS(SELECT FROM manager_numbers WHERE origin='LIST' AND (phone_id=? OR digits=?))
+            OR EXISTS(SELECT FROM manager_additions WHERE phone_id=? OR digits=?)
+          """, Boolean.class, phoneId, digits, phoneId, digits)) {
+        throw new IllegalStateException("Manager settings conflict with the number pool");
+      }
       db.update("""
           INSERT INTO manager_numbers(phone_id, digits) VALUES (?, ?)
           ON CONFLICT (phone_id) DO UPDATE SET digits = excluded.digits
@@ -44,7 +68,7 @@ public class JdbcManagerLinks implements ManagerLinks {
       // The same number registered again gets a new Meta id. Links and their protection follow the
       // number: left on the old id, private messages would reach the assistant that shares it.
       String former = " WHERE phone_id IN (SELECT phone_id FROM manager_numbers"
-          + " WHERE digits = ? AND phone_id <> ?)";
+          + " WHERE origin='SETTINGS' AND digits = ? AND phone_id <> ?)";
       for (String table : new String[] {
           "account_manager_links", "account_manager_codes", "manager_link_intervals"}) {
         db.update("UPDATE " + table + " SET phone_id = ?" + former, phoneId, digits, phoneId);
@@ -57,7 +81,7 @@ public class JdbcManagerLinks implements ManagerLinks {
 
   @Override public void retainWaba(String wabaId) {
     if (wabaId == null || wabaId.isBlank()) return;
-    db.update("UPDATE manager_numbers SET waba_id=? WHERE phone_id=? AND waba_id IS DISTINCT FROM ?",
+    db.update("UPDATE manager_numbers SET waba_id=? WHERE origin='SETTINGS' AND phone_id=? AND waba_id IS DISTINCT FROM ?",
         wabaId, phoneId, wabaId);
   }
 
@@ -78,16 +102,32 @@ public class JdbcManagerLinks implements ManagerLinks {
     return db.query("SELECT * FROM account_manager_links WHERE " + predicate, (r, i) ->
         new Link(UserId.of(r.getString("user_id")), r.getString("phone"),
             r.getTimestamp("verified_at").toInstant(), r.getTimestamp("last_inbound_at").toInstant(),
-            Optional.ofNullable(r.getString("active_bot_id")).map(BotId::of).orElse(null)), (Object[]) keys)
+            Optional.ofNullable(r.getString("active_bot_id")).map(BotId::of).orElse(null),
+            r.getString("phone_id")), (Object[]) keys)
         .stream().findFirst();
   }
 
   @Override public void mint(UserId id, String hash, Instant expires) {
-    db.update("""
+    tx.executeWithoutResult(status -> {
+      lockAccount(id);
+      if (!eligible(id)) {
+        throw new com.expressai.domain.exception.AssistantConflictException(
+            "manager_unavailable", "Manager number unavailable.");
+      }
+      db.update("""
         INSERT INTO account_manager_codes (user_id, code_hash, expires_at, phone_id) VALUES (?, ?, ?, ?)
         ON CONFLICT (user_id) DO UPDATE SET phone_id = excluded.phone_id, code_hash = excluded.code_hash,
           expires_at = excluded.expires_at, phone = null, token_hash = null, sent_at = null
         """, id.value(), hash, Timestamp.from(expires), phoneId);
+    });
+  }
+
+  private boolean eligible(UserId id) {
+    return db.queryForObject("""
+        SELECT NOT EXISTS(SELECT FROM manager_assignments WHERE user_id=? AND phone_id<>?)
+          AND (NOT EXISTS(SELECT FROM manager_numbers WHERE phone_id=? AND origin='LIST')
+            OR EXISTS(SELECT FROM manager_assignments WHERE user_id=? AND phone_id=?))
+        """, Boolean.class, id.value(), phoneId, phoneId, id.value(), phoneId);
   }
 
   @Override public boolean stage(String hash, String phone, String tokenHash, Instant now,
@@ -124,9 +164,9 @@ public class JdbcManagerLinks implements ManagerLinks {
 
   @Override public Optional<Pending> pending(String tokenHash, Instant now) {
     return db.query("""
-        SELECT user_id, phone FROM account_manager_codes WHERE token_hash = ? AND expires_at > ? AND phone_id = ?
-        """, (r, i) -> new Pending(UserId.of(r.getString(1)), r.getString(2)),
-        tokenHash, Timestamp.from(now), phoneId).stream().findFirst();
+        SELECT user_id, phone, phone_id FROM account_manager_codes WHERE token_hash = ? AND expires_at > ?
+        """, (r, i) -> new Pending(UserId.of(r.getString(1)), r.getString(2), r.getString(3)),
+        tokenHash, Timestamp.from(now)).stream().findFirst();
   }
 
   @Override public boolean confirm(String tokenHash, Instant now,
@@ -136,7 +176,9 @@ public class JdbcManagerLinks implements ManagerLinks {
         var pending = pending(tokenHash, now);
         if (pending.isEmpty()) return false;
         Pending next = pending.get();
+        if (!phoneId.equals(next.phoneId())) return false;
         lockAccount(next.userId());
+        if (!eligible(next.userId()) || managerDigits(next.phone())) return false;
         var claimed = db.query("""
             DELETE FROM account_manager_codes WHERE token_hash = ? AND expires_at > ? AND phone_id = ?
             RETURNING sent_at
@@ -174,7 +216,11 @@ public class JdbcManagerLinks implements ManagerLinks {
       Optional<Link> old = expected == null ? find("user_id = ?", id.value()) : byUser(id);
       if (expected != null && old.filter(l -> l.phone().equals(expected.phone())
           && l.verifiedAt().equals(expected.verifiedAt())).isEmpty()) return Optional.empty();
-      db.update("DELETE FROM account_manager_codes WHERE user_id = ?", id.value());
+      if (expected == null) {
+        db.update("DELETE FROM account_manager_codes WHERE user_id = ?", id.value());
+      } else {
+        db.update("DELETE FROM account_manager_codes WHERE user_id=? AND phone_id=?", id.value(), phoneId);
+      }
       db.update("DELETE FROM account_manager_links WHERE user_id = ?", id.value());
       old.ifPresent(teardown);
       return old;
@@ -184,9 +230,9 @@ public class JdbcManagerLinks implements ManagerLinks {
   @Override public boolean touch(Link link, Instant at) {
     return db.update("""
         UPDATE account_manager_links SET last_inbound_at = greatest(last_inbound_at, ?)
-        WHERE user_id = ? AND phone = ? AND verified_at = ?
+        WHERE user_id = ? AND phone = ? AND verified_at = ? AND phone_id = ?
         """, Timestamp.from(at), link.userId().value(), link.phone(),
-        Timestamp.from(link.verifiedAt())) == 1;
+        Timestamp.from(link.verifiedAt()), phoneId) == 1;
   }
 
   @Override public boolean hold(Link link, String text, Instant at) {
@@ -195,12 +241,12 @@ public class JdbcManagerLinks implements ManagerLinks {
         UPDATE account_manager_links SET held_text = concat_ws(chr(10),
           CASE WHEN held_at > ? THEN held_text END, cast(? as text)),
           held_at = CASE WHEN held_at > ? THEN held_at ELSE ? END
-        WHERE user_id = ? AND phone = ? AND verified_at = ?
+        WHERE user_id = ? AND phone = ? AND verified_at = ? AND phone_id = ?
           AND active_bot_id IS NOT DISTINCT FROM ?
           AND length(concat_ws(chr(10), CASE WHEN held_at > ? THEN held_text END,
               cast(? as text))) <= 4096
         """, cutoff, text, cutoff, Timestamp.from(at), link.userId().value(), link.phone(),
-        Timestamp.from(link.verifiedAt()), link.active() == null ? null : link.active().value(),
+        Timestamp.from(link.verifiedAt()), phoneId, link.active() == null ? null : link.active().value(),
         cutoff, text) == 1;
   }
 
@@ -209,14 +255,14 @@ public class JdbcManagerLinks implements ManagerLinks {
     return db.query("""
         WITH previous AS (
           SELECT user_id, held_text, held_at FROM account_manager_links
-          WHERE user_id = ? AND phone = ? AND verified_at = ? FOR UPDATE
+          WHERE user_id = ? AND phone = ? AND verified_at = ? AND phone_id = ? FOR UPDATE
         )
         UPDATE account_manager_links l SET active_bot_id = ?, held_text = null, held_at = null
         FROM previous p WHERE l.user_id = p.user_id
           AND EXISTS (SELECT 1 FROM bots b WHERE b.user_id = p.user_id AND b.id = ?)
         RETURNING CASE WHEN p.held_at > ? THEN p.held_text END
         """, (r, i) -> new Choice(r.getString(1)), link.userId().value(), link.phone(),
-        Timestamp.from(link.verifiedAt()), bot.value(), bot.value(),
+        Timestamp.from(link.verifiedAt()), phoneId, bot.value(), bot.value(),
         Timestamp.from(now.minusSeconds(600))).stream().findFirst();
   }
 
@@ -290,11 +336,21 @@ public class JdbcManagerLinks implements ManagerLinks {
     // With no manager history, a single registry lookup rules out both directions.
     var numbers = db.queryForList("""
         SELECT digits FROM manager_numbers WHERE phone_id=? OR digits=?
-        """, String.class, id, phone);
+        UNION SELECT digits FROM manager_additions WHERE digits=?
+        """, String.class, id, phone, phone);
     if (numbers.isEmpty()) return false;
     if (numbers.contains(phone) || (hash != null && routed(id, hash))) return true;
     Link current = find("phone_id = ? AND phone = ?", id, phone).orElse(null);
-    if (current == null && !past(id, phone, at)) return false;
+    if (current == null && !past(id, phone, at)) {
+      for (String alias : db.queryForList("""
+          SELECT phone_id FROM manager_numbers WHERE phone_id<>? AND digits=
+            (SELECT digits FROM manager_numbers WHERE phone_id=?)
+          """, String.class, id, id)) {
+        if ((hash != null && routed(alias, hash)) || past(alias, phone, at)
+            || find("phone_id=? AND phone=?", alias, phone).isPresent()) return true;
+      }
+      return false;
+    }
     if (hash != null) observe(id, hash, current);
     return true;
   }
@@ -342,7 +398,7 @@ public class JdbcManagerLinks implements ManagerLinks {
           SELECT bot_id, previous_inbound FROM manager_routes WHERE phone_id=? AND message_hash=?
             AND generation=? AND prepared AND flushed AND NOT completed FOR UPDATE
           """, (r, i) -> new Link(link.userId(), link.phone(), link.verifiedAt(),
-              r.getTimestamp(2).toInstant(), Optional.ofNullable(r.getString(1)).map(BotId::of).orElse(null)),
+              r.getTimestamp(2).toInstant(), Optional.ofNullable(r.getString(1)).map(BotId::of).orElse(null), phoneId),
           phoneId, hash, generation(link));
       if (!claimed.isEmpty() && lockCurrent(link)) work.accept(claimed.get(0));
     });
@@ -351,7 +407,7 @@ public class JdbcManagerLinks implements ManagerLinks {
   private boolean lockCurrent(Link link) {
     lockAccount(link.userId());
     lockBots(link.userId());
-    return byUser(link.userId()).filter(l -> link.phone().equals(l.phone())
+    return eligible(link.userId()) && byUser(link.userId()).filter(l -> link.phone().equals(l.phone())
         && link.verifiedAt().equals(l.verifiedAt())).isPresent();
   }
 

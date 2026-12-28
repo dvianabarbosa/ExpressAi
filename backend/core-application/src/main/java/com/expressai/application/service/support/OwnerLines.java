@@ -45,10 +45,24 @@ public class OwnerLines {
         .sorted(Comparator.comparing(b -> b.id().value())).toList();
   }
 
+  public String sender(Link link) {
+    return link.phoneId() == null ? number.phoneId() : link.phoneId();
+  }
+
+  public boolean serves(Link link) {
+    return number.forAccount(link.userId(), bots)
+        .filter(line -> line.phoneId().equals(sender(link))).isPresent();
+  }
+
+  private Optional<Link> account(UserId user) {
+    return number.forAccount(user, bots).flatMap(line ->
+        number.scope(links, line.phoneId()).byUser(user)
+            .filter(l -> user.equals(l.userId()) && line.phoneId().equals(sender(l))));
+  }
+
   public boolean current(Link link) {
-    return number.available() && links.byUser(link.userId()).filter(l ->
-        l.userId().equals(link.userId()) && l.phone().equals(link.phone())
-            && l.verifiedAt().equals(link.verifiedAt())).isPresent();
+    return account(link.userId()).filter(l -> sender(link).equals(sender(l))
+        && l.phone().equals(link.phone()) && l.verifiedAt().equals(link.verifiedAt())).isPresent();
   }
 
   public boolean hasPhone(Bot bot) {
@@ -56,8 +70,7 @@ public class OwnerLines {
   }
 
   public Optional<Link> account(Bot bot) {
-    if (!number.available()) return Optional.empty();
-    return links.byUser(bot.ownerId()).filter(l -> bot.ownerId().equals(l.userId()));
+    return account(bot.ownerId());
   }
 
   public Optional<Link> manager(Bot bot, Conversation thread) {
@@ -104,7 +117,7 @@ public class OwnerLines {
   /** Reports and email replies are indexed by their originating thread. A linked employee
    * receives the assistant's notifications even if the request came through the manager. */
   public List<Conversation> notificationSources(Bot bot, Conversation target) {
-    if (!number.available() || target.channel() != ConversationChannel.WHATSAPP
+    if (target.channel() != ConversationChannel.WHATSAPP
         || !target.isOwnerAdmin() || !bound(bot, target)) return List.of(target);
     return account(bot)
         .flatMap(l -> conversations.findByBotIdAndJid(bot.id(), WhatsappJid.ofManager(l.phone())))
@@ -135,7 +148,9 @@ public class OwnerLines {
 
   public Optional<String> waba(Bot bot, Conversation thread) {
     return thread.isManager()
-        ? manager(bot, thread).map(l -> number.wabaId()).filter(id -> !id.isBlank())
+        ? manager(bot, thread).flatMap(l -> number.forAccount(l.userId(), bots)
+            .filter(line -> line.phoneId().equals(sender(l))).map(line -> line.wabaId()))
+            .filter(id -> !id.isBlank())
         : bot.whatsappBusinessAccountId();
   }
 
@@ -154,8 +169,8 @@ public class OwnerLines {
     return owned(bot.ownerId()).size() > 1 ? "*" + name(bot) + "*\n" : "";
   }
 
-  void rememberSend(String id) {
-    links.remember(LinkTokens.sha256Hex(id), null);
+  void rememberSend(String sender, String id) {
+    number.scope(links, sender).remember(LinkTokens.sha256Hex(id), null);
   }
 
   /** Capture the verification generation before the first model call, including for a

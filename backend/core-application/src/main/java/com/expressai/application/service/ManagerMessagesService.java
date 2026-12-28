@@ -69,23 +69,23 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
   }
 
   @Override public boolean matches(String phoneNumberId) {
-    return number.matches(phoneNumberId);
+    return number.matches(phoneNumberId) || number.listed(phoneNumberId);
   }
 
-  @Override public boolean shared() {
-    return number.shared();
+  @Override public boolean shared(String id) {
+    return number.matches(id) && number.shared();
   }
 
   @Override public boolean manages(String phoneNumberId, String phone) {
-    return matches(phoneNumberId) && phone != null && links.byPhone(phone).isPresent();
+    return matches(phoneNumberId) && phone != null && number.scope(links, phoneNumberId).byPhone(phone).isPresent();
   }
 
   @Override public boolean selfChat(String id, String phone) {
-    return matches(id) && shared() && number.number().equals(PhoneNumbers.digitsOnly(phone));
+    return shared(id) && number.number().equals(PhoneNumbers.digitsOnly(phone));
   }
 
-  @Override public void observeWaba(String wabaId) {
-    links.retainWaba(wabaId);
+  @Override public void observeWaba(String id, String wabaId) {
+    if (number.matches(id)) links.retainWaba(wabaId);
   }
 
   @Override public boolean privateEvent(String phoneNumberId, String phone, String id, Instant at) {
@@ -93,19 +93,28 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     if (number.available() && number.number().equals(digits)) return true;
     String hash = id == null ? null : LinkTokens.sha256Hex(id);
     if (!matches(phoneNumberId)) return links.protectedEvent(phoneNumberId, digits, hash, at);
-    if (digits == null || (hash != null && links.routed(hash))) return true;
+    ManagerLinks links = number.scope(this.links, phoneNumberId);
+    if (digits == null || links.managerDigits(digits) || (hash != null && links.routed(hash))) return true;
     Link current = links.byPhone(digits).orElse(null);
-    if (current == null && !links.past(digits, at)) return false;
+    if (current == null && !links.otherLine(digits) && !links.past(digits, at)) {
+      return links.protectedEvent(phoneNumberId, digits, hash, at);
+    }
     if (hash != null) links.observe(hash, current);
     return true;
   }
 
-  @Override public boolean receive(Incoming message) {
-    if (!number.available()) return true;
+  boolean receive(Incoming message) {
+    return receive(number.phoneId(), message);
+  }
+
+  @Override public boolean receive(String receiver, Incoming message) {
+    if (!matches(receiver)) return true;
+    ManagerLinks links = number.scope(this.links, receiver);
+    boolean shared = shared(receiver);
     String phone = PhoneNumbers.digitsOnly(message.phone());
-    if (number.number().equals(phone)) return true;
+    if (number.number().equals(phone) || links.managerDigits(phone)) return true;
     if (message.id() == null || message.id().isBlank()) {
-      return !number.shared() || privateEvent(number.phoneId(), phone, null, message.receivedAt());
+      return !shared || ManagerLinkService.holdsCode(message.text()) || privateEvent(receiver, phone, null, message.receivedAt());
     }
     if (phone == null || !phone.matches("[1-9][0-9]{1,14}")) return true;
     Instant now = clock.now();
@@ -128,11 +137,22 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       boolean stale = message.action() != null && (message.action().startsWith(ManagerPicker.PICK)
           || message.action().startsWith(ManagerPicker.MORE));
       // Decided before the message is marked as processed: the assistant's own path does that.
-      if (number.shared() && !stale && !ManagerLinkService.holdsCode(message.text())) return false;
-      links.remember(hash, null);
-      if (processed.recordIfAbsent(message.id()) && !(number.shared() && stale)) {
-        handshake.handle(phone, null, message.text(), now, at);
+      if (!ManagerLinkService.holdsCode(message.text())) {
+        if (links.otherLine(phone)) {
+          links.remember(hash, null);
+          return true;
+        }
+        if (shared && !stale) return false;
       }
+      links.remember(hash, null);
+      if (processed.recordIfAbsent(message.id()) && !(shared && stale)) {
+        handshake.handle(receiver, phone, null, message.text(), now, at);
+      }
+      return true;
+    }
+    if (!lines.serves(link)) {
+      links.remember(hash, null);
+      if (processed.recordIfAbsent(message.id())) handshake.retire(link);
       return true;
     }
     links.remember(hash, link);
@@ -146,6 +166,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
         if (!unlink(message) || forward(bots, message) != null) flush(link, bots, now);
       }
     }, current -> {
+      if (!lines.current(current)) return;
       respond(hash, current, phone, message, now, effects);
       // Durable work, including reset, unlink and admission to EXECUTING, is the effect.
       if (effects.deferred == null) links.complete(hash, current);
@@ -163,7 +184,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       log.log(java.util.logging.Level.WARNING, "[manager] effect failed", failure);
       if (!lines.current(link)) return true;
       // Never retried: it may have happened.
-      delivery.fixed(phone, say(language(lines.owned(link.userId())),
+      delivery.fixed(lines.sender(link), phone, say(language(lines.owned(link.userId())),
           "Algo ha fallado. Antes de repetirlo, comprueba en el panel si se ha hecho.",
           "Something failed. Before you repeat it, check in the dashboard whether it was done.",
           "Alguna cosa ha fallat. Abans de repetir-ho, comprova en el tauler si s’ha fet."));
@@ -198,6 +219,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     String text = message.text() == null ? "" : message.text().strip();
     String command = text.toLowerCase(Locale.ROOT);
     String lang = language(bots);
+    ManagerLinks links = number.scope(this.links, link.phoneId());
     var deferred = links.deferred(hash);
     if (deferred.isPresent()) {
       if ("picker".equals(deferred.get())) {
@@ -216,7 +238,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       Runnable notice = handshake.unlink(link.userId(), link);
       effects.afterCommit = () -> {
         notice.run();
-        delivery.fixed(phone, say(lang, "Teléfono desvinculado.", "Phone unlinked.",
+        delivery.fixed(lines.sender(link), phone, say(lang, "Teléfono desvinculado.", "Phone unlinked.",
             "Telèfon desvinculat."));
       };
       return;
@@ -247,7 +269,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       return;
     }
     if (bots.isEmpty()) {
-      effects.defer(() -> delivery.fixed(phone,
+      effects.defer(() -> delivery.fixed(lines.sender(link), phone,
           "Crea un asistente en el panel. / Create an assistant here.\n" + base + "/dashboard"));
       return;
     }
@@ -278,7 +300,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
         var current = links.byUser(link.userId()).filter(l -> link.phone().equals(l.phone())
             && link.verifiedAt().equals(l.verifiedAt())).orElseThrow();
         if (current.active() == null) {
-          effects.defer(() -> delivery.fixed(phone, say(lang,
+          effects.defer(() -> delivery.fixed(lines.sender(link), phone, say(lang,
               "Límite de 4096 caracteres. He conservado lo anterior. Elige un asistente y reenvía el último mensaje.",
               "4096 character limit. I kept the earlier text. Choose an assistant and resend the last message.",
               "Límit de 4096 caràcters. He conservat el text anterior. Tria un assistent i reenvia l’últim missatge.")));
@@ -310,6 +332,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
 
   private void select(Link link, Bot bot, Incoming message, Instant now, Effects effects) {
     if (!bot.ownerId().equals(link.userId())) return;
+    ManagerLinks links = number.scope(this.links, link.phoneId());
     links.choose(link, bot.id(), now).ifPresent(choice -> {
       if (choice.text() != null) {
         // A held question is never a fresh command or approval. Enqueue and consume atomically.
@@ -347,12 +370,13 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       ingest.managerQuestion(bot, thread, text, now);
       return;
     }
+    ManagerLinks links = number.scope(this.links, link.phoneId());
     Instant sent = message.receivedAt();
     boolean ordered = !message.retry() && sent != null && sent.isAfter(link.inbound())
         && !links.retried(LinkTokens.sha256Hex(message.id()))
         && links.byUser(link.userId()).filter(l -> !l.inbound().isAfter(sent)
             && (l.active() == null || bot.id().equals(l.active()))).isPresent();
-    var command = new IngestCommand(number.phoneId(), message.id(), thread.jid(), false, text,
+    var command = new IngestCommand(lines.sender(link), message.id(), thread.jid(), false, text,
         message.voice(), null, null, null, null, null, null, null, null, null,
         message.quotedId(), ordered ? sent : null);
     if (message.voice() != null) {

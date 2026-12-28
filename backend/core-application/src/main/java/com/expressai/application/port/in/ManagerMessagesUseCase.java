@@ -7,10 +7,10 @@ public interface ManagerMessagesUseCase {
   boolean matches(String phoneNumberId);
 
   /** Whether an assistant answers the unlinked phones on the manager's number. */
-  boolean shared();
+  boolean shared(String phoneNumberId);
 
   boolean selfChat(String phoneNumberId, String recipient);
-  void observeWaba(String wabaId);
+  void observeWaba(String phoneNumberId, String wabaId);
 
   /** Whether this chat on this number belongs to the manager: it is not a customer's. */
   boolean manages(String phoneNumberId, String phone);
@@ -31,5 +31,5 @@ public interface ManagerMessagesUseCase {
 
   /** @return false when the message is for the assistant sharing the number. Nothing was done with
    *  it, so the customer path must handle it. */
-  boolean receive(Incoming message);
+  boolean receive(String phoneNumberId, Incoming message);
 }

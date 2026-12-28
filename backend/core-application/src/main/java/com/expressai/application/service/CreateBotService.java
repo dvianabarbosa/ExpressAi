@@ -77,6 +77,7 @@ public final class CreateBotService implements CreateBotUseCase {
     Bot saved = bots.save(bot);
 
     createIntegrationPlaceholders(botId);
+    manager.request(command.ownerId(), bots);
     if (saved.isWhatsappConnected()) {
       announceChannel.announce(saved, ConversationChannel.WHATSAPP);
     }
@@ -107,6 +108,7 @@ public final class CreateBotService implements CreateBotUseCase {
     Bot saved = bots.save(bot);
 
     createIntegrationPlaceholders(botId);
+    manager.request(command.ownerId(), bots);
     return saved;
   }
 

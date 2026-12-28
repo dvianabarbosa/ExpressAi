@@ -1,19 +1,28 @@
 package com.expressai.application.service.support;
 
+import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.ManagerLinks;
+import com.expressai.application.port.out.ManagerPool.Line;
+import java.util.List;
+import java.util.Optional;
 import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.id.BotId;
+import com.expressai.domain.id.UserId;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-public record ManagerNumber(String phoneId, String number, String wabaId, String assistantId) {
+public record ManagerNumber(String phoneId, String number, String wabaId, String assistantId,
+    ManagerAllocation allocation) {
   @Autowired
   public ManagerNumber(
       @Value("${expressai.manager.phone-number-id:}") String phoneId,
       @Value("${expressai.manager.number:}") String number,
       @Value("${expressai.manager.waba-id:}") String wabaId,
-      @Value("${expressai.manager.assistant-id:}") String assistantId) {
+      @Value("${expressai.manager.assistant-id:}") String assistantId,
+      ManagerAllocation allocation) {
+    this.allocation = allocation;
     phoneId = phoneId.strip();
     number = number.strip();
     this.phoneId = phoneId;
@@ -33,6 +42,12 @@ public record ManagerNumber(String phoneId, String number, String wabaId, String
     }
   }
 
+  public ManagerNumber(String phoneId, String number, String wabaId, String assistantId) {
+    this(phoneId, number, wabaId, assistantId, null);
+  }
+
+  @Override public String toString() { return "Manager settings"; }
+
   public ManagerNumber(String phoneId, String number, String wabaId) {
     this(phoneId, number, wabaId, "");
   }
@@ -50,13 +65,49 @@ public record ManagerNumber(String phoneId, String number, String wabaId, String
     return !phoneId.isEmpty();
   }
 
+  /** The only account policy. Never allocate as a side effect of routing or sending. */
+  public Optional<Line> forAccount(UserId user, BotRepository bots) {
+    if (user == null) return Optional.empty();
+    if (allocation != null) {
+      var assigned = allocation.pool.assigned(user);
+      if (assigned.isPresent()) return assigned;
+    }
+    if (!available() || (shared() && bots.findById(BotId.of(assistantId))
+        .filter(b -> user.equals(b.ownerId())).isEmpty())) return Optional.empty();
+    return Optional.of(new Line(phoneId, number, wabaId));
+  }
+
+  public boolean serves(UserId user, BotRepository bots) {
+    return forAccount(user, bots).isPresent();
+  }
+
+  public boolean poolEnabled() {
+    return allocation != null && (shared() || allocation.pool.configured());
+  }
+
+  public void request(UserId user, BotRepository bots) {
+    if (poolEnabled() && !serves(user, bots)) allocation.request(user);
+  }
+
+  public List<String> subscriptions() {
+    return allocation == null ? List.of() : allocation.pool.subscriptions();
+  }
+
+  public boolean listed(String id) {
+    return allocation != null && id != null && allocation.pool.reserved(id.strip());
+  }
+
+  public ManagerLinks scope(ManagerLinks links, String id) {
+    return id == null || phoneId.equals(id) ? links : links.on(id);
+  }
+
   public boolean matches(String id) {
     return available() && id != null && phoneId.equals(id.strip());
   }
 
   /** @param bot the assistant asking for the number, or null while it is being created */
   public void requireAssistantNumber(String id, BotId bot) {
-    if (matches(id) && !sharedWith(bot)) {
+    if (listed(id) || (matches(id) && !sharedWith(bot))) {
       throw new AssistantConflictException("manager_number_reserved",
           "This number is reserved for account management.");
     }

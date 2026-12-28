@@ -441,6 +441,23 @@ class BotAdminLinkServiceTest {
     verify(notifier).send(eq("alerts@example.com"), any(), any());
   }
 
+  @Test void aManagerForAnotherAccountLeavesPerAssistantCodesWorking() {
+    Bot bot = bot();
+    bot.attachWhatsappPhoneNumber("pn", null, NOW);
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    when(bots.findById(BotId.of("sales"))).thenReturn(Optional.of(
+        Bot.create(BotId.of("sales"), UserId.of("operator"), "Sales", "p", NOW)));
+    when(notifier.available()).thenReturn(true);
+    when(clock.now()).thenReturn(NOW);
+    var decisions = new ProposalDecisions(proposals, ledger, () -> "l");
+    service = new BotAdminLinkService(codes, bots, notifier, conversations, decisions, clock,
+        new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, ownerTasks),
+        new AdminLinkAlerts(users, notifier, "https://app.test"),
+        new ManagerNumber("meta", "34999", "", "sales"), (id, change) -> change.get());
+    assertThat(service.mint(OWNER, BOT_ID).code()).matches("[0-9]{6}");
+    verify(codes).put(eq(BOT_ID), any(), any());
+  }
+
   @Test void managerDisablesNewPerAssistantCodesButKeepsLegacyAccess() {
     Bot bot = bot();
     bot.attachWhatsappPhoneNumber("pn", null, NOW);
