@@ -36,7 +36,11 @@ A linked phone SHALL only manage its own account and only through the number tha
 - **THEN** it reaches neither account's assistants and learns nothing about B
 
 ### Requirement: A shared settings number serves its own account
-When the settings number is shared with an assistant, it SHALL serve only the account that owns that assistant.
+When the settings number is shared with an assistant, it SHALL serve only the account that owns that assistant, and that account SHALL NOT be moved to another number.
+
+#### Scenario: A customer with their own manager number writes to the shared number
+- **WHEN** a phone linked on another manager number writes to the shared number
+- **THEN** the assistant there answers it like any other contact
 
 #### Scenario: Another account linked there earlier
 - **WHEN** that phone writes to the shared number

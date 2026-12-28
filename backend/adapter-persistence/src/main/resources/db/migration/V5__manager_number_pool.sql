@@ -21,7 +21,8 @@ CREATE TABLE manager_waiting (
 CREATE TABLE manager_additions (
     phone_id text PRIMARY KEY,
     digits varchar(15) UNIQUE NOT NULL,
-    waba_id text NOT NULL
+    waba_id text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- Include V4 writers. A volatile trigger takes a fresh snapshot after waiting

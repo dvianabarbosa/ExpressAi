@@ -44,26 +44,22 @@ public class JdbcManagerLinks implements ManagerLinks {
         """, Boolean.class, phone, phone);
   }
 
-  @Override public boolean otherLine(String phone) {
-    return db.queryForObject("""
-        SELECT EXISTS(SELECT FROM account_manager_links WHERE phone=? AND phone_id<>?)
-        """, Boolean.class, phone, phoneId);
-  }
-
   @org.springframework.context.event.EventListener(org.springframework.context.event.ContextRefreshedEvent.class)
   public void registerNumber() {
     if (phoneId.isEmpty() || digits.isEmpty()) return;
     tx.executeWithoutResult(status -> {
       db.execute("SELECT pg_advisory_xact_lock(17432, 1)");
       if (db.queryForObject("""
-          SELECT EXISTS(SELECT FROM manager_numbers WHERE origin='LIST' AND (phone_id=? OR digits=?))
-            OR EXISTS(SELECT FROM manager_additions WHERE phone_id=? OR digits=?)
+          SELECT EXISTS(SELECT FROM manager_numbers WHERE origin='LIST' AND enabled AND (phone_id=? OR digits=?))
+            OR EXISTS(SELECT FROM manager_additions WHERE (phone_id=? OR digits=?)
+              AND created_at > now() - interval '15 minutes')
           """, Boolean.class, phoneId, digits, phoneId, digits)) {
         throw new IllegalStateException("Manager settings conflict with the number pool");
       }
       db.update("""
           INSERT INTO manager_numbers(phone_id, digits) VALUES (?, ?)
-          ON CONFLICT (phone_id) DO UPDATE SET digits = excluded.digits
+          ON CONFLICT (phone_id) DO UPDATE SET digits = excluded.digits,
+            origin = 'SETTINGS', enabled = true
           """, phoneId, digits);
       // The same number registered again gets a new Meta id. Links and their protection follow the
       // number: left on the old id, private messages would reach the assistant that shares it.

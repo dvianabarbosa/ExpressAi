@@ -72,6 +72,8 @@ public class JdbcManagerPool implements ManagerPool {
   @Override public void reserve(Line line) {
     tx.executeWithoutResult(status -> {
       db.execute("SELECT pg_advisory_xact_lock(17432, 1)");
+      // Left behind when the server stopped while Meta was being asked.
+      db.update("DELETE FROM manager_additions WHERE created_at < now() - interval '15 minutes'");
       require(!db.queryForObject("""
           SELECT EXISTS(SELECT FROM bots WHERE btrim(whatsapp_phone_number_id)=? OR
               regexp_replace(whatsapp_number,'[^0-9]','','g')=?)

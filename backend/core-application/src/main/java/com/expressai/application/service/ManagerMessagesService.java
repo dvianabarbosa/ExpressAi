@@ -96,7 +96,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     ManagerLinks links = number.scope(this.links, phoneNumberId);
     if (digits == null || links.managerDigits(digits) || (hash != null && links.routed(hash))) return true;
     Link current = links.byPhone(digits).orElse(null);
-    if (current == null && !links.otherLine(digits) && !links.past(digits, at)) {
+    if (current == null && !links.past(digits, at)) {
       return links.protectedEvent(phoneNumberId, digits, hash, at);
     }
     if (hash != null) links.observe(hash, current);
@@ -137,13 +137,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       boolean stale = message.action() != null && (message.action().startsWith(ManagerPicker.PICK)
           || message.action().startsWith(ManagerPicker.MORE));
       // Decided before the message is marked as processed: the assistant's own path does that.
-      if (!ManagerLinkService.holdsCode(message.text())) {
-        if (links.otherLine(phone)) {
-          links.remember(hash, null);
-          return true;
-        }
-        if (shared && !stale) return false;
-      }
+      if (shared && !stale && !ManagerLinkService.holdsCode(message.text())) return false;
       links.remember(hash, null);
       if (processed.recordIfAbsent(message.id()) && !(shared && stale)) {
         handshake.handle(receiver, phone, null, message.text(), now, at);

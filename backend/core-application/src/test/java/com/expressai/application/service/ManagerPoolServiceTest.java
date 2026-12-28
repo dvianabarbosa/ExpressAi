@@ -79,7 +79,7 @@ class ManagerPoolServiceTest {
           new ProposalDecisions(mock(AssistantProposalRepository.class),
               mock(OwnerActionLogRepository.class), () -> "l"), mock(OwnerTaskRepository.class)),
       mock(BotAdminLinkCodeRepository.class), delivery, () -> NOW, "https://app.test");
-  private final ManagerPoolService service = new ManagerPoolService(pool, meta, accounts, number);
+  private final ManagerPoolService service = new ManagerPoolService(pool, meta, accounts, number, bots);
 
   @BeforeEach void setUp() {
     when(mail.available()).thenReturn(true);
@@ -147,6 +147,22 @@ class ManagerPoolServiceTest {
     }
     verify(mail).send(eq("ops@x.test"), anyString(), contains("https://app.test/dashboard/admin/manager-numbers"));
     refused("manager_unavailable", () -> accounts.mint(LATE));
+  }
+
+  @Test void theOperatorsOwnAccountStaysOnTheSettingsNumber() {
+    refused("manager_conflict", () -> service.assign(OPERATOR, "pn-b"));
+    refused("manager_conflict", () -> service.add("1", "2", 1, null, OPERATOR));
+    verify(pool, never()).assign(any(), any());
+    verifyNoInteractions(meta);
+    when(pool.accounts()).thenReturn(List.of(new ManagerPool.Account("operator", "o@x.test", null, false),
+        new ManagerPool.Account("late", "l@x.test", null, true)));
+    assertThat(service.inventory().accounts()).extracting(ManagerPool.Account::userId).containsExactly("late");
+  }
+
+  @Test void aFailedRequestBreaksNeitherThePageNorANewAssistant() {
+    when(pool.request(LATE)).thenThrow(new IllegalStateException("db"));
+    assertThat(accounts.status(LATE).waiting()).isTrue();
+    verify(mail, never()).send(any(), any(), any());
   }
 
   @Test void aFailedNoticeIsSentAgainLater() {

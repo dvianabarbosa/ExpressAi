@@ -1,6 +1,7 @@
 package com.expressai.application.service;
 
 import com.expressai.application.port.in.ManagerPoolUseCase;
+import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.ManagerPool;
 import com.expressai.application.port.out.ManagerProvisioning;
 import com.expressai.application.service.support.ManagerNumber;
@@ -14,9 +15,11 @@ public class ManagerPoolService implements ManagerPoolUseCase {
   private final ManagerProvisioning meta;
   private final ManagerLinkService links;
   private final ManagerNumber settings;
+  private final BotRepository bots;
 
   public ManagerPoolService(ManagerPool pool, ManagerProvisioning meta, ManagerLinkService links,
-      ManagerNumber settings) {
+      ManagerNumber settings, BotRepository bots) {
+    this.bots = bots;
     this.pool = pool;
     this.meta = meta;
     this.links = links;
@@ -24,12 +27,20 @@ public class ManagerPoolService implements ManagerPoolUseCase {
   }
 
   @Override public Inventory inventory() {
-    return new Inventory(pool.entries(), pool.accounts());
+    return new Inventory(pool.entries(), pool.accounts().stream()
+        .filter(a -> a.phoneId() != null || !settings.ownsShared(UserId.of(a.userId()), bots)).toList());
   }
 
   private static void checkId(String value) {
     if (value == null || !value.matches("[1-9][0-9]{0,30}")) {
       throw new IllegalArgumentException("Invalid Meta ID.");
+    }
+  }
+
+  /** Moving this account would cut its link and alerts on the settings number. */
+  private void checkAccount(UserId user) {
+    if (user != null && settings.ownsShared(user, bots)) {
+      throw new AssistantConflictException("manager_conflict", "This account uses the settings number.");
     }
   }
 
@@ -41,6 +52,7 @@ public class ManagerPoolService implements ManagerPoolUseCase {
     checkId(wabaId);
     checkId(phoneId);
     checkCapacity(capacity);
+    checkAccount(user);
     settings.requireAssistantNumber(phoneId, null);
     var phone = meta.inspect(wabaId, phoneId);
     if (phone.onApp()) {
@@ -62,6 +74,7 @@ public class ManagerPoolService implements ManagerPoolUseCase {
   }
 
   @Override public void assign(UserId user, String phoneId) {
+    checkAccount(user);
     pool.assign(user, phoneId);
   }
 

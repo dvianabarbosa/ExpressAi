@@ -24,7 +24,6 @@ public interface ManagerLinks {
 
   /** Immutable view. Every code, claim and route belongs to this physical receiver. */
   ManagerLinks on(String phoneId);
-  boolean otherLine(String phone);
   boolean managerDigits(String digits);
   Optional<Link> byUser(UserId id);
   Optional<Link> byPhone(String phone);

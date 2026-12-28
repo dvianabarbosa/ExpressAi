@@ -41,6 +41,7 @@ class JdbcManagerPoolIT extends AbstractPostgresIntegrationTest {
   @Autowired JdbcTemplate db;
   @Autowired ManagerPool pool;
   @Autowired ManagerLinks links;
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
   @BeforeEach void seed() {
     clean();
@@ -182,7 +183,6 @@ class JdbcManagerPoolIT extends AbstractPostgresIntegrationTest {
     for (String other : List.of("pn2", "pn3")) {
       assertThat(links.on(other).byPhone("34555")).isEmpty();
       assertThat(links.on(other).byUser(A)).isEmpty();
-      assertThat(links.on(other).otherLine("34555")).isTrue();
     }
     var foreign = links.on("pn1").byUser(A).orElseThrow();
     assertThat(links.on("pn2").touch(foreign, NOW.plusSeconds(9))).isFalse();
@@ -226,6 +226,28 @@ class JdbcManagerPoolIT extends AbstractPostgresIntegrationTest {
     })).isInstanceOf(IllegalStateException.class);
     assertThat(number(A)).isEqualTo("pn1");
     assertThat(links.on("pn1").byPhone("34555")).isPresent();
+  }
+
+  @Test void anInterruptedAdditionDoesNotBlockTheNumberForever() {
+    var line = new Line("pn1", "34911", "waba");
+    pool.reserve(line);
+    assertThatThrownBy(() -> pool.reserve(line)).isInstanceOf(AssistantConflictException.class);
+    db.update("UPDATE manager_additions SET created_at = now() - interval '16 minutes'");
+    pool.reserve(line);
+    pool.publish(line, 1, null);
+    assertThat(pool.reserved("pn1")).isTrue();
+  }
+
+  @Test void aRemovedNumberCanBecomeTheSettingsNumber() {
+    add("pn1", "34911", 1, null);
+    var settings = new JdbcManagerLinks(db, transactions, "pn1", "34911");
+    assertThatThrownBy(settings::registerNumber).isInstanceOf(IllegalStateException.class);
+    pool.remove("pn1");
+    settings.registerNumber();
+    assertThat(db.queryForObject("SELECT origin FROM manager_numbers WHERE phone_id='pn1'",
+        String.class)).isEqualTo("SETTINGS");
+    assertThatThrownBy(() -> pool.reserve(new Line("pn1", "34911", "waba")))
+        .isInstanceOf(AssistantConflictException.class);
   }
 
   @Test void aRemovedNumberCanBeAddedAgain() {

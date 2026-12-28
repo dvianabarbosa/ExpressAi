@@ -72,9 +72,14 @@ public record ManagerNumber(String phoneId, String number, String wabaId, String
       var assigned = allocation.pool.assigned(user);
       if (assigned.isPresent()) return assigned;
     }
-    if (!available() || (shared() && bots.findById(BotId.of(assistantId))
-        .filter(b -> user.equals(b.ownerId())).isEmpty())) return Optional.empty();
+    if (!available() || (shared() && !ownsShared(user, bots))) return Optional.empty();
     return Optional.of(new Line(phoneId, number, wabaId));
+  }
+
+  /** The account whose assistant answers on the settings number: it is managed there, always. */
+  public boolean ownsShared(UserId user, BotRepository bots) {
+    return shared() && bots.findById(BotId.of(assistantId))
+        .filter(b -> user.equals(b.ownerId())).isPresent();
   }
 
   public boolean serves(UserId user, BotRepository bots) {

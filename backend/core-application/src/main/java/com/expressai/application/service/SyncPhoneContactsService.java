@@ -107,7 +107,7 @@ public class SyncPhoneContactsService implements SyncPhoneContactsUseCase {
     String digits = PhoneNumbers.digitsOnly(phone.value());
     String receiver = bot.whatsappPhoneNumberId().orElse(null);
     if (manager.listed(receiver) || links.protectedEvent(receiver, digits, null, null)
-        || (manager.matches(receiver) && (links.byPhone(digits).isPresent() || links.otherLine(digits)))
+        || (manager.matches(receiver) && links.byPhone(digits).isPresent())
         || digits.equals(PhoneNumbers.digitsOnly(bot.whatsappNumber().orElse(null)))
         || (bot.hasVerifiedAdminPhone() && digits.equals(bot.adminPhone().orElse(null)))) {
       return false; // the owner's own line is never a contact of the bot
