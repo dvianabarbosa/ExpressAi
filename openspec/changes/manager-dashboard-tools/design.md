@@ -13,9 +13,8 @@ named like either is refused. Use cases that take only a conversation, order or 
 that it belongs to the active assistant, because the account check alone would allow a sibling assistant.
 Admin-only endpoints (`/api/admin/**`, demo requests) are never listed.
 
-## D3. Three levels, fixed in code
+## D3. Two levels, fixed in code
 - **Read**: runs at once. Output is bounded, and text written by customers is marked as untrusted data.
-- **Direct**: private and reversible, with no message to anyone: rename a contact, edit customer memory.
 - **Approval**: everything else, including every message, publication, deletion, setting and price. The
   existing Approve / Decline proposal shows the exact text, target, recipient count and values. Deleting an
   assistant, or all conversations, also requires typing the assistant's name.
@@ -50,8 +49,8 @@ be an action, covered by an existing tool, a link, or excluded with a reason.
 
 ## Part A decisions
 
-- The catalogue is a closed set. Only contact rename is direct in Part A. Replacing memory can
-  erase existing facts, so it requires approval. Key names also require approval. The card exposes
+- The catalogue is a closed set. No change is direct: words written by customers
+  can reach the agent, so even a rename requires approval. Key names also require approval. The card exposes
   the summary and keeps the execution payload on the server.
 - Bind each action to the original owner thread. Recheck the stored bot, owner, channel and link
   verification time. A manager button continues to refer to its original assistant after a picker

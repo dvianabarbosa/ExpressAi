@@ -139,11 +139,6 @@ public final class DashboardTools {
               "No puc mostrar el canvi complet ací. Usa el tauler.")
               + "\n" + DashboardActions.link(base, bot, action.area.equals("instagram") ? "instagram_lab" : action.area);
         }
-        if (action.level == Level.DIRECT) {
-          require(!change.external());
-          change.apply();
-          return "Done.";
-        }
         String summary = summary(bot, change);
         if (summary.length() > SUMMARY_LIMIT || (action == DashboardActions.SEND_MEDIA
             && ((String) args.get("caption")).length() > 1024)) {

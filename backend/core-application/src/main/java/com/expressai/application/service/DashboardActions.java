@@ -1,7 +1,6 @@
 package com.expressai.application.service;
 
 import static com.expressai.application.service.DashboardActions.Level.APPROVAL;
-import static com.expressai.application.service.DashboardActions.Level.DIRECT;
 import static com.expressai.application.service.DashboardActions.Level.READ;
 
 import com.expressai.domain.entity.Bot;
@@ -23,7 +22,7 @@ import java.util.stream.Collectors;
 public enum DashboardActions {
   CONTACTS("contacts", READ),
   ADD_CONTACT("contacts", APPROVAL, "phone", "name"),
-  RENAME_CONTACT("contacts", DIRECT, "phone", "name"),
+  RENAME_CONTACT("contacts", APPROVAL, "phone", "name"),
   MUTE_CONTACT("contacts", APPROVAL, "phone", "muted"),
   DELETE_CONTACT("contacts", APPROVAL, "phone"),
   PHONE_SYNC("contacts", APPROVAL, "enabled"),
@@ -111,7 +110,7 @@ public enum DashboardActions {
   DELETE_TEMPLATE("templates", APPROVAL, "template"),
   DISCONNECT_WHATSAPP("integrations", APPROVAL);
 
-  public enum Level { READ, DIRECT, APPROVAL }
+  public enum Level { READ, APPROVAL }
 
   public static final Set<String> LINKS = Set.of("billing", "manager", "owner_link", "password",
       "integrations", "api_keys", "webhooks", "google", "stripe", "mail", "meta", "instagram",
@@ -199,14 +198,14 @@ public enum DashboardActions {
           require(value instanceof List<?>);
           var list = (List<?>) value;
           require(list.stream().allMatch(item -> item instanceof String t && !t.isBlank()
-              && t.equals(t.strip()) && t.indexOf(0) < 0));
+              && t.equals(t.strip()) && visible(t)));
           args.put(field, List.copyOf(list));
         }
         case "facts" -> args.put(field, facts(value));
         default -> {
           require(value instanceof String);
           String text = (String) value;
-          require(text.indexOf(0) < 0);
+          require(visible(text));
           if (!field.equals("text")) text = text.trim();
           if (!Set.of("caption", "label", "header", "footer", "design", "description", "note",
               "category", "greeting", "code", "instruction").contains(field)) require(!text.isBlank());
@@ -239,11 +238,17 @@ public enum DashboardActions {
       }
       require(key.codePointCount(0, key.length()) <= CustomerMemory.MAX_KEY_LENGTH);
       String normalized = CustomerMemory.normalizeKey(key);
-      require(keys.add(normalized) && value.equals(CustomerMemory.sanitize(value,
+      require(visible(key) && visible(value) && keys.add(normalized) && value.equals(CustomerMemory.sanitize(value,
           CustomerMemory.MAX_VALUE_LENGTH)));
       facts.add(Map.of("key", normalized, "value", value));
     }
     return List.copyOf(facts);
+  }
+
+  /** The owner approves what they see. The joiner is allowed: many emoji need it. */
+  private static boolean visible(String text) {
+    return text.indexOf(0) < 0 && text.codePoints()
+        .noneMatch(c -> Character.getType(c) == Character.FORMAT && c != 0x200D);
   }
 
   static void require(boolean valid) {

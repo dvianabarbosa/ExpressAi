@@ -9,7 +9,7 @@ O assistente do proprietário responde no painel, em **Ask about your business**
 
 ## Peça ajuda
 
-- Consulte pedidos, contatos, notas, documentos, pesquisas, uso do plano e rascunhos do Instagram. A troca do nome de um contato é imediata.
+- Consulte pedidos, contatos, notas, documentos, pesquisas, uso do plano e rascunhos do Instagram.
 - Peça para responder a um cliente, mudar horários ou preços, enviar ou agendar uma campanha ou publicar no Instagram. Confira o assistente, o texto, os destinatários, a imagem e o horário antes de aprovar. Se a proposta inteira não couber, use o link para o painel.
 - Envie uma foto ou um documento pelo WhatsApp e diga como usar o arquivo. Só o último arquivo fica disponível por uma hora naquela conversa. Escolha primeiro o assistente.
 - Obtenha uma visão geral do negócio, métricas e as automações disponíveis do bot.

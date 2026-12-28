@@ -575,9 +575,6 @@ class DashboardToolsTest {
     if (action.level == DashboardActions.Level.READ) {
       assertThat(dispatch(valid)).startsWith("<untrusted_data>").endsWith("</untrusted_data>")
           .hasSizeLessThanOrEqualTo(4000);
-    } else if (action.level == DashboardActions.Level.DIRECT) {
-      assertThat(dispatch(valid)).isEqualTo("Done.");
-      verify(contacts).update(USER, BOT, PHONE, null, "Jay");
     } else {
       var p = stage(action);
       assertThat(p.kind()).isEqualTo(AssistantProposal.Kind.DASHBOARD_ACTION);
@@ -601,6 +598,7 @@ class DashboardToolsTest {
           .isEqualTo(AssistantProposal.Status.EXECUTED);
       switch (action) {
         case ADD_CONTACT -> verify(contacts).add(USER, BOT, "+34777", "Jay");
+        case RENAME_CONTACT -> verify(contacts).update(USER, BOT, PHONE, null, "Jay");
         case MUTE_CONTACT -> verify(contacts).update(USER, BOT, PHONE, true, null);
         case DELETE_CONTACT -> verify(contacts).delete(USER, BOT, PHONE);
         case PHONE_SYNC -> verify(contacts).setPhoneSync(USER, BOT, true);
@@ -832,7 +830,7 @@ class DashboardToolsTest {
   @Test
   void rediscoveryAndLinksCannotSelectAnAssistant() {
     assertThat(dispatch(new ToolCall("dashboard_actions", Map.of("area", "all"))))
-        .contains("APPROVAL reply(", "DIRECT rename_contact(", "READ posts(")
+        .contains("APPROVAL reply(", "APPROVAL rename_contact(", "READ posts(")
         .doesNotContain("delete_bot", "PART_B");
     for (String area : DashboardActions.LINKS) {
       assertThat(dispatch(new ToolCall("dashboard_link", Map.of("area", area))))
@@ -845,6 +843,25 @@ class DashboardToolsTest {
     assertThat(dispatch(new ToolCall("dashboard_change", Map.of("action", "publish", "args", Map.of()))))
         .isEqualTo(DashboardTools.REFUSED);
     verify(contacts, never()).delete(any(), any(), any());
+  }
+
+  @Test
+  void textTheOwnerCannotSeeIsRefused() {
+    for (String hidden : List.of("\u200B", "\u202E", "\u2066", "\uFEFF", "\uDB40\uDC41")) {
+      var reply = args(DashboardActions.REPLY);
+      reply.put("text", "Hi" + hidden + " there");
+      assertThat(dispatch(call(DashboardActions.REPLY, reply))).isEqualTo(DashboardTools.REFUSED);
+      var campaign = args(DashboardActions.SEND_CAMPAIGN);
+      campaign.put("body_values", List.of("Tea" + hidden + "x"));
+      assertThat(dispatch(call(DashboardActions.SEND_CAMPAIGN, campaign))).isEqualTo(DashboardTools.REFUSED);
+      var memory = args(DashboardActions.REPLACE_MEMORY);
+      memory.put("facts", List.of(java.util.Map.of("key", "size", "value", "M" + hidden + "x")));
+      assertThat(dispatch(call(DashboardActions.REPLACE_MEMORY, memory))).isEqualTo(DashboardTools.REFUSED);
+    }
+    assertThat(staged).isEmpty();
+    var family = args(DashboardActions.REPLY);
+    family.put("text", "👩\u200D👧");
+    assertThat(dispatch(call(DashboardActions.REPLY, family))).startsWith("PROPOSED");
   }
 
   @Test
@@ -901,6 +918,19 @@ class DashboardToolsTest {
         Bot.create(BotId.of("other"), UserId.of("other"), "Other", "p", NOW)));
     assertThat(dispatch(call(DashboardActions.TEMPLATES, Map.of()))).isEqualTo(DashboardTools.REFUSED);
     verifyNoInteractions(campaigns.announcements());
+  }
+
+  @Test
+  void replacingATemplateNeverDropsItsPictureUnseen() {
+    prepareTargets(DashboardActions.EDIT_TEMPLATE);
+    var pictured = new TemplateSummary("tpl", "sale", "APPROVED", "MARKETING", "en", 0, 1,
+        "Try {{1}} today", List.of(), -1, null, "Bye", List.of("tea"), "IMAGE");
+    when(reads.templates().list(USER, BOT)).thenReturn(List.of(
+        new ListMessageTemplatesUseCase.MessageTemplateView(pictured, List.of(), true)));
+    var request = args(DashboardActions.EDIT_TEMPLATE);
+    request.put("file", "none");
+    assertThat(dispatch(call(DashboardActions.EDIT_TEMPLATE, request))).startsWith(DashboardTools.OVERFLOW);
+    assertThat(staged).isEmpty();
   }
 
   @Test

@@ -90,9 +90,15 @@ public final class OwnerFiles {
       require(line.equals(line(bot, thread)));
       synchronized (this) {
         purge();
-        long used = slots.values().stream().filter(s -> s.file() != null)
-            .mapToLong(s -> s.file().bytes().length).sum();
-        require(slots.get(line) == pending && used + bytes.length <= 64L * MB);
+        long used = bytes.length;
+        long mine = bytes.length;
+        for (var slot : slots.entrySet()) {
+          if (slot.getValue().file() == null) continue;
+          int size = slot.getValue().file().bytes().length;
+          used += size;
+          if (slot.getKey().user().equals(line.user())) mine += size;
+        }
+        require(slots.get(line) == pending && used <= 64L * MB && mine <= 16L * MB);
         slots.put(line, new Slot(sent, file));
       }
       return true;

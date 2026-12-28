@@ -192,6 +192,14 @@ class SendAnnouncementServiceTest {
   }
 
   @Test
+  void acceptedSendWithoutAnIdStillCountsForTheDashboard() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
+    when(conversations.findById(ConversationId.of("c1"))).thenReturn(Optional.of(convo("c1", "34600000001")));
+    when(whatsapp.sendTemplate(anyString(), any(), any())).thenReturn(null);
+    assertThat(service.run(command(List.of("c1"))).sent()).isEqualTo(1);
+  }
+
+  @Test
   void skipsMarketingOptedOutRecipients() {
     Conversation optedOut = convo("c1", "34600000001");
     optedOut.optOutOfMarketing(NOW);

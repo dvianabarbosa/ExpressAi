@@ -9,7 +9,7 @@ El asistente del propietario responde en el panel, en **Pregunta por tu negocio*
 
 ## Pedir ayuda
 
-- Consulte pedidos, contactos, notas, documentos, encuestas, consumo del plan y borradores de Instagram. El cambio de nombre de un contacto es inmediato.
+- Consulte pedidos, contactos, notas, documentos, encuestas, consumo del plan y borradores de Instagram.
 - Pida responder a un cliente, cambiar horarios o precios, enviar o programar una campaña o publicar en Instagram. Revise el asistente, el texto, los destinatarios, la imagen y la hora antes de aprobar. Si la propuesta no cabe entera, use el enlace al panel.
 - Envíe una foto o un documento por WhatsApp e indique qué hacer con él. Solo el último archivo estará disponible durante una hora en ese chat. Elija primero el asistente.
 - Obtenga un resumen del negocio, métricas y las automatizaciones disponibles del bot.

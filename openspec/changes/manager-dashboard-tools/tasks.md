@@ -22,5 +22,5 @@
 - [x] 5.2 Customer agents, wakes and background tasks have none of the tools
   - [x] CHAT-only discovery and dispatch tests, including customer, task and wake exclusions
 - [x] 5.3 Update CLAUDE.md and the owner guide in every language
-- [ ] 5.4 Full test suites, including real PostgreSQL
+- [x] 5.4 Full test suites, including real PostgreSQL
 - [ ] 5.5 Real-phone test after deployment

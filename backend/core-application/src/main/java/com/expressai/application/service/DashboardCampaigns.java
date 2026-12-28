@@ -216,7 +216,9 @@ public record DashboardCampaigns(DashboardReads reads, DashboardLocks locks, Bot
       require(language.equals(old.language()));
       if (old.incompletePreview() || !old.quickReplyButtons().isEmpty()
           || !matches.getFirst().buttonActions().isEmpty() || old.otpButton()
-          || "AUTHENTICATION".equals(old.category())) throw new DashboardRequest.NeedsDashboard();
+          || "AUTHENTICATION".equals(old.category())
+          // The card cannot show the picture that a replacement without a file removes.
+          || (r.file() == null && matches.getFirst().hasHeaderImage())) throw new DashboardRequest.NeedsDashboard();
     }
     var category = TemplateCategory.valueOf(r.text("category"));
     require(category != TemplateCategory.AUTHENTICATION && (r.file() == null || r.file().image()));

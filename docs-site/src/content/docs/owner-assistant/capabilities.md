@@ -7,7 +7,7 @@ The owner assistant answers in the dashboard, under **Ask about your business**,
 
 ## Ask for help
 
-- Check orders, contacts, notes, documents, surveys, plan usage and Instagram drafts. Renaming a contact takes effect immediately.
+- Check orders, contacts, notes, documents, surveys, plan usage and Instagram drafts.
 - Ask to reply to a customer, change hours or prices, send or schedule a campaign, or publish a post. Check the assistant, text, audience, picture and time before approving. If the full proposal won’t fit, use the dashboard link.
 - Send a photo or document on WhatsApp and say what to do with it. Only the latest file is available, for one hour in that chat. Choose the assistant first.
 - Get a business overview, metrics and the bot's available automations.

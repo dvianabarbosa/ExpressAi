@@ -11,7 +11,7 @@ A question mark marks an optional upload. References are relative to
 | --- | --- | --- | --- |
 | `contacts` | read | `BotContactsUseCase.list` | `DashboardReads.java:68` |
 | `add_contact` | approval | `BotContactsUseCase.add` | `DashboardChanges.java:219` |
-| `rename_contact` | direct | `BotContactsUseCase.update` | `DashboardChanges.java:230` |
+| `rename_contact` | approval | `BotContactsUseCase.update` | `DashboardChanges.java:230` |
 | `mute_contact` | approval | `BotContactsUseCase.update` | `DashboardChanges.java:230` |
 | `delete_contact` | approval | `BotContactsUseCase.delete` | `DashboardChanges.java:230` |
 | `phone_sync` | approval | `BotContactsUseCase.setPhoneSync` | `DashboardTools.java:83` |

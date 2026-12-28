@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.CustomerMemoryTool;
 import com.expressai.application.service.support.ManagerPicker;
 import static com.expressai.application.service.support.OwnerAgentToolkit.LOCAL_CLOCK;
 import static com.expressai.application.service.support.OwnerAgentToolkit.businessZone;
@@ -121,6 +122,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   private final InstructionPreview preview;
   private final OwnerThreads ownerThreads;
   private final OwnerThreadDelivery messenger;
+  private static final Set<String> OTHERS_WORDS = Set.of("dashboard_read", "read_conversation",
+      "list_conversations", "query_activity", "search_email", "read_email", "delegate_read",
+      "read_website_knowledge");
   private static final Set<String> PHONE_WRITES = Set.of("set_owner_reminder",
       "start_background_task", "cancel_background_task");
   private com.expressai.application.spend.SpendGuard spendGuard =
@@ -238,6 +242,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     SingleReadGuard readGuard = new SingleReadGuard();
     boolean customerData = false;
     boolean dashboardData = false;
+    boolean othersWords = false;
     String dashboardFallback = null;
     // The card an offer_connection call asked for this turn; it rides on the stored reply.
     ActionCard[] offeredCard = new ActionCard[1];
@@ -295,6 +300,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
             || (dashboardData && !toolkit.handlesRead(call.name())
                 && !Set.of("dashboard_read", "dashboard_link", "dashboard_actions").contains(call.name())))) {
           outcome = "Error: customer data cannot initiate changes. Ask for a separate owner request.";
+        } else if (othersWords && CustomerMemoryTool.OWNER_NAME.equals(call.name())) {
+          // Owner memory rides in every later turn: nobody else's words may get in.
+          outcome = "Error: other people's words were read this turn. Ask the owner to say it again.";
         }
         if (outcome == null) {
           boolean trying = "preview_instructions".equals(call.name());
@@ -324,6 +332,7 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
             }
             if (!outcome.startsWith("Error")) {
               dashboardData |= "dashboard_read".equals(call.name());
+              othersWords |= call.name() != null && OTHERS_WORDS.contains(call.name());
               customerData |= dashboardData || (call.name() != null && toolkit.handlesRead(call.name()));
             }
           }

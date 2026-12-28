@@ -178,7 +178,7 @@ public final class SendAnnouncementService implements SendAnnouncementUseCase {
       // can never recognise this send — without the wamid a blast would pause every recipient.
       processedMessages.recordIfAbsent(wamid);
     }
-    return wamid != null && !wamid.isBlank();
+    return command.approved() == null || (wamid != null && !wamid.isBlank());
   }
 
   private static List<String> concat(List<String> a, List<String> b) {

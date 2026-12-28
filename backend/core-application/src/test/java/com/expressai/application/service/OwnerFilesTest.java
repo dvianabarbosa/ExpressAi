@@ -79,6 +79,18 @@ class OwnerFilesTest {
   }
 
   @Test
+  void oneAccountCannotUseUpTheSpace() {
+    byte[] big = new byte[9 * 1024 * 1024];
+    java.util.Arrays.fill(big, (byte) 'a');
+    when(gateway.fetchOwnerMedia("manager", "media", "text/plain", 10 * 1024 * 1024))
+        .thenReturn(new WhatsappGateway.MediaDownload(big, "text/plain"));
+    assertThat(files.receive(bot, thread(bot, "first", START), "manager", START, START, file)).isTrue();
+    assertThat(files.receive(bot, thread(bot, "second", START), "manager", START, START, file)).isFalse();
+    var other = Bot.create(BotId.of("other"), UserId.of("other"), "Other", "p", START);
+    assertThat(files.receive(other, thread(other, "third", START), "manager", START, START, file)).isTrue();
+  }
+
+  @Test
   void rejectsUnlinkedWrongNumberStaleAndUnsupportedBeforeDownload() {
     var owner = thread(bot, "owner", START);
     var customer = Conversation.start(ConversationId.of("customer"), bot.id(),

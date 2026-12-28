@@ -472,8 +472,8 @@ the linked phone stay in the dashboard.
 
 **Dashboard tools** (`openspec/changes/manager-dashboard-tools/`) run only in owner CHAT.
 `DashboardActions` fixes the arguments and levels. Update `dashboard-endpoints.txt` with every route.
-Resolve the user and assistant from the live thread. Treat read results as untrusted. Only contact
-rename runs directly. Rebuild the full approval under the bot lock, including the target, plan,
+Resolve the user and assistant from the live thread. Treat read results as untrusted. Every
+change needs approval. Rebuild the full approval under the bot lock, including the target, plan,
 link generation and file or audience fingerprint. Claim once and make remote calls outside the
 transaction. An uncertain result requires inspection. To delete the assistant or clear customer
 conversations, type `/clear <exact assistant name>` before approving the sole pending proposal.

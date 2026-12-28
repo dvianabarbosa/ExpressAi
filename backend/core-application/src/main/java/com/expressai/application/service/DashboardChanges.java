@@ -231,7 +231,8 @@ public record DashboardChanges(
     String target = phone + " · " + oneLine(row.nameOptional().orElse("")) + "\n";
     String version = row.toString();
     return switch (action) {
-      case RENAME_CONTACT -> new Change(target + name, version,
+      case RENAME_CONTACT -> new Change(target + say(bot, "Cambiar nombre a", "Rename to",
+          "Canviar el nom a") + " " + name, version,
           () -> contacts.update(user, id, phone, null, name));
       case MUTE_CONTACT -> {
         boolean muted = (boolean) args.get("muted");
