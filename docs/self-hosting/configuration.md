@@ -75,7 +75,7 @@ Set these in `backend.env` and restart the backend.
 | `MANAGER_WHATSAPP_PHONE_NUMBER_ID` | Meta's phone number ID for the dedicated number |
 | `MANAGER_WHATSAPP_NUMBER` | International phone digits for the dashboard's `wa.me` link, including country code, without spaces or a plus sign |
 | `MANAGER_WHATSAPP_WABA_ID` | Optional WhatsApp Business Account ID for template lookup on this number |
-| `MANAGER_WHATSAPP_ASSISTANT_ID` | Optional id of the assistant already connected to this number |
+| `MANAGER_WHATSAPP_ASSISTANT_ID` | Optional id of the assistant already connected to this number. The manager then serves only that assistant's account |
 
 The first two settings must be supplied together. A partial pair prevents startup. Check
 `managerWhatsapp` on `GET /api/instance/features`. Enable platform SMTP and `MAIL_FROM` and check
@@ -97,9 +97,29 @@ that answers visitors of your website. Linked phones reach the manager. Everyone
 that assistant. Without the setting the manager takes over the whole number and that assistant stops
 answering.
 
+A shared number manages only the account that owns that assistant, because whoever runs the assistant
+can also read the chats on its number. Every other account gets a number from the list below.
+
 If the number is also open in the WhatsApp Business app (Coexistence), whoever holds that phone sees
-every owner's chat with the manager, including their customers' data. Use a number that is only on
+the chats with the manager, including customers' data. Use a number that is only on
 the API if that is not acceptable. The phone with that number cannot link itself.
+
+### A number for each account
+
+An operator adds manager numbers in the dashboard under **Manager numbers** (`/dashboard/admin/manager-numbers`,
+operators only). A number serves one account unless you raise its limit. An account gets the free
+number that was added first when it opens its account page or creates an assistant. Without a free
+number it waits, the first address in `ADMIN_EMAILS` gets one email, and the owner can still link a phone to each
+assistant. A number you add goes to the account you choose, or to the one that has waited longest.
+
+1. Add and verify the number in WhatsApp Manager, in an account your system user can manage. Set its
+   display name and picture there. Do not open the number in WhatsApp or WhatsApp Business.
+2. Copy the phone number ID and the WhatsApp Business Account ID into the page. Meta has to confirm both, and that no
+   phone app holds the number. For a number that is not registered yet, type a new six-digit PIN and
+   keep it: the server does not store it.
+
+Taking a number back unlinks its phone and gives the number to the next account in line. The earlier
+chat stays out of reach of the next account.
 
 ### Delivery outside the 24-hour window
 

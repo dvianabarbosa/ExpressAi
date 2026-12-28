@@ -144,8 +144,8 @@ public class WabaWebhookController {
         String phoneNumberId = value.metadata == null ? null : value.metadata.phone_number_id;
         String displayPhone = value.metadata == null ? null : value.metadata.display_phone_number;
         boolean reserved = manager.matches(phoneNumberId);
-        if (reserved && entry.id != null) route(null, () -> manager.observeWaba(entry.id));
-        if (reserved && !manager.shared() && !"messages".equals(change.field)) continue;
+        if (reserved && entry.id != null) route(null, () -> manager.observeWaba(phoneNumberId, entry.id));
+        if (reserved && !manager.shared(phoneNumberId) && !"messages".equals(change.field)) continue;
         switch (change.field) {
           case "messages" -> {
             if (value.messages != null) {
@@ -156,7 +156,7 @@ public class WabaWebhookController {
                   var attempted = new java.util.concurrent.atomic.AtomicBoolean();
                   route(message.id, () -> {
                     if (!handleManager(phoneNumberId, message, attempted.getAndSet(true))
-                        && manager.shared()) {
+                        && manager.shared(phoneNumberId)) {
                       handleSingle(phoneNumberId, displayPhone, message, name);
                     }
                   });
@@ -922,7 +922,7 @@ public class WabaWebhookController {
     if (message.group_id != null || message.from_me || message.fromMe) return true;
     // A thumbs-up is not a question: answering "I couldn't read that" would be noise.
     if ("reaction".equals(message.type)) {
-      return !manager.shared() || manager.privateEvent(phoneNumberId, message.from,
+      return !manager.shared(phoneNumberId) || manager.privateEvent(phoneNumberId, message.from,
           message.id, parseEpochSeconds(message.timestamp));
     }
     String action = null;
@@ -930,7 +930,7 @@ public class WabaWebhookController {
       ListReply row = message.interactive.list_reply != null
           ? message.interactive.list_reply : message.interactive.button_reply;
       if (row == null || row.id == null) {
-        return !manager.shared() || manager.privateEvent(phoneNumberId, message.from,
+        return !manager.shared(phoneNumberId) || manager.privateEvent(phoneNumberId, message.from,
           message.id, parseEpochSeconds(message.timestamp));
       }
       action = row.id;
@@ -940,7 +940,7 @@ public class WabaWebhookController {
     String text = "text".equals(message.type) && message.text != null ? message.text.body : null;
     AudioPayload voice = "audio".equals(message.type) && message.audio != null
         ? new AudioPayload(message.audio.id, message.audio.mime_type) : null;
-    return manager.receive(new ManagerMessagesUseCase.Incoming(message.id, message.from, text,
+    return manager.receive(phoneNumberId, new ManagerMessagesUseCase.Incoming(message.id, message.from, text,
         voice, action, text != null && message.context != null ? message.context.id : null,
         parseEpochSeconds(message.timestamp), retry));
   }

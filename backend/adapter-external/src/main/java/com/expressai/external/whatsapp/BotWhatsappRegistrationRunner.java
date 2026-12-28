@@ -78,7 +78,7 @@ public class BotWhatsappRegistrationRunner implements ApplicationRunner {
 
   private void registerOne(Bot bot) {
     String pnid = bot.whatsappPhoneNumberId().orElse(null);
-    if (pnid == null || (manager.matches(pnid) && !manager.sharedWith(bot.id()))) return; // shouldn't happen given the query filter
+    if (pnid == null || manager.listed(pnid) || (manager.matches(pnid) && !manager.sharedWith(bot.id()))) return; // shouldn't happen given the query filter
 
     String pin = randomPin();
     RegistrationResult result = registration.register(pnid, pin);

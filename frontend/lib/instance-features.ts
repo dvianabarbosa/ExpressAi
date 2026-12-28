@@ -54,29 +54,28 @@ function useInstanceFeaturesState(): {
   return { features, loading };
 }
 
-/** Whether owners link through the shared manager. `null` once loaded means nobody could say: the
- *  per-assistant steps must not be offered then, because a server with a manager refuses them. */
-export function useSharedManager(): { shared: boolean | null; loading: boolean } {
-  const [state, setState] = useState<{ shared: boolean | null; loading: boolean }>({
+/** Whether this account links through a manager number of its own (`shared`), or is waiting for one.
+ *  `shared` is null once loaded when nobody could say: the per-assistant steps must not be offered
+ *  then, because the server refuses them to an account with a manager number. */
+export function useSharedManager(): { shared: boolean | null; waiting: boolean; loading: boolean } {
+  const [state, setState] = useState<{ shared: boolean | null; waiting: boolean; loading: boolean }>({
     shared: null,
+    waiting: false,
     loading: true,
   });
 
   useEffect(() => {
     let live = true;
-    load()
-      .then((features) =>
-        features
-          ? !!features.managerWhatsapp
-          : fetch("/api/account/manager-link")
-              .then((res) => (res.ok ? res.json() : null))
-              .then((status) =>
-                typeof status?.available === "boolean" ? status.available : null,
-              ),
-      )
+    fetch("/api/account/manager-link")
+      .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
-      .then((shared) => {
-        if (live) setState({ shared, loading: false });
+      .then((status) => {
+        if (!live) return;
+        setState({
+          shared: typeof status?.available === "boolean" ? status.available : null,
+          waiting: status?.waiting === true,
+          loading: false,
+        });
       });
     return () => {
       live = false;

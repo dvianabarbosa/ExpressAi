@@ -86,7 +86,7 @@ export default function Sidebar({ open, onClose, isOperator }: SidebarProps) {
     },
   ];
 
-  // Operator-only (English, not translated): cross-account spend. The page and API re-check.
+  // Operator-only (English, not translated): cross-account spend and manager numbers. The pages and APIs re-check.
   if (isOperator) {
     links.push({
       href: "/admin/spend",
@@ -95,6 +95,16 @@ export default function Sidebar({ open, onClose, isOperator }: SidebarProps) {
         <>
           <path d="M12 2v20" />
           <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+        </>
+      ),
+    });
+    links.push({
+      href: "/admin/manager-numbers",
+      label: "Manager numbers",
+      icon: (
+        <>
+          <rect x="6" y="2" width="12" height="20" rx="2" />
+          <path d="M11 18h2" />
         </>
       ),
     });

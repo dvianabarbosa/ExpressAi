@@ -101,6 +101,37 @@ class ManagerLinkServiceTest {
     assertThat(service.status(B).linked()).isFalse();
   }
 
+  @Test void aNumberSharedWithAnAssistantServesOnlyThatAssistantsAccount() {
+    var config = new ManagerNumber("meta", "34999", "", "sales");
+    var ownLines = new OwnerLines(links, config, bots, threads, () -> NOW, () -> "c");
+    var decisions = new ProposalDecisions(proposals, mock(OwnerActionLogRepository.class), () -> "l");
+    var shared = new ManagerLinkService(config, links, bots, users, mail,
+        new OwnerPhoneTeardown(threads, reminders, decisions, tasks),
+        mock(BotAdminLinkCodeRepository.class),
+        new OwnerThreadDelivery(threads, wa, null, () -> "m", ownLines, config), () -> NOW, "https://app.test/");
+    when(mail.available()).thenReturn(true);
+    when(bots.findById(BotId.of("sales")))
+        .thenReturn(Optional.of(Bot.create(BotId.of("sales"), A, "Sales", "p", NOW)));
+    var foreign = new Link(B, PHONE, NOW, NOW, null);
+    when(links.byUser(B)).thenReturn(Optional.of(foreign));
+    when(links.pending(any(), any())).thenReturn(Optional.of(new Pending(B, PHONE)));
+
+    assertThat(shared.status(A).number()).isEqualTo("34999");
+    assertThat(shared.mint(A).code()).isNotBlank();
+    assertThat(shared.status(B).available()).isFalse();
+    assertThat(shared.status(B).number()).isNull();
+    assertThat(shared.status(B).linked()).isFalse();
+    assertThatThrownBy(() -> shared.mint(B)).isInstanceOf(AssistantConflictException.class);
+    assertThat(shared.preview("token")).isEmpty();
+    assertThat(shared.confirm("token")).isEmpty();
+    verify(links, never()).confirm(any(), any(), any());
+    assertThat(ownLines.current(foreign)).isFalse();
+    assertThat(ownLines.account(Bot.create(BotId.of("theirs"), B, "Theirs", "p", NOW))).isEmpty();
+
+    when(bots.findById(BotId.of("sales"))).thenReturn(Optional.empty());
+    assertThat(shared.status(A).available()).isFalse();
+  }
+
   @Test void sentenceStagesOnlyForLoginAndCannotBindWithoutConfirmation() {
     String hash = LinkTokens.sha256Hex("ABCDE23456");
     when(users.findById(A)).thenReturn(Optional.of(User.newSignup(A, Email.of("a@x.test"), NOW)));

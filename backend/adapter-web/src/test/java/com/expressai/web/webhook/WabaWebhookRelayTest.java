@@ -199,11 +199,11 @@ class WabaWebhookRelayTest {
 
   @Test void sharedNumberPassesOnOnlyWhatTheManagerLeaves() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(true);
     org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "b", null)).thenReturn(true);
     org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "e", null)).thenReturn(true);
-    org.mockito.Mockito.when(manager.receive(any())).thenAnswer(
-        i -> "34555".equals(i.<ManagerMessagesUseCase.Incoming>getArgument(0).phone()));
+    org.mockito.Mockito.when(manager.receive(org.mockito.Mockito.eq("PNID_1"), any())).thenAnswer(
+        i -> "34555".equals(i.<ManagerMessagesUseCase.Incoming>getArgument(1).phone()));
     send(message("a", "34555", "text", "\"text\":{\"body\":\"private\"}", null, null));
     send(message("b", "34555", "reaction", "\"reaction\":{\"message_id\":\"a\"}", null, null));
     org.mockito.Mockito.verifyNoInteractions(ingest, relay);
@@ -233,22 +233,22 @@ class WabaWebhookRelayTest {
     for (String field : java.util.List.of("history", "smb_app_state_sync", "smb_message_echoes")) {
       sendRaw(wrap(row).replace("\"field\":\"messages\"", "\"field\":\"" + field + "\""));
     }
-    verify(manager).receive(new ManagerMessagesUseCase.Incoming("msg", "34555", null, null,
+    verify(manager).receive("PNID_1", new ManagerMessagesUseCase.Incoming("msg", "34555", null, null,
         "MANAGER_BOT:a", null));
-    verify(manager).receive(new ManagerMessagesUseCase.Incoming("text", "34555", "hello", null,
+    verify(manager).receive("PNID_1", new ManagerMessagesUseCase.Incoming("text", "34555", "hello", null,
         null, null));
-    verify(manager, org.mockito.Mockito.times(2)).receive(any());
+    verify(manager, org.mockito.Mockito.times(2)).receive(org.mockito.Mockito.eq("PNID_1"), any());
     org.mockito.Mockito.verifyNoInteractions(ingest, relay, ingestOwnerEcho, importHistory,
         syncPhoneContacts);
   }
 
   @Test void groupsAndSelfNeverLeaveManagerNumber() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(true);
     for (String flag : java.util.List.of("\"group_id\":\"g\"", "\"from_me\":true", "\"fromMe\":true")) {
       send(message("id", "34555", "text", "\"text\":{\"body\":\"private\"}", null, flag));
     }
-    verify(manager, never()).receive(any());
+    verify(manager, never()).receive(org.mockito.Mockito.eq("PNID_1"), any());
     org.mockito.Mockito.verifyNoInteractions(ingest, relay);
   }
 
@@ -256,7 +256,7 @@ class WabaWebhookRelayTest {
 
   @Test void lookupFailureIsRetriedWithoutLosingSiblingOrStatus() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(true);
     org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "bad", null))
         .thenThrow(new IllegalStateException()).thenReturn(true);
     String batch = message("bad", "34555", "reaction", "\"reaction\":{}", null, null)
@@ -272,11 +272,11 @@ class WabaWebhookRelayTest {
 
   @Test void aMessageThatAlwaysFailsIsNotRetriedForEver() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.receive(any())).thenThrow(new IllegalStateException());
+    org.mockito.Mockito.when(manager.receive(org.mockito.Mockito.eq("PNID_1"), any())).thenThrow(new IllegalStateException());
     send(message("bad", "34555", "text", "\"text\":{\"body\":\"hello\"}", null, null));
     for (int i = 0; i < 20; i++) controller.retryRouting();
     var attempts = ArgumentCaptor.forClass(ManagerMessagesUseCase.Incoming.class);
-    verify(manager, org.mockito.Mockito.times(6)).receive(attempts.capture());
+    verify(manager, org.mockito.Mockito.times(6)).receive(org.mockito.Mockito.eq("PNID_1"), attempts.capture());
     assertThat(attempts.getAllValues()).extracting(ManagerMessagesUseCase.Incoming::retry)
         .containsExactly(false, true, true, true, true, true);
     org.mockito.Mockito.verifyNoInteractions(ingest, relay);
@@ -286,7 +286,7 @@ class WabaWebhookRelayTest {
   @ValueSource(booleans = {true, false})
   void managerFailureStatusIsIndependentOfSharing(boolean shared) throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.shared()).thenReturn(shared);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(shared);
     sendRaw(wrap("").replace("\"messages\":[]",
         "\"statuses\":[{\"id\":\"reply\",\"status\":\"failed\"}]"));
     verify(updateDeliveryStatus).update(new UpdateMessageDeliveryStatusUseCase.Command("reply",
@@ -296,7 +296,7 @@ class WabaWebhookRelayTest {
 
   @Test void signedHistoryChecksEachEventTimeAndEchoOnEveryReplay() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(true);
     var at = Instant.ofEpochSecond(1792483262L);
     org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "hidden", at)).thenReturn(true);
     org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34555", "echo", at)).thenReturn(true);
@@ -329,7 +329,7 @@ class WabaWebhookRelayTest {
   @Test void signedInboundKeepsProviderTime() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
     send(message("late", "34555", "text", "\"text\":{\"body\":\"hello\"}", "1792483262", null));
-    verify(manager).receive(new ManagerMessagesUseCase.Incoming("late", "34555", "hello",
+    verify(manager).receive("PNID_1", new ManagerMessagesUseCase.Incoming("late", "34555", "hello",
         null, null, null, Instant.ofEpochSecond(1792483262L)));
   }
 
@@ -351,7 +351,7 @@ class WabaWebhookRelayTest {
 
   @Test void sharingAssistantKeepsSelfChatControls() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
-    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(true);
     org.mockito.Mockito.when(manager.selfChat("PNID_1", "34999")).thenReturn(true);
     org.mockito.Mockito.when(manager.privateEvent("PNID_1", "34999", "self", null)).thenReturn(true);
     sendRaw("""
