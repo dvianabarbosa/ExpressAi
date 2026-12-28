@@ -190,14 +190,19 @@ public record DashboardChanges(
             new ReplaceCustomerMemoryUseCase.Command(user, target, entries)));
       }
       case CLEAR_NOTE -> new Change(to + say(bot, "Borrar nota", "Clear note", "Esborrar nota")
-          + "\n" + c.supervisorNote().orElseThrow(), version, () -> dismiss.clearNote(user, target));
+          + "\n" + oneLine(c.supervisorNote().orElseThrow()), version, () -> dismiss.clearNote(user, target));
       case CLEAR_FLAG -> new Change(to + say(bot, "Quitar marca", "Clear flag", "Llevar marca")
-          + "\n" + c.flagReason().orElseThrow(), version, () -> dismiss.clearFlag(user, target));
+          + "\n" + oneLine(c.flagReason().orElseThrow()), version, () -> dismiss.clearFlag(user, target));
       case HIDE_CONVERSATION -> new Change(to + say(bot, "Ocultar conversación hasta el próximo mensaje",
           "Hide conversation until next message", "Ocultar conversa fins al pròxim missatge"),
           version, () -> hide.hide(new HideConversationUseCase.Command(user, target)));
       default -> throw new IllegalArgumentException();
     };
+  }
+
+  /** Others wrote this text: it must not look like another line of the card. */
+  private static String oneLine(String text) {
+    return "«" + text.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]+", " ").strip() + "»";
   }
 
   private Change contact(Bot bot, DashboardActions action, Map<String, Object> args) {
@@ -218,7 +223,7 @@ public record DashboardChanges(
           () -> contacts.add(user, id, phone, name));
     }
     var row = current.filter(c -> id.equals(c.botId()) && number.equals(c.phone())).orElseThrow();
-    String target = phone + " · " + row.nameOptional().orElse("") + "\n";
+    String target = phone + " · " + oneLine(row.nameOptional().orElse("")) + "\n";
     String version = row.toString();
     return switch (action) {
       case RENAME_CONTACT -> new Change(target + name, version,

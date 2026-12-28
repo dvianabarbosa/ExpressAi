@@ -135,9 +135,9 @@ public final class DashboardTools {
         if (summary.length() > SUMMARY_LIMIT || (action == DashboardActions.SEND_MEDIA
             && ((String) args.get("caption")).length() > 1024)) {
           return OVERFLOW + ManagerText.say(bot.language(),
-              "No cabe el texto completo. No se ha propuesto nada. Usa el panel.",
-              "The full text does not fit. Nothing was proposed. Use the dashboard.",
-              "No cap el text complet. No s’ha proposat res. Usa el tauler.")
+              "No cabe el texto completo. Este cambio no se ha propuesto. Usa el panel.",
+              "The full text does not fit. This change was not proposed. Use the dashboard.",
+              "No cap el text complet. Este canvi no s’ha proposat. Usa el tauler.")
               + "\n" + DashboardActions.link(base, bot, action.area);
         }
         String binding = binding(current, action, args);
@@ -215,7 +215,7 @@ public final class DashboardTools {
         require(binding.equals(proposal.text("binding")) && proposal.expiresAt().isAfter(clock.now()));
         Bot bot = current.bot();
         if (requiresTypedName(action.wire())) {
-          require(typedName(bot, current.thread(), proposal.createdAt(), approvedAt));
+          if (!typedName(bot, current.thread(), proposal.createdAt(), approvedAt)) throw new NameMissing();
         }
         Change prepared = changes.prepare(bot, action, args, file);
         String summary = summary(bot, prepared);
@@ -236,6 +236,10 @@ public final class DashboardTools {
       message = status == Status.UNKNOWN
           ? ManagerText.say(resolved.language(), "Resultado desconocido. Compruébalo antes de repetir.",
               "Outcome unknown. Check before repeating.", "Resultat desconegut. Comprova’l abans de repetir.")
+          : failure instanceof NameMissing
+          ? ManagerText.say(resolved.language(), "No se ejecutó. Falta escribir el nombre antes de aprobar. Pídelo otra vez.",
+              "Not run. The name has to be typed before approving. Ask for it again.",
+              "No s’ha executat. Cal escriure el nom abans d’aprovar. Demana-ho una altra vegada.")
           : ManagerText.say(resolved.language(), "No se ejecutó. La propuesta cambió o ya no es válida.",
               "Not run. The proposal changed or is no longer valid.",
               "No s’ha executat. La proposta ha canviat o ja no és vàlida.");
@@ -243,6 +247,8 @@ public final class DashboardTools {
     decisions.record(proposal, status, status == Status.EXECUTED ? null : message, clock.now());
     return new Outcome(status == Status.EXECUTED, message);
   }
+
+  private static final class NameMissing extends RuntimeException {}
 
   static boolean requiresTypedName(String action) {
     return "clear_conversations".equals(action) || "delete_assistant".equals(action);
