@@ -57,6 +57,10 @@ public final class SendConversationReplyService implements SendConversationReply
   public Message send(Command command) {
     Conversation conversation = conversations.findById(command.conversationId())
         .orElseThrow(() -> new ConversationNotFoundException(command.conversationId()));
+    if (command.expectedBot() != null && (!command.expectedBot().equals(conversation.botId())
+        || conversation.isOwnerAdmin())) {
+      throw new ConversationNotFoundException(command.conversationId());
+    }
     Bot bot = bots.findById(conversation.botId())
         .orElseThrow(() -> new BotNotFoundException(conversation.botId()));
     bot.assertOwnedBy(command.requesterId());
@@ -82,6 +86,9 @@ public final class SendConversationReplyService implements SendConversationReply
             command.content())
         : whatsapp.sendText(
             bot.whatsappPhoneNumberId().orElseThrow(), conversation.jid(), command.content());
+    if (command.expectedBot() != null && (sentId == null || sentId.isBlank())) {
+      throw new IllegalStateException("missing delivery acknowledgement");
+    }
     if (sentId != null) {
       conversations.attachWabaMessageId(reply.id(), sentId);
       processedMessages.recordIfAbsent(sentId);

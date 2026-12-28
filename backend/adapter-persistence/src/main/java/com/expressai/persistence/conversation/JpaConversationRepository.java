@@ -139,6 +139,22 @@ interface JpaConversationRepository extends JpaRepository<ConversationJpaEntity,
   @Transactional
   void deleteByBotId(String botId);
 
+  @Query(value = """
+      SELECT concat(length(id), ':', id, ':', cast(xmin as text))
+      FROM conversations WHERE bot_id = :bot AND kind = 'CUSTOMER'
+        AND channel IN ('WHATSAPP', 'INSTAGRAM', 'WEB')
+        AND id = coalesce(:target, id)
+      ORDER BY id FOR UPDATE
+      """, nativeQuery = true)
+  List<String> lockCustomerVersions(@Param("bot") String bot, @Param("target") String target);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(value = """
+      DELETE FROM conversations WHERE bot_id = :bot AND kind = 'CUSTOMER'
+        AND channel IN ('WHATSAPP', 'INSTAGRAM', 'WEB')
+      """, nativeQuery = true)
+  int deleteCustomers(@Param("bot") String bot);
+
   /** Lean listing for the owner agent's list_conversations tool. One statement, no message
    *  hydration. The correlated LATERAL is load-bearing: a plain grouped subquery has no
    *  {@code bot_id} predicate, so every call aggregated the WHOLE messages table before joining.

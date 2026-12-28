@@ -32,7 +32,8 @@ public record AssistantProposal(
     ADD_KNOWLEDGE_ENTRY("add_knowledge_entry"),
     EDIT_INSTRUCTIONS("propose_instructions_edit"),
     RESTORE_INSTRUCTIONS("propose_instructions_restore"),
-    CHANGE_SETTINGS("propose_settings_change");
+    CHANGE_SETTINGS("propose_settings_change"),
+    DASHBOARD_ACTION("dashboard_change");
 
     public boolean instructions() {
       return this == EDIT_INSTRUCTIONS || this == RESTORE_INSTRUCTIONS;

@@ -48,6 +48,36 @@ revoking one and disconnecting a channel are normal approved actions.
 A test walks every mapped controller method outside login, webhooks, internal and public API paths. Each must
 be an action, covered by an existing tool, a link, or excluded with a reason.
 
+## Part A decisions
+
+- The catalogue is a closed set. Only contact rename is direct in Part A. Replacing memory can
+  erase existing facts, so it requires approval. Key names also require approval. The card exposes
+  the summary and keeps the execution payload on the server.
+- Bind each action to the original owner thread. Recheck the stored bot, owner, channel and link
+  verification time. A manager button continues to refer to its original assistant after a picker
+  change, as in manager-own-number D6. A new verification of the same phone invalidates old work.
+- Localize the full approval with the assistant language and always include its name. Reserve room
+  for the delivery prefix by limiting the card text to 3,900 UTF-16 units. A media caption also
+  has a 1,024-unit limit. Overflow ends the turn with the dashboard link and stages no such action.
+- The fingerprint covers the thread binding, sending identities, effective plan, normalized fields
+  in catalogue order, exact summary and target version. Use PostgreSQL row locks and `xmin` for
+  conversations, and lock the bot and phone pair for existing contacts. Check the same snapshot at
+  approval under the bot lock. Run local mutations there. Perform storage reads and external sends
+  outside the lock and transaction. A failed send is terminal with an unknown outcome in the ledger.
+- Bulk clear includes hidden customer conversations and their dependent records. Preserve owner
+  threads, approvals and audit history. Recheck the locked customer set and deleted count in the
+  same transaction. The typed-name rule covers bulk clear and assistant deletion. Only bulk clear
+  is in the Part A catalogue. Type `/clear <exact assistant name>` for the sole pending proposal, then
+  approve. Store the typed confirmation in the same thread using the existing message origin field.
+  WhatsApp also checks display and provider timing. Confirmation expires after ten minutes.
+- Read pages contain at most 20 rows, explicitly mark clipping and wrap data in an untrusted block.
+  A dashboard read ends write access for that turn. A change after customer data needs a fresh
+  owner request. Orders cover the dashboard's current-day manual orders and batch tally. Media
+  lists archived attachment metadata. Resending uses the same customer's conversation and binds
+  the attachment bytes to the proposal. Owner uploads remain in task 4.1.
+- The endpoint manifest records the method, HTTP verb and route, including explicit exclusions
+  and numbered Part B entries. Only implemented actions are discoverable.
+
 ## Risks
 - **Stolen phone** → approval does not stop the thief. Unlinking from the dashboard takes effect at once and
   cancels pending proposals; no secret, payment or login can be reached.

@@ -21,9 +21,22 @@ public final class ClearBotConversationsService implements ClearBotConversations
 
   @Override
   public void clear(Command command) {
+    authorize(command);
+    conversations.deleteAllByBotId(command.botId());
+  }
+
+  @Override
+  public void clearCustomers(Command command, java.util.List<String> expectedVersions) {
+    authorize(command);
+    if (!conversations.lockCustomerVersions(command.botId()).equals(expectedVersions)
+        || conversations.deleteCustomers(command.botId()) != expectedVersions.size()) {
+      throw new IllegalStateException("changed conversations");
+    }
+  }
+
+  private void authorize(Command command) {
     Bot bot = bots.findById(command.botId())
         .orElseThrow(() -> new BotNotFoundException(command.botId()));
     bot.assertOwnedBy(command.requesterId());
-    conversations.deleteAllByBotId(command.botId());
   }
 }

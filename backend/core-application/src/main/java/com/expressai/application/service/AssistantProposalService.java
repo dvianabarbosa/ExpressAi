@@ -43,6 +43,7 @@ public class AssistantProposalService implements AssistantProposalUseCase {
   private static final Logger log = Logger.getLogger(AssistantProposalService.class.getName());
 
   private final OwnerLines lines;
+  private final DashboardTools dashboard;
   private final BotRepository bots;
   private final AssistantProposalRepository proposals;
   private final BotKnowledgeEntryRepository entries;
@@ -59,7 +60,9 @@ public class AssistantProposalService implements AssistantProposalUseCase {
       BotKnowledgeEntryRepository entries, ExecuteOwnerActionUseCase ownerActions,
       ConfigureAutomationUseCase automations, ProposalDecisions decisions,
       ConversationRepository conversations, OwnerThreadMessenger messenger, IdGenerator ids,
-      Clock clock, UpdateBotSettingsUseCase settings, OwnerLines lines) {
+      Clock clock, UpdateBotSettingsUseCase settings, OwnerLines lines,
+      DashboardTools dashboard) {
+    this.dashboard = Objects.requireNonNull(dashboard);
     this.lines = lines;
     this.settings = Objects.requireNonNull(settings);
     this.bots = Objects.requireNonNull(bots);
@@ -196,7 +199,10 @@ public class AssistantProposalService implements AssistantProposalUseCase {
         if (!proposals.decide(proposalId, Status.EXECUTING, now)) {
           throw new AssistantConflictException("proposal_decided", "That proposal was already decided.");
         }
-        return () -> finish(bot, proposal, now);
+        var started = new java.util.concurrent.atomic.AtomicBoolean();
+        return () -> {
+          if (started.compareAndSet(false, true)) finish(bot, proposal, now);
+        };
       }
       decline(bot, proposal);
       reply = en ? "Proposal declined. Nothing changed."
@@ -225,6 +231,9 @@ public class AssistantProposalService implements AssistantProposalUseCase {
 
   private ExecuteOwnerActionUseCase.Outcome execute(
       Bot bot, AssistantProposal proposal, Instant now) {
+    if (proposal.kind() == AssistantProposal.Kind.DASHBOARD_ACTION) {
+      return dashboard.execute(bot, proposal, decisions, now);
+    }
     boolean en = "en".equalsIgnoreCase(bot.language());
     try {
       switch (proposal.kind()) {
@@ -291,6 +300,9 @@ public class AssistantProposalService implements AssistantProposalUseCase {
   /** Says how it went in the thread, so the history reads on its own. */
   private void report(Bot bot, AssistantProposal proposal, String message) {
     conversations.findById(proposal.ownerConversationId())
+        .filter(thread -> thread.botId().equals(bot.id()) && thread.isOwnerAdmin())
+        .filter(thread -> proposal.kind() != AssistantProposal.Kind.DASHBOARD_ACTION
+            || dashboard.sameLine(bot, proposal))
         .ifPresent(thread -> messenger.post(bot, thread, message, clock.now(), true));
   }
 

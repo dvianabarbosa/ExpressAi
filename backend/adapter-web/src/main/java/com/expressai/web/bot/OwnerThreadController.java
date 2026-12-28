@@ -94,6 +94,7 @@ public class OwnerThreadController {
       Map<String, Object> payload, Instant createdAt, Instant expiresAt) {
     static ProposalDto from(AssistantProposal p) {
       Map<String, Object> payload = p.payload();
+      if (p.kind() == AssistantProposal.Kind.DASHBOARD_ACTION) payload = Map.of();
       if (p.kind().instructions()) {
         // The card shows the changed passages. The full text would travel on every poll.
         payload = new LinkedHashMap<>(payload);

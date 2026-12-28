@@ -58,6 +58,8 @@ class BotContactRepositoryAdapterIT extends AbstractPostgresIntegrationTest {
     repo.save(repo.find(botId, phone).orElseThrow().withMuted(false, T0.plusSeconds(5)));
 
     BotContact reloaded = repo.find(botId, phone).orElseThrow();
+    assertThat(repo.findForUpdate(botId, phone)).contains(reloaded);
+    assertThat(repo.findForUpdate(BotId.of("other"), phone)).isEmpty();
     assertThat(reloaded.name()).isEqualTo("Marta");
     assertThat(reloaded.muted()).isFalse();
     assertThat(reloaded.createdAt()).isEqualTo(T0);

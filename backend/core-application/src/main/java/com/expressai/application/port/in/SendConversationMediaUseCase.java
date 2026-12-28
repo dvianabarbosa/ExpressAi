@@ -1,6 +1,7 @@
 package com.expressai.application.port.in;
 
 import com.expressai.domain.entity.Message;
+import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.id.UserId;
 import java.util.Objects;
@@ -17,7 +18,13 @@ public interface SendConversationMediaUseCase {
       byte[] bytes,
       String mimeType,
       String filename,
-      String caption) {
+      String caption,
+      BotId expectedBot) {
+
+    public Command(UserId requesterId, ConversationId conversationId, byte[] bytes, String mimeType,
+        String filename, String caption) {
+      this(requesterId, conversationId, bytes, mimeType, filename, caption, null);
+    }
 
     public Command {
       Objects.requireNonNull(requesterId, "requesterId");

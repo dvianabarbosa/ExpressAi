@@ -10,6 +10,9 @@ public interface ClearBotConversationsUseCase {
 
   void clear(Command command);
 
+  /** Keep the approving owner threads and their ledger. Caller holds the bot transaction. */
+  void clearCustomers(Command command, java.util.List<String> expectedVersions);
+
   record Command(UserId requesterId, BotId botId) {
 
     public Command {

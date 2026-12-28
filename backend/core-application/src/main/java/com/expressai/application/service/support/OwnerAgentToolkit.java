@@ -589,8 +589,11 @@ public class OwnerAgentToolkit {
       sb.append("  ").append(TRANSCRIPT_STAMP.withZone(businessZone(bot))
               .format(entry.settledAt())).append(' ')
           .append(entry.tool()).append(' ').append(entry.status())
-          .append(entry.status().ran() ? " (DID run)" : " (did NOT run)")
-          .append(" — ").append(oneLine(entry.summary()));
+          .append(entry.status() == OwnerActionRecord.Status.UNKNOWN ? " (unknown, never retry)"
+              : entry.status().ran() ? " (DID run)" : " (did NOT run)")
+          .append(" — ").append("dashboard_change".equals(entry.tool())
+              ? com.expressai.application.service.DashboardReads.untrusted(oneLine(entry.summary()))
+              : oneLine(entry.summary()));
       if (entry.detail() != null && !entry.detail().isBlank()) {
         sb.append(" | ").append(oneLine(entry.detail()));
       }

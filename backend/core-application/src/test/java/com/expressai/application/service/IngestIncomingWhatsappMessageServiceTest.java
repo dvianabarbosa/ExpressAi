@@ -4734,6 +4734,24 @@ class IngestIncomingWhatsappMessageServiceTest {
   }
 
   @Test
+  void aTypedNameCountsOnlyAfterTheButtonsWereShownAndStillNeedsApproval() {
+    var thread = linkedOwner();
+    var clear = AssistantProposal.pending("clear", BOT_ID, thread.id(),
+        AssistantProposal.Kind.DASHBOARD_ACTION, Map.of("action", "clear_conversations"),
+        "clear", NOW.minusSeconds(60));
+    when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(clear));
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.shown");
+    service.ingest(ownerText("/clear Helper"));
+    assertThat(DashboardTools.typedName(bot(), thread, clear.createdAt(), NOW)).isFalse();
+    var later = NOW.plusSeconds(6);
+    when(clock.now()).thenReturn(later);
+    service.ingest(new IngestCommand(PHONE_NUMBER_ID, "wamid-name", SENDER,
+        false, "/clear Helper", null, null, null, null, null, null, null, null, null, null, null, later));
+    assertThat(DashboardTools.typedName(bot(), thread, clear.createdAt(), later)).isTrue();
+    verifyNoInteractions(settlements, pendingTurns, ownerTurns, ai);
+  }
+
+  @Test
   void yesWithNothingWaitingIsOrdinaryOwnerChat() {
     Conversation thread = linkedOwner();
     assertThat(service.ingest(ownerText("yes"))).isEqualTo(IngestResult.DEFERRED_TO_BURST);

@@ -36,6 +36,7 @@ public record OwnerActionRecord(
     CANCELLED,
     /** Historical entries from the former single-action store. */
     SUPERSEDED,
+    UNKNOWN,
     EXPIRED;
 
     /** True when the action had an effect outside the chat. The distinction the owner actually

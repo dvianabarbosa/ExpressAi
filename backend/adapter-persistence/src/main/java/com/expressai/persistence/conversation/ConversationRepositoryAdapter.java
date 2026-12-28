@@ -328,6 +328,21 @@ public class ConversationRepositoryAdapter implements ConversationRepository {
   }
 
   @Override
+  public List<String> lockCustomerVersions(BotId botId) {
+    return conversationsJpa.lockCustomerVersions(botId.value(), null);
+  }
+
+  @Override
+  public Optional<String> lockCustomerVersion(BotId botId, ConversationId target) {
+    return conversationsJpa.lockCustomerVersions(botId.value(), target.value()).stream().findFirst();
+  }
+
+  @Override
+  public int deleteCustomers(BotId botId) {
+    return conversationsJpa.deleteCustomers(botId.value());
+  }
+
+  @Override
   public void deleteAllByBotId(BotId botId) {
     conversationsJpa.deleteByBotId(botId.value());
   }

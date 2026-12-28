@@ -896,6 +896,9 @@ public final class IngestIncomingWhatsappMessageService
       conversations.save(thread);
       return () -> ownerDelivery.post(bot, thread, reply, at, false);
     }
+    if (!voice && text.startsWith("/clear ")) {
+      return confirmClear(bot, thread, command, text, at);
+    }
     if (isConfirmation(text) || "NO".equalsIgnoreCase(text.strip())) {
       var waiting = decisions.waiting(thread, at);
       if (!waiting.isEmpty()) {
@@ -912,6 +915,20 @@ public final class IngestIncomingWhatsappMessageService
     }
     managerQuestion(bot, thread, text, at);
     return null;
+  }
+
+  private Runnable confirmClear(Bot bot, Conversation thread, IngestCommand command,
+      String text, Instant at) {
+    var waiting = decisions.waiting(thread, at);
+    boolean accepted = DashboardTools.confirmsClear(bot, thread, text, waiting, at)
+        && canDecide(thread, command, waiting, at);
+    thread.appendUserMessage(MessageId.of(ids.newId()), text, at,
+        accepted ? MessageOrigin.DELETE_NAME : null);
+    conversations.saveOwnerPost(thread);
+    return () -> {
+      ownerDelivery.post(bot, thread, DashboardTools.confirmationMessage(bot, accepted), at, false);
+      proposalButtons.show(bot, thread, waiting);
+    };
   }
 
   Runnable redisplay(Bot bot, Conversation thread, Instant at) {
@@ -950,6 +967,11 @@ public final class IngestIncomingWhatsappMessageService
     }
     if (typed && isResetCommand(text)) {
       return resetOwnerContext(bot, command, conversation, text, now);
+    }
+    if (typed && text.startsWith("/clear ")) {
+      claimAsOwnerThread(conversation, now);
+      confirmClear(bot, conversation, command, text, now).run();
+      return IngestResult.REPLIED;
     }
     boolean yes = isConfirmation(text);
     if ((typed || command.audio() != null) && (yes || "NO".equalsIgnoreCase(text.trim()))) {
@@ -1046,7 +1068,7 @@ public final class IngestIncomingWhatsappMessageService
    *  YES or NO can run an approved action, and a reset answers at once. An empty text answers too. */
   static boolean onlyQueues(String text, AudioPayload voice) {
     return voice == null && text != null && !text.isBlank() && !isResetCommand(text)
-        && !isConfirmation(text) && !"NO".equalsIgnoreCase(text.trim());
+        && !text.startsWith("/clear ") && !isConfirmation(text) && !"NO".equalsIgnoreCase(text.trim());
   }
 
   private static boolean isConfirmation(String text) {
