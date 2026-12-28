@@ -131,7 +131,7 @@ public final class PublishInstagramLabPostService implements PublishInstagramLab
 
   /** The text actually sent to Meta: the caption with hashtags appended, mirroring {@link
    *  com.expressai.domain.instagram.CreativeBrief#publishedCaption()}. */
-  private static String publishedCaption(InstagramPost post) {
+  static String publishedCaption(InstagramPost post) {
     if (post.hashtags().isEmpty()) {
       return post.caption();
     }

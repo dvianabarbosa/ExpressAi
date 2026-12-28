@@ -242,6 +242,20 @@ class WabaWebhookRelayTest {
         syncPhoneContacts);
   }
 
+  @Test void ownerFileGoesToTheManagerBeforeCustomerDispatch() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared()).thenReturn(true);
+    org.mockito.Mockito.when(manager.receive(any())).thenReturn(true);
+    send(message("upload", "34555", "image",
+        "\"image\":{\"id\":\"media\",\"mime_type\":\"image/jpeg\",\"caption\":\"save\"}", "1792483262", null));
+    var incoming = ArgumentCaptor.forClass(ManagerMessagesUseCase.Incoming.class);
+    verify(manager).receive(incoming.capture());
+    assertThat(incoming.getValue().media().mediaId()).isEqualTo("media");
+    assertThat(incoming.getValue().media().caption()).isEqualTo("save");
+    assertThat(incoming.getValue().text()).isNull();
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay, ingestOwnerEcho);
+  }
+
   @Test void groupsAndSelfNeverLeaveManagerNumber() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
     org.mockito.Mockito.when(manager.shared()).thenReturn(true);

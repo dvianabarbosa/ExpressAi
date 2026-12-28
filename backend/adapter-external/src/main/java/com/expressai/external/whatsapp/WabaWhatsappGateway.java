@@ -476,7 +476,30 @@ public class WabaWhatsappGateway implements WhatsappGateway {
   record SentMessage(String id) {}
 
   /** Field name {@code mime_type} matches Graph API's snake_case payload. */
-  record MediaInfo(String url, String mime_type) {}
+  record MediaInfo(String url, String mime_type, Long file_size) {}
+
+  @Override
+  public MediaDownload fetchOwnerMedia(String phoneNumberId, String mediaId,
+      String expectedMime, int maxBytes) {
+    if (maxBytes < 1 || maxBytes > 10 * 1024 * 1024) throw new IllegalArgumentException();
+    MediaInfo info = graphClient.get()
+        .uri("/{version}/{mediaId}?phone_number_id={phone}", apiVersion, mediaId, phoneNumberId)
+        .retrieve().body(MediaInfo.class);
+    if (info == null || info.url == null || !expectedMime.equals(info.mime_type)
+        || info.file_size == null || info.file_size < 1 || info.file_size > maxBytes) {
+      throw new IllegalArgumentException();
+    }
+    return mediaDownloader.get().uri(info.url).exchange((request, response) -> {
+      var type = response.getHeaders().getContentType();
+      long length = response.getHeaders().getContentLength();
+      if (!response.getStatusCode().is2xxSuccessful() || type == null
+          || !MediaType.parseMediaType(expectedMime).includes(type)
+          || (length >= 0 && length != info.file_size)) throw new IllegalArgumentException();
+      byte[] bytes = response.getBody().readNBytes(info.file_size.intValue() + 1);
+      if (bytes.length != info.file_size) throw new IllegalArgumentException();
+      return new MediaDownload(bytes, expectedMime);
+    });
+  }
 
   record UploadResponse(String id) {}
 }

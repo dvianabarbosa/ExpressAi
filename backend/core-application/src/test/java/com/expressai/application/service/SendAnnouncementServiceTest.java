@@ -231,4 +231,29 @@ class SendAnnouncementServiceTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("WhatsApp");
   }
+
+  @Test
+  void changedSelectedRecipientStopsTheWholeApprovedSend() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
+    var first = convo("c1", "34555");
+    var second = convo("c2", "34666");
+    var snapshot = new com.expressai.application.port.in.SendAnnouncementUseCase.Audience(
+        "pnid_1", java.util.Map.of(first.id(), first.jid(), second.id(), second.jid()));
+    when(conversations.findById(first.id())).thenReturn(Optional.of(first));
+    when(conversations.findById(second.id())).thenReturn(Optional.of(convo("c2", "34777")));
+    var cmd = new Command(OWNER, BOT_ID, "sale", "es", List.of(), List.of(), List.of(),
+        List.of(first.id(), second.id()), snapshot);
+    assertThatThrownBy(() -> service.run(cmd)).isInstanceOf(java.util.NoSuchElementException.class);
+    org.mockito.Mockito.verifyNoInteractions(whatsapp, broadcasts);
+  }
+
+  @Test
+  void skipsSelectedConversationsOfOtherAssistants() {
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
+    var id = ConversationId.of("other");
+    when(conversations.findById(id)).thenReturn(Optional.of(Conversation.start(
+        id, BotId.of("other"), WhatsappJid.of("34777@s.whatsapp.net"), NOW)));
+    assertThat(service.run(command(List.of("other"))).totalRecipients()).isZero();
+    org.mockito.Mockito.verifyNoInteractions(whatsapp);
+  }
 }

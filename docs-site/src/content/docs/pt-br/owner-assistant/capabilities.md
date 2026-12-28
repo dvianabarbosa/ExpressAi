@@ -2,13 +2,16 @@
 title: O que o assistente do proprietário pode fazer
 description: Entenda as ferramentas, ações imediatas e limites de permissão do assistente do proprietário.
 translation: generated
-source_hash: ee7e0cce220cce1de5807b1d30dac9ef75739864174a4c88eb7a062603dd09a4
+source_hash: 76f63a275c6c985837182e49495cd1d9b7cf579138bccfe3f179e7db0833999d
 ---
 
 O assistente do proprietário responde no painel, em **Ask about your business**, e no telefone que você [vincular a este bot](/pt-br/owner-assistant/link-number/), por texto ou mensagem de voz. Ele é separado do assistente do cliente e trabalha com os dados deste bot e as contas conectadas.
 
 ## Peça ajuda
 
+- Consulte pedidos, contatos, notas, documentos, pesquisas, uso do plano e rascunhos do Instagram. A troca do nome de um contato é imediata.
+- Peça para responder a um cliente, mudar horários ou preços, enviar ou agendar uma campanha ou publicar no Instagram. Confira o assistente, o texto, os destinatários, a imagem e o horário antes de aprovar. Se a proposta inteira não couber, use o link para o painel.
+- Envie uma foto ou um documento pelo WhatsApp e diga como usar o arquivo. Só o último arquivo fica disponível por uma hora naquela conversa. Escolha primeiro o assistente.
 - Obtenha uma visão geral do negócio, métricas e as automações disponíveis do bot.
 - Leia as configurações de automação compatíveis e altere-as com sua aprovação. As alterações ainda exigem o recurso relevante e configurações válidas.
 - Defina um lembrete único para você mesmo, mesmo quando os lembretes diários do cliente estiverem desativados. Se o horário agendado for mais de 24 horas após sua última mensagem no WhatsApp, o envio exige o modelo `owner_reminder` aprovado no idioma do assistente. Sem ele, você receberá o lembrete quando voltar a escrever para o assistente.
@@ -49,10 +52,8 @@ Para algo maior do que uma única resposta — uma pesquisa longa de fornecedore
 
 ## Respeite os limites
 
-Ler informações, agendar seu lembrete e criar um evento no calendário são executados diretamente. E-mails, alterações de automação, alterações e cancelamentos no calendário, novos conhecimentos e mudanças nas instruções ou configurações aguardam sua aprovação. Modo de resposta, destinatários de e-mail, cobrança, chaves de API, exclusão do bot e vinculação de um telefone ficam apenas no painel. Há um limite de segurança de 200 interações de IA do proprietário por dia; pesquisas podem demorar mais do que uma conversa comum.
+Ler informações, agendar seu lembrete e criar um evento no calendário são executados diretamente. E-mails, alterações de automação, alterações e cancelamentos no calendário, novos conhecimentos e mudanças nas instruções ou configurações aguardam sua aprovação. Use o painel para entrar nas contas, vincular números, gerenciar a cobrança e criar chaves. Nunca cole senhas ou chaves no chat. Você pode aprovar a exibição dos nomes das chaves ou a revogação de uma chave. Há um limite de segurança de 200 interações de IA do proprietário por dia; pesquisas podem demorar mais do que uma conversa comum.
 
 O assistente não pode usar um número de telefone pesquisado para contato frio pelo WhatsApp. O WhatsApp exige opt-in prévio, e as mensagens do Instagram só podem responder a conversas iniciadas pela outra pessoa. Um nome de usuário público não é permissão nem um destino de API para DMs não solicitadas.
-
-Ele não gerencia publicações do Instagram Lab nem envia anúncios do painel pelo chat. Revise os fatos pesquisados e os destinatários de e-mail antes de aprovar um contato; um rascunho não é prova de envio.
 
 Consulte [confirmações e comandos](/pt-br/owner-assistant/confirmations-and-commands/) e [e-mail e alertas](/pt-br/owner-assistant/email-and-alerts/).

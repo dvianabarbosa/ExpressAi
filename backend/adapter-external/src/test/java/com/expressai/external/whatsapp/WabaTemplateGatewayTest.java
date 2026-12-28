@@ -288,6 +288,7 @@ class WabaTemplateGatewayTest {
     TemplateSummary promo = gateway.listTemplates("WABA_1").get(0);
 
     assertThat(promo.otpButton()).isFalse();
+    assertThat(promo.incompletePreview()).isFalse();
     assertThat(promo.bodyParamCount()).isZero();
   }
 
@@ -311,6 +312,7 @@ class WabaTemplateGatewayTest {
         "{\"type\":\"URL\",\"text\":\"Ver\",\"url\":\"https://example.com/track/{{1}}\"}");
 
     assertThat(summary.otpButton()).isFalse();
+    assertThat(summary.incompletePreview()).isTrue();
   }
 
   @Test
@@ -320,6 +322,7 @@ class WabaTemplateGatewayTest {
             + "\"url\":\"https://www.whatsapp.com.example.net/otp/code/?otp_type=COPY_CODE&code=otp{{1}}\"}");
 
     assertThat(summary.otpButton()).isFalse();
+    assertThat(summary.incompletePreview()).isTrue();
   }
 
   @Test
@@ -328,6 +331,7 @@ class WabaTemplateGatewayTest {
         "{\"type\":\"URL\",\"text\":\"Copiar código\"}");
 
     assertThat(summary.otpButton()).isFalse();
+    assertThat(summary.incompletePreview()).isTrue();
   }
 
   private TemplateSummary listOneAuthenticationTemplateWithButton(String buttonJson) {

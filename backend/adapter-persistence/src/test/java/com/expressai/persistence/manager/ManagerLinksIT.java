@@ -496,6 +496,7 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
           new ClearBotConversationsService(bots, conversations), mock(ManageApiKeysUseCase.class));
       var tools = new DashboardTools(bots, conversations, lines,
           PlanResolver.of(mock(SubscriptionRepository.class), Plan.FREE), reads, changes,
+          mock(com.expressai.application.service.DashboardOperations.class),
           new ProposalDrafts(proposals, ids), () -> NOW, "https://app.test");
       var service = new AssistantProposalService(bots, proposals,
           mock(BotKnowledgeEntryRepository.class), mock(ExecuteOwnerActionUseCase.class),

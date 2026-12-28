@@ -2642,6 +2642,10 @@ class OwnerAgentServiceTest {
         ConversationId.of("c-dash"), BOT_ID,
         com.expressai.domain.valuetype.WhatsappJid.ofDashboard(BOT_ID.value()), NOW);
 
+    var change = new ToolCall("dashboard_change", Map.of("action", "delete_assistant", "args", Map.of()));
+    assertThat(service.dispatchInWake(bot, dashboard, change, NOW,
+        java.time.Duration.ofSeconds(60), java.util.Set.of()))
+        .startsWith("Error: not available during a wake");
     for (String tool : List.of("dashboard_actions", "dashboard_link", "dashboard_read",
         "dashboard_change", "configure_automation", "remember_owner_fact",
         "update_calendar_event", "cancel_calendar_event", "delete_assistant",

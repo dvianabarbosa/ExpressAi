@@ -118,6 +118,13 @@ public class AssistantProposalService implements AssistantProposalUseCase {
   private AssistantProposal finish(Bot bot, AssistantProposal proposal, Instant now) {
     String proposalId = proposal.id();
     ExecuteOwnerActionUseCase.Outcome outcome = execute(bot, proposal, now);
+    if (outcome.ran() && proposal.kind() == AssistantProposal.Kind.DASHBOARD_ACTION
+        && "delete_assistant".equals(proposal.text("action"))) {
+      // The successful delete cascaded to both the proposal and its delivery thread.
+      return new AssistantProposal(proposalId, bot.id(), proposal.ownerConversationId(),
+          proposal.kind(), proposal.payload(), proposal.summary(), Status.EXECUTED,
+          proposal.createdAt(), proposal.expiresAt(), now);
+    }
     proposals.finish(proposalId, outcome.ran() ? Status.EXECUTED : Status.FAILED, clock.now());
     report(bot, proposal, outcome.message());
     return ofBot(bot, proposalId);

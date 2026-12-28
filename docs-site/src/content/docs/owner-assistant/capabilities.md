@@ -7,6 +7,9 @@ The owner assistant answers in the dashboard, under **Ask about your business**,
 
 ## Ask for help
 
+- Check orders, contacts, notes, documents, surveys, plan usage and Instagram drafts. Renaming a contact takes effect immediately.
+- Ask to reply to a customer, change hours or prices, send or schedule a campaign, or publish a post. Check the assistant, text, audience, picture and time before approving. If the full proposal won’t fit, use the dashboard link.
+- Send a photo or document on WhatsApp and say what to do with it. Only the latest file is available, for one hour in that chat. Choose the assistant first.
 - Get a business overview, metrics and the bot's available automations.
 - Read supported automation settings and change them with your approval. Changes still require the relevant feature and valid settings.
 - Set a one-time reminder for yourself, even when customer daily reminders are off. If it’s due more than 24 hours after your last WhatsApp message, delivery requires the approved `owner_reminder` template in your assistant’s language. Without it, you’ll get the reminder when you next message the assistant.
@@ -47,10 +50,8 @@ For something bigger than one answer — a long supplier search, reading a week 
 
 ## Respect the boundaries
 
-Reading information, scheduling your reminder and creating a calendar event run directly. Emails, automation changes, calendar changes and cancellations, new knowledge, and changes to the instructions or settings wait for your approval. Reply mode, email recipients, billing, API keys, deleting the bot and linking a phone are only in the dashboard. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
+Reading information, scheduling your reminder and creating a calendar event run directly. Emails, automation changes, calendar changes and cancellations, new knowledge, and changes to the instructions or settings wait for your approval. Use the dashboard for sign-ins, linking numbers, billing and creating keys. Never paste passwords or keys into chat. You can approve showing key names or revoking a key. There is a safety ceiling of 200 owner AI turns per day; searches can take longer than ordinary chat.
 
 The assistant cannot use a searched phone number for cold WhatsApp outreach. WhatsApp requires prior opt-in, and Instagram messaging can only reply to conversations the other person started. A public handle is not permission or an API destination for unsolicited DMs.
-
-It does not manage Instagram Lab posts or send dashboard announcements through chat. Review searched facts and email recipients before approving outreach; a draft is not proof of sending.
 
 See [confirmations and commands](/owner-assistant/confirmations-and-commands/) and [email and alerts](/owner-assistant/email-and-alerts/).

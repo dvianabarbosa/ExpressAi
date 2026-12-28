@@ -30,7 +30,6 @@ class DashboardEndpointCoverageTest {
         case "LINK" -> assertThat(DashboardActions.LINKS).contains(value);
         case "TOOL" -> assertThat(OwnerActionPolicy.level(value)).isPresent();
         case "EXCLUDED" -> assertThat(value).isNotBlank();
-        case "PART_B" -> assertThat(value).isIn("3.3", "3.4", "3.5", "3.6", "4.1");
         default -> throw new AssertionError(line);
       }
     }

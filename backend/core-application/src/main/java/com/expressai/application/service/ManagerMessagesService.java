@@ -343,6 +343,11 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       Effects effects) {
     if (!bot.ownerId().equals(link.userId())) return;
     Conversation thread = lines.open(bot, link).orElseThrow();
+    if (message.media() != null) {
+      effects.defer(scoped(bot, () -> ingest.ownerFile(bot, thread, number.phoneId(),
+          link.verifiedAt(), message.receivedAt(), message.media())));
+      return;
+    }
     if (IngestIncomingWhatsappMessageService.onlyQueues(text, message.voice())) {
       ingest.managerQuestion(bot, thread, text, now);
       return;

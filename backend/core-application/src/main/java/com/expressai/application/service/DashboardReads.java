@@ -127,6 +127,7 @@ public record DashboardReads(
           require(id.equals(p.botId()));
           return p.id() + " " + p.status() + " scheduled="
               + p.scheduledAt().map(at -> at.atZone(zone).toString()).orElse("-")
+              + " " + p.slides().stream().map(DashboardInstagram::pictureId).toList()
               + " " + p.caption() + " " + p.hashtags();
         });
       }
@@ -175,7 +176,7 @@ public record DashboardReads(
         .orElseThrow();
   }
 
-  private BotAsset catalog(Bot bot) {
+  BotAsset catalog(Bot bot) {
     return assets.findCatalogByBotId(bot.id()).filter(a -> bot.id().equals(a.botId())
         && bot.ownerId().equals(a.ownerId()) && a.catalogData().isPresent()).orElseThrow();
   }

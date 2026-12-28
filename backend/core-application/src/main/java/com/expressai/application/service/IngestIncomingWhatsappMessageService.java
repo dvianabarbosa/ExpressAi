@@ -175,6 +175,13 @@ public final class IngestIncomingWhatsappMessageService
       Set.of("image/jpeg", "image/png", "image/gif", "image/webp");
 
   private final OwnerThreadDelivery ownerDelivery;
+  private OwnerFiles ownerFiles;
+
+  @Autowired
+  void setOwnerFiles(OwnerFiles files) {
+    this.ownerFiles = files;
+  }
+
   private final BotRepository bots;
   private final BotAssetRepository botAssets;
   private final BotDocumentStorageGateway botDocumentStorage;
@@ -417,6 +424,16 @@ public final class IngestIncomingWhatsappMessageService
     if (!bot.shouldReplyTo(command.fromMe(), sender)
         && !ownerBypassesReplyMode(bot, command, sender, clock.now())) {
       return IngestResult.IGNORED_REPLY_MODE;
+    }
+
+    if (command.media() != null && !command.fromMe() && isLiveAdminLine(bot, command.remoteJid())) {
+      Instant at = clock.now();
+      Conversation thread = resolveConversation(bot, command, at);
+      claimAsOwnerThread(thread, at);
+      conversations.save(thread);
+      ownerFile(bot, thread, command.phoneNumberId(), bot.adminPhoneVerifiedAt().orElseThrow(),
+          command.providerTime(), command.media());
+      return IngestResult.REPLIED;
     }
 
     // Interactive Flow completion (e.g. the survey): WABA delivers the submitted answers as an
@@ -851,6 +868,34 @@ public final class IngestIncomingWhatsappMessageService
     thread.appendUserMessage(MessageId.of(ids.newId()), text, now);
     conversations.saveOwnerPost(thread);
     deferOrRun(bot, thread, text, now, false);
+  }
+
+  void ownerFile(Bot bot, Conversation thread, String source, Instant verified, Instant sent,
+      MediaPayload media) {
+    var lines = ownerDelivery.lines();
+    var live = lines.authority(bot, thread, clock.now());
+    if (!live.getAsBoolean()) return;
+    boolean stored = ownerFiles.receive(bot, thread, source, verified, sent, media);
+    if (!live.getAsBoolean()) return;
+    if (stored && media.hasCaption()) {
+      lines.withBotLock(bot, () -> {
+        if (live.getAsBoolean()) {
+          var current = conversations.findById(thread.id()).filter(t -> t.isOwnerAdmin()
+              && t.botId().equals(bot.id()) && t.jid().equals(thread.jid())).orElseThrow();
+          Instant at = clock.now();
+          current.appendUserMessage(MessageId.of(ids.newId()), media.caption(), at);
+          conversations.saveOwnerPost(current);
+          pendingTurns.enqueue(current.id(), bot.id(), at, burstIdle, burstMax);
+        }
+        return null;
+      });
+      return;
+    }
+    ownerDelivery.post(bot, thread, stored
+        ? ManagerText.say(bot.language(), "Archivo disponible aquí durante una hora.",
+            "File available here for one hour.", "Fitxer disponible ací durant una hora.")
+        : ManagerText.say(bot.language(), "No se pudo guardar el archivo.",
+            "Could not save the file.", "No s’ha pogut guardar el fitxer."), clock.now(), false);
   }
 
   Runnable prepareManagerVoice(Bot bot, Link link, IngestCommand command) {

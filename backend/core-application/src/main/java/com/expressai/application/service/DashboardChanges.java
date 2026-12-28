@@ -54,7 +54,12 @@ public record DashboardChanges(
     ClearBotConversationsUseCase clear,
     ManageApiKeysUseCase keys) {
 
-  record Change(String summary, String version, Runnable effect, boolean external, String result) {
+  record Change(String summary, String version, Runnable effect, boolean external, String result,
+      Runnable admit) {
+    Change(String summary, String version, Runnable effect, boolean external, String result) {
+      this(summary, version, effect, external, result, () -> {});
+    }
+
     void apply() {
       effect.run();
     }
@@ -201,7 +206,7 @@ public record DashboardChanges(
   }
 
   /** Others wrote this text: it must not look like another line of the card. */
-  private static String oneLine(String text) {
+  static String oneLine(String text) {
     return "«" + text.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]+", " ").strip() + "»";
   }
 
@@ -240,7 +245,7 @@ public record DashboardChanges(
     };
   }
 
-  private static String digest(byte[] bytes) {
+  static String digest(byte[] bytes) {
     try {
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     } catch (NoSuchAlgorithmException impossible) {

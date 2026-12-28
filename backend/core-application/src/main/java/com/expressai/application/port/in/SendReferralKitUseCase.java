@@ -1,7 +1,9 @@
 package com.expressai.application.port.in;
 
+import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.WhatsappJid;
 import java.util.Objects;
 
 /**
@@ -25,7 +27,11 @@ public interface SendReferralKitUseCase {
     OUTSIDE_WINDOW
   }
 
-  record Command(UserId requesterId, ConversationId conversationId) {
+  record Command(UserId requesterId, ConversationId conversationId,
+      BotId expectedBot, String expectedSender, WhatsappJid expectedRecipient, String expectedText) {
+    public Command(UserId requesterId, ConversationId conversationId) {
+      this(requesterId, conversationId, null, null, null, null);
+    }
 
     public Command {
       Objects.requireNonNull(requesterId, "requesterId");

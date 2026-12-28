@@ -145,7 +145,18 @@ public interface WhatsappTemplateGateway {
       int headerParamCount, int bodyParamCount, String bodyText,
       List<String> quickReplyButtons, int unsubscribeButtonIndex,
       String headerText, String footerText, List<String> bodyExamples, String headerFormat,
-      boolean otpButton) {
+      boolean otpButton, boolean incompletePreview) {
+
+    public TemplateSummary(
+        String id, String name, String status, String category, String language,
+        int headerParamCount, int bodyParamCount, String bodyText,
+        List<String> quickReplyButtons, int unsubscribeButtonIndex,
+        String headerText, String footerText, List<String> bodyExamples, String headerFormat,
+        boolean otpButton) {
+      this(id, name, status, category, language, headerParamCount, bodyParamCount, bodyText,
+          quickReplyButtons, unsubscribeButtonIndex, headerText, footerText, bodyExamples,
+          headerFormat, otpButton, false);
+    }
 
     /** Summary of a template without a one-time-code button. */
     public TemplateSummary(

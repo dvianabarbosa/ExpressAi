@@ -57,6 +57,12 @@ public interface WhatsappGateway {
    *  the bytes (base64-encoded) plus their mimetype. */
   AudioMedia fetchAudioMedia(String phoneNumberId, String mediaId);
 
+  /** Verify metadata and bound the stream before accepting a private owner upload. */
+  default MediaDownload fetchOwnerMedia(String phoneNumberId, String mediaId,
+      String expectedMime, int maxBytes) {
+    throw new UnsupportedOperationException();
+  }
+
   /** Raw-bytes variant of {@link #fetchAudioMedia}, for inbound images/documents that we archive
    *  to object storage (WhatsApp's download URLs expire after a few minutes). */
   MediaDownload fetchMedia(String phoneNumberId, String mediaId);

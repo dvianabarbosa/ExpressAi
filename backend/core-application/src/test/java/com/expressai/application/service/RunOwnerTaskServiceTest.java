@@ -208,7 +208,8 @@ class RunOwnerTaskServiceTest {
             new ToolCall("propose_instructions_restore", Map.of()),
             new ToolCall("propose_settings_change", Map.of()),
             new ToolCall("dashboard_actions", Map.of()), new ToolCall("dashboard_link", Map.of()),
-            new ToolCall("dashboard_read", Map.of()), new ToolCall("dashboard_change", Map.of()),
+            new ToolCall("dashboard_read", Map.of()), new ToolCall("dashboard_change",
+                Map.of("action", "delete_assistant", "args", Map.of())),
             new ToolCall("delete_assistant", Map.of()))))
         .thenReturn(new Result("Sin cambios.", List.of()));
     service.run(TASK_ID);

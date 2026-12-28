@@ -78,6 +78,37 @@ be an action, covered by an existing tool, a link, or excluded with a reason.
 - The endpoint manifest records the method, HTTP verb and route, including explicit exclusions
   and numbered Part B entries. Only implemented actions are discoverable.
 
+## Part B decisions
+
+- [Action inventory](actions.md) records the level, operation and ownership check for each entry.
+  All new actions require approval. The endpoint manifest now uses only the four D8 classifications.
+  Catalog attachment needs a trusted Meta selection. Batch decisions can trigger refunds and generated
+  messages. Both stay in the dashboard, along with payment disconnects. Use Lab posts for publication
+  and approved templates for announcements. Raw image URLs and dynamic feed broadcasts are excluded.
+- Rebuild the change on approval. Fetch remote template and product lists before the bot lock. Verify
+  the bot version and provider identifiers under the lock. Refuse shared catalogues and WABAs for
+  product and template operations. Lock local targets by assistant and id and bind their PostgreSQL
+  row versions. Claim an immediate Instagram publication before commit and call the scheduler's
+  publish path after commit. A failed external effect has unknown outcome and no automatic retry.
+  For background jobs, success means submission. The worker reports the eventual result.
+- Campaigns show the rendered approved template, sender, exact recipients, count and time. An empty
+  selection expands to all eligible customers. Repeat expansion at approval and pin the resulting
+  ids even for recurring schedules. Check sender and recipient addresses again before immediate
+  delivery. The standard sender still applies exclusions at delivery. Complex template edits and
+  incomplete previews go to the dashboard. The card limit also applies to the whole recipient list.
+- Create drafts without a number. Serialize the plan count for manager requests on the owner row.
+  Use the same typed confirmation as bulk clear before deleting the active assistant. Record the
+  decision inside the delete transaction. Deletion removes the thread and its history, so skip the
+  usual follow-up there. Integration disconnect and IMAP disable use the controller's domain operations.
+- Edit draft captions and hashtags while preserving slides. Cancel a schedule before changing its
+  content. Show the account, published caption, time, and ordered pictures by template and short
+  image fingerprint. Keep storage keys and signed URLs private. Reject ambiguous local times.
+- Store only the latest upload per verified owner, assistant, thread and receiving line in process
+  memory (64 MiB total). Reject files after one hour from provider time and sweep every 30 seconds.
+  Restart or a change of instance requires resending. Verify metadata before streaming, then length,
+  MIME type and file signature or UTF-8. Limit JPEG and PNG to 5 MiB and PDF and text to 10 MiB.
+  Resolve `last_file` again at approval and bind the digest. No schema change is needed.
+
 ## Risks
 - **Stolen phone** → approval does not stop the thief. Unlinking from the dashboard takes effect at once and
   cancels pending proposals; no secret, payment or login can be reached.

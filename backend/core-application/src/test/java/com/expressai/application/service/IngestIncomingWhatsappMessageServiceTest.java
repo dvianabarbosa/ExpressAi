@@ -5470,6 +5470,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
     var delivery = new OwnerThreadDelivery(conversations, whatsapp, processed, ids, lines, number);
     wire(delivery);
+    service.setOwnerFiles(new OwnerFiles(lines, number, clock, whatsapp));
     var handshake = new ManagerLinkService(number, links, bots, users, securityMail,
         new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, background),
         adminLinkCodes, delivery, clock, "https://app.test");
@@ -5520,6 +5521,23 @@ class IngestIncomingWhatsappMessageServiceTest {
 
   private Incoming tap(String id, String action) {
     return new Incoming(id, MANAGER_PHONE, null, null, action, null);
+  }
+
+  @Test void sharedManagerFileOnlyQueuesItsCaptionOnTheClaimedOwnerThread() {
+    var chat = managerChat(link, List.of(first, other, foreign));
+    when(conversations.findById(managerThread.id())).thenReturn(Optional.of(managerThread));
+    when(whatsapp.fetchOwnerMedia("meta", "media", "text/plain", 10 * 1024 * 1024))
+        .thenReturn(new WhatsappGateway.MediaDownload(new byte[]{65}, "text/plain"));
+    var media = new IngestIncomingWhatsappMessageUseCase.MediaPayload(
+        IngestIncomingWhatsappMessageUseCase.MediaKind.DOCUMENT, "media", "text/plain", "YES", "file.txt");
+    var message = new Incoming("upload", MANAGER_PHONE, null, null, null, null, NOW, false, media);
+    chat.receive(message);
+    chat.receive(message);
+    verify(whatsapp).fetchOwnerMedia("meta", "media", "text/plain", 10 * 1024 * 1024);
+    verify(conversations).saveOwnerPost(managerThread);
+    verify(pendingTurns).enqueue(eq(managerThread.id()), eq(BOT_ID), eq(NOW), any(), any());
+    assertThat(managerThread.messages().getLast().content()).isEqualTo("YES");
+    verifyNoInteractions(settlements, ai, botDocumentStorage, transcription);
   }
 
   @Test void strangerVoiceAndRedeliveryHaveNoCostOrThread() {

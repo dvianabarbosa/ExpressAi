@@ -47,12 +47,13 @@ public final class DashboardTools {
   private final PlanResolver plans;
   private final DashboardReads reads;
   private final DashboardChanges changes;
+  private final DashboardOperations operations;
   private final ProposalDrafts drafts;
   private final Clock clock;
   private final String base;
 
   public DashboardTools(BotRepository bots, ConversationRepository conversations, OwnerLines lines,
-      PlanResolver plans, DashboardReads reads, DashboardChanges changes, ProposalDrafts drafts,
+      PlanResolver plans, DashboardReads reads, DashboardChanges changes, DashboardOperations operations, ProposalDrafts drafts,
       Clock clock, @Value("${expressai.app.base-url}") String base) {
     this.bots = bots;
     this.conversations = conversations;
@@ -60,6 +61,7 @@ public final class DashboardTools {
     this.plans = plans;
     this.reads = reads;
     this.changes = changes;
+    this.operations = operations;
     this.drafts = drafts;
     this.clock = clock;
     this.base = base;
@@ -114,18 +116,29 @@ public final class DashboardTools {
       var args = action.normalize(input.get("args"));
       if ("dashboard_read".equals(call.name())) {
         require(action.level == Level.READ);
+        if (action == DashboardActions.TEMPLATES) operations.campaigns().exclusive(start.bot());
+        if (action == DashboardActions.PRODUCTS) operations.commerce().catalog(start.bot());
         String data = reads.read(start.bot(), action, args);
         require(live.getAsBoolean() && start.generation().equals(scope(resolved, acting.id()).generation()));
         return data;
       }
       require("dashboard_change".equals(call.name()) && action.level != Level.READ);
-      MediaContent file = action == DashboardActions.SEND_MEDIA ? changes.download(start.bot(), args) : null;
+      var prepare = load(start, action, args);
       return lines.withBotLock(resolved, () -> {
         require(live.getAsBoolean());
         var current = scope(resolved, acting.id());
         require(start.generation().equals(current.generation()));
         Bot bot = current.bot();
-        Change change = changes.prepare(bot, action, args, file);
+        Change change;
+        try {
+          change = prepare.apply(bot);
+        } catch (DashboardRequest.NeedsDashboard unsupported) {
+          return OVERFLOW + ManagerText.say(bot.language(),
+              "No puedo mostrar el cambio completo aquí. Usa el panel.",
+              "I can’t show the whole change here. Use the dashboard.",
+              "No puc mostrar el canvi complet ací. Usa el tauler.")
+              + "\n" + DashboardActions.link(base, bot, action.area.equals("instagram") ? "instagram_lab" : action.area);
+        }
         if (action.level == Level.DIRECT) {
           require(!change.external());
           change.apply();
@@ -138,7 +151,7 @@ public final class DashboardTools {
               "No cabe el texto completo. Este cambio no se ha propuesto. Usa el panel.",
               "The full text does not fit. This change was not proposed. Use the dashboard.",
               "No cap el text complet. Este canvi no s’ha proposat. Usa el tauler.")
-              + "\n" + DashboardActions.link(base, bot, action.area);
+              + "\n" + DashboardActions.link(base, bot, action.area.equals("instagram") ? "instagram_lab" : action.area);
         }
         String binding = binding(current, action, args);
         var payload = Map.<String, Object>of("action", action.wire(), "args", args,
@@ -154,6 +167,19 @@ public final class DashboardTools {
     }
   }
 
+  private java.util.function.Function<Bot, Change> load(Scope scope, DashboardActions action,
+      Map<String, Object> args) {
+    return switch (action) {
+      case ADD_CONTACT, RENAME_CONTACT, MUTE_CONTACT, DELETE_CONTACT, PHONE_SYNC, API_KEY_NAMES,
+          REPLY, SEND_MEDIA, LABEL, MARKETING_OPT_OUT, DELIVERED, RESET_CONTEXT, REPLACE_MEMORY,
+          CLEAR_NOTE, CLEAR_FLAG, HIDE_CONVERSATION, CLEAR_CONVERSATIONS -> {
+        MediaContent file = action == DashboardActions.SEND_MEDIA ? changes.download(scope.bot(), args) : null;
+        yield bot -> changes.prepare(bot, action, args, file);
+      }
+      default -> operations.load(scope.bot(), scope.thread(), action, args);
+    };
+  }
+
   private static String summary(Bot bot, Change change) {
     return ManagerText.say(bot.language(), "Asistente", "Assistant", "Assistent")
         + " · " + bot.name() + "\n" + change.summary();
@@ -167,11 +193,14 @@ public final class DashboardTools {
     // JSONB reorders object keys. Bind each field in catalogue order, including each fact pair.
     for (String field : action.fields) {
       Object value = args.get(field);
-      if (value instanceof List<?> facts) {
+      if (field.equals("facts") && value instanceof List<?> facts) {
         for (Object item : facts) {
           var fact = (Map<?, ?>) item;
           binding = hash(binding, field, fact.get("key"), fact.get("value"));
         }
+      } else if (value instanceof List<?> items) {
+        binding = hash(binding, field, items.size());
+        for (Object item : items) binding = hash(binding, item);
       } else {
         binding = hash(binding, field, value);
       }
@@ -179,7 +208,7 @@ public final class DashboardTools {
     return binding;
   }
 
-  private static String hash(Object... fields) {
+  static String hash(Object... fields) {
     StringBuilder data = new StringBuilder();
     for (Object field : fields) {
       String value = field.toString();
@@ -208,7 +237,7 @@ public final class DashboardTools {
       var threadId = proposal.ownerConversationId();
       var before = scope(resolved, threadId);
       require(binding(before, action, args).equals(proposal.text("binding")));
-      MediaContent file = action == DashboardActions.SEND_MEDIA ? changes.download(before.bot(), args) : null;
+      var prepare = load(before, action, args);
       Change change = lines.withBotLock(resolved, () -> {
         Scope current = scope(resolved, threadId);
         String binding = binding(current, action, args);
@@ -217,10 +246,14 @@ public final class DashboardTools {
         if (requiresTypedName(action.wire())) {
           if (!typedName(bot, current.thread(), proposal.createdAt(), approvedAt)) throw new NameMissing();
         }
-        Change prepared = changes.prepare(bot, action, args, file);
+        Change prepared = prepare.apply(bot);
         String summary = summary(bot, prepared);
         require(summary.length() <= SUMMARY_LIMIT && summary.equals(proposal.summary())
             && hash(binding, summary, prepared.version()).equals(proposal.text("fingerprint")));
+        prepared.admit().run();
+        if (action == DashboardActions.DELETE_ASSISTANT) {
+          decisions.record(proposal, Status.EXECUTED, null, clock.now());
+        }
         if (!prepared.external()) prepared.apply();
         return prepared;
       });
@@ -244,7 +277,9 @@ public final class DashboardTools {
               "Not run. The proposal changed or is no longer valid.",
               "No s’ha executat. La proposta ha canviat o ja no és vàlida.");
     }
-    decisions.record(proposal, status, status == Status.EXECUTED ? null : message, clock.now());
+    if (status != Status.EXECUTED || !"delete_assistant".equals(proposal.text("action"))) {
+      decisions.record(proposal, status, status == Status.EXECUTED ? null : message, clock.now());
+    }
     return new Outcome(status == Status.EXECUTED, message);
   }
 
