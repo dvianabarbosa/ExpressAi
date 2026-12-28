@@ -395,7 +395,14 @@ OpenSpec change `openspec/changes/manager-own-number/`. See
 `MANAGER_WHATSAPP_PHONE_NUMBER_ID` and `MANAGER_WHATSAPP_NUMBER` enable the account path together.
 The optional `MANAGER_WHATSAPP_WABA_ID` is read only for approved templates. No assistant may
 attach this number, except the one in `MANAGER_WHATSAPP_ASSISTANT_ID`: it answers every phone that is
-not linked (`ManagerMessagesService.receive` returns false and marks nothing as processed). Both required values empty keeps the per-assistant flow below.
+not linked (`ManagerMessagesService.receive` returns false and marks nothing as processed), and the manager
+then serves only the account owning that assistant. Both required values empty keeps the per-assistant flow below.
+
+Accounts can have a manager number of their own (`openspec/changes/manager-number-pool/`, V5). `ManagerNumber.forAccount`
+is the only answer to which number serves an account; never read `phoneId()` for that. Use
+`ManagerNumber.scope(links, phoneId)` for links: a link on one number authorizes nothing on another. `JdbcManagerPool`
+gives numbers out under an advisory lock, and database triggers keep listed numbers away from assistants.
+Only `status` and assistant creation may allocate. No Meta call runs inside those transactions.
 
 `ManagerLinkService` uses the session user for `/api/account/manager-link`. V4 stores only SHA-256
 hashes of the ten-character code and random confirmation token. The code claim rolls back on mail

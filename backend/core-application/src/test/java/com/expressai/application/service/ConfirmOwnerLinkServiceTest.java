@@ -344,8 +344,10 @@ class ConfirmOwnerLinkServiceTest {
   }
 
   @Test void pendingLegacyTokenExpiresInManagerMode() {
-    lenient().when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
+    when(clock.now()).thenReturn(NOW);
+    when(codes.findPendingByTokenHash(TOKEN_HASH, NOW))
         .thenReturn(Optional.of(new PendingConfirmation(BOT_ID, "5511999999999")));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot()));
     var enabled = new ConfirmOwnerLinkService(codes, bots, conversations, whatsapp, ids, clock,
         templates, new AdminLinkAlerts(users, notifier, "https://app.example.test"),
         new OwnerPhoneTeardown(conversations, reminders,
@@ -353,7 +355,9 @@ class ConfirmOwnerLinkServiceTest {
         new ManagerNumber("meta", "34999", ""), (id, change) -> change.get());
     assertThat(enabled.preview(TOKEN)).isEmpty();
     assertThat(enabled.confirm(TOKEN)).isEmpty();
-    org.mockito.Mockito.verifyNoInteractions(bots, whatsapp, codes);
+    verify(codes, never()).consumePending(any(), any(), any());
+    verify(bots, never()).save(any());
+    org.mockito.Mockito.verifyNoInteractions(whatsapp);
   }
 
   @Test void confirmationInvalidatedWhileWaitingDoesNotBind() {

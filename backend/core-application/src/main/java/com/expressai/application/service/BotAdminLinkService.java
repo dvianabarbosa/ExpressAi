@@ -68,7 +68,7 @@ public class BotAdminLinkService implements BotAdminLinkUseCase {
   @Override
   public MintedCode mint(UserId userId, BotId botId) {
     Bot bot = ownedBot(userId, botId);
-    if (manager.available()) {
+    if (manager.serves(userId, bots)) {
       throw new AssistantConflictException("manager_available", "Use the account link.");
     }
     if (!bot.isWhatsappConnected()) {

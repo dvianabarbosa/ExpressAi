@@ -5470,7 +5470,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
     var delivery = new OwnerThreadDelivery(conversations, whatsapp, processed, ids, lines, number);
     wire(delivery);
-    service.setOwnerFiles(new OwnerFiles(lines, number, clock, whatsapp));
+    service.setOwnerFiles(new OwnerFiles(lines, clock, whatsapp));
     var handshake = new ManagerLinkService(number, links, bots, users, securityMail,
         new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, background),
         adminLinkCodes, delivery, clock, "https://app.test");
@@ -5692,11 +5692,27 @@ class IngestIncomingWhatsappMessageServiceTest {
     var stranger = managerChat(null, List.of(), "front");
     assertThat(stranger.receive(managerText("1", "Vincular mi cuenta de ExpressAi: abcde-23456"))).isTrue();
     verify(links).stage(any(), eq(MANAGER_PHONE), any(), any(), any(), any());
+    when(bots.findById(BotId.of("front"))).thenReturn(Optional.of(
+        Bot.create(BotId.of("front"), OWNER, "Front", "p", NOW)));
     var chat = managerChat(link, List.of(first), "front");
     assertThat(chat.receive(managerText("2", "hello"))).isTrue();
     assertThat(managerThread.messages()).extracting(Message::content).contains("hello");
     assertThat(chat.manages("meta", MANAGER_PHONE)).isTrue();
     assertThat(chat.manages("another", MANAGER_PHONE)).isFalse();
+  }
+
+  @Test void sharedNumberLetsGoOfAnAccountThatDoesNotOwnItsAssistant() {
+    var chat = managerChat(link, List.of(first), "front");
+    when(bots.findById(BotId.of("front"))).thenReturn(Optional.of(
+        Bot.create(BotId.of("front"), foreign.ownerId(), "Front", "p", NOW)));
+    when(links.unlink(eq(OWNER), eq(link), any())).thenReturn(Optional.of(link));
+    assertThat(chat.receive(managerText("1", "¿Qué ha pasado hoy?"))).isTrue();
+    assertThat(chat.receive(managerText("1", "¿Qué ha pasado hoy?"))).isTrue();
+    verify(links).unlink(eq(OWNER), eq(link), any());
+    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("/dashboard/account"));
+    verify(links, never()).process(any(), any(), any(), any(), any());
+    assertThat(managerThread.messages()).isEmpty();
+    verifyNoInteractions(ai, pendingTurns);
   }
 
   @Test void unlinkCommandRevokesOnlyTheAuthenticatedAccountAndCurrentLink() {
@@ -5739,6 +5755,8 @@ class IngestIncomingWhatsappMessageServiceTest {
 
   @Test void privateRedeliveryCannotFallThroughAfterUnlink() {
     var chat = managerChat(link, List.of(first), "front");
+    when(bots.findById(BotId.of("front"))).thenReturn(Optional.of(
+        Bot.create(BotId.of("front"), OWNER, "Front", "p", NOW)));
     var original = managerText("private", "question");
     assertThat(chat.receive(original)).isTrue();
     when(links.byPhone(MANAGER_PHONE)).thenReturn(Optional.empty());

@@ -55,6 +55,9 @@ public final class CheckWabaSubscriptionsService implements CheckWabaSubscriptio
         botsByWaba.computeIfAbsent(wabaId, k -> new ArrayList<>()).add(bot.id().value());
       }
     }
+    for (String id : manager.subscriptions()) {
+      botsByWaba.computeIfAbsent(id, k -> new ArrayList<>()).add("manager");
+    }
     if (manager.available()) {
       links.managerWaba().ifPresent(id ->
           botsByWaba.computeIfAbsent(id, k -> new ArrayList<>()).add("manager"));

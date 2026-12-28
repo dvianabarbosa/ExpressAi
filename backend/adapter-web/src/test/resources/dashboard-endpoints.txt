@@ -8,6 +8,8 @@ ManagerLinkController.mint POST /api/account/manager-link/code LINK manager
 ManagerLinkController.unlink DELETE /api/account/manager-link LINK manager
 OwnerLinkConfirmController.preview GET /api/owner-link/confirm/{token} LINK owner_link
 OwnerLinkConfirmController.confirm POST /api/owner-link/confirm/{token} LINK owner_link
+AdminManagerNumbersController.inventory GET /api/admin/manager-numbers EXCLUDED platform operators only
+AdminManagerNumbersController.change POST /api/admin/manager-numbers EXCLUDED platform operators only
 AdminSpendController.get GET /api/admin/spend EXCLUDED platform operators only
 BotAssetController.listAll GET /api/bots/{botId}/assets ACTION assets
 BotAssetController.getCatalog GET /api/bots/{botId}/assets/catalog ACTION catalog

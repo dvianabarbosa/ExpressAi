@@ -6,7 +6,6 @@ import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.Me
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.MediaPayload;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.WhatsappGateway;
-import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerLines;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
@@ -31,13 +30,11 @@ public final class OwnerFiles {
       "text/markdown", "text/x-markdown");
   private final Map<Line, Slot> slots = new HashMap<>();
   private final OwnerLines lines;
-  private final ManagerNumber manager;
   private final Clock clock;
   private final WhatsappGateway whatsapp;
 
-  public OwnerFiles(OwnerLines lines, ManagerNumber manager, Clock clock, WhatsappGateway whatsapp) {
+  public OwnerFiles(OwnerLines lines, Clock clock, WhatsappGateway whatsapp) {
     this.lines = lines;
-    this.manager = manager;
     this.clock = clock;
     this.whatsapp = whatsapp;
   }
@@ -56,7 +53,7 @@ public final class OwnerFiles {
     require(thread.isOwnerAdmin() && bot.id().equals(thread.botId()) && lines.bound(bot, thread));
     if (thread.isManager()) {
       var link = lines.manager(bot, thread).orElseThrow();
-      return new Line(bot.ownerId(), bot.id(), thread.id(), link.verifiedAt(), manager.phoneId());
+      return new Line(bot.ownerId(), bot.id(), thread.id(), link.verifiedAt(), lines.sender(link));
     }
     require(thread.channel() == ConversationChannel.WHATSAPP && !bot.inboundRelayOnly());
     return new Line(bot.ownerId(), bot.id(), thread.id(), bot.adminPhoneVerifiedAt().orElseThrow(),

@@ -58,6 +58,7 @@ public final class DisconnectWhatsappNumberService implements DisconnectWhatsapp
     // A WABA can hold several numbers, and the subscription is per WABA: unsubscribing while
     // another bot still uses the account would silently cut that bot's inbound too.
     if (wabaId != null && !wabaId.isBlank() && (shared
+        || manager.subscriptions().contains(wabaId)
         || (manager.available() && (wabaId.equals(manager.wabaId())
             || links.managerWaba().map(wabaId::equals).orElse(manager.wabaId().isBlank())))
         || stillUsedByAnotherBot(wabaId, bot))) {

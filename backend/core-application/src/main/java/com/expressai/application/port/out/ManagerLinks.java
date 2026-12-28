@@ -9,10 +9,22 @@ import java.util.function.Consumer;
 
 /** Account link and its one outstanding handshake. No whole-row save of a live link. */
 public interface ManagerLinks {
-  record Link(UserId userId, String phone, Instant verifiedAt, Instant inbound, BotId active) {}
-  record Pending(UserId userId, String phone) {}
+  record Link(UserId userId, String phone, Instant verifiedAt, Instant inbound, BotId active,
+      String phoneId) {
+    public Link(UserId userId, String phone, Instant verifiedAt, Instant inbound, BotId active) {
+      this(userId, phone, verifiedAt, inbound, active, null);
+    }
+    @Override public String toString() { return "Manager link"; }
+  }
+  record Pending(UserId userId, String phone, String phoneId) {
+    public Pending(UserId userId, String phone) { this(userId, phone, null); }
+    @Override public String toString() { return "Pending manager link"; }
+  }
   record Choice(String text) {}
 
+  /** Immutable view. Every code, claim and route belongs to this physical receiver. */
+  ManagerLinks on(String phoneId);
+  boolean managerDigits(String digits);
   Optional<Link> byUser(UserId id);
   Optional<Link> byPhone(String phone);
   void mint(UserId id, String hash, Instant expires);

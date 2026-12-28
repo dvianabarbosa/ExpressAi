@@ -67,16 +67,18 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   }
 
   @Override public Status status(UserId user) {
-    Optional<Link> current = links.byUser(user);
-    return new Status(number.available(), number.available() ? number.number() : null,
+    number.request(user, bots);
+    var line = number.forAccount(user, bots);
+    Optional<Link> current = line.flatMap(n -> number.scope(links, n.phoneId()).byUser(user))
+        .filter(l -> user.equals(l.userId()));
+    return new Status(line.isPresent(), line.map(n -> n.digits()).orElse(null),
         mail.available(), current.isPresent(), current.map(l -> mask(l.phone())).orElse(null),
-        current.map(Link::verifiedAt).orElse(null));
+        current.map(Link::verifiedAt).orElse(null), line.isEmpty() && number.poolEnabled());
   }
 
   @Override public Code mint(UserId user) {
-    if (!number.available()) {
-      throw new AssistantConflictException("manager_unavailable", "Manager number unavailable.");
-    }
+    var line = number.forAccount(user, bots).orElseThrow(() ->
+        new AssistantConflictException("manager_unavailable", "Manager number unavailable."));
     if (!mail.available()) {
       throw new AssistantConflictException("confirmation_email_unavailable",
           "Platform email unavailable.");
@@ -87,7 +89,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       for (int i = 0; i < 10; i++) code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
     } while (!codeLike(code.toString()));
     Instant expires = clock.now().plusSeconds(600);
-    links.mint(user, LinkTokens.sha256Hex(code.toString()), expires);
+    number.scope(links, line.phoneId()).mint(user, LinkTokens.sha256Hex(code.toString()), expires);
     return new Code(code.insert(5, '-').toString(), expires);
   }
 
@@ -112,10 +114,10 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   /** Scan the sentence, including a code following a ten-letter word. Reserve each guess
    * before lookup, even for concurrent webhooks. */
   boolean handle(String phone, Link linked, String text, Instant now) {
-    return handle(phone, linked, text, now, now);
+    return handle(number.phoneId(), phone, linked, text, now, now);
   }
 
-  boolean handle(String phone, Link linked, String text, Instant now, Instant inbound) {
+  boolean handle(String sender, String phone, Link linked, String text, Instant now, Instant inbound) {
     if (linked != null) {
       Runnable refusal = refusal(linked, text, now);
       if (refusal == null) return false;
@@ -140,26 +142,29 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       random.nextBytes(raw);
       String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
       try {
-        if (!links.stage(hash, phone, LinkTokens.sha256Hex(token), now, inbound,
-            user -> confirmMail(user, phone, token))) {
+        if (!number.scope(links, sender).stage(hash, phone, LinkTokens.sha256Hex(token), now, inbound,
+            user -> {
+              if (!serves(user, sender)) throw new IllegalStateException("Manager unavailable");
+              confirmMail(user, phone, token);
+            })) {
           missed = true;
           continue;
         }
       } catch (RuntimeException failed) {
         synchronized (state) { state.guesses = Math.max(0, state.guesses - 1); }
         log.warning("[manager] staging failed" + " cause=" + failed.getClass().getSimpleName());
-        delivery.fixed(phone, "Vuelve a enviar el código. / Please send the code again.");
+        delivery.fixed(sender, phone, "Vuelve a enviar el código. / Please send the code again.");
         return true;
       }
       synchronized (state) { state.guesses = 0; }
-      delivery.fixed(phone, "Confirma en tu correo en 15 minutos. / Check your login email "
+      delivery.fixed(sender, phone, "Confirma en tu correo en 15 minutos. / Check your login email "
           + "and confirm within 15 minutes.");
       return true;
     }
     if (missed) {
       // Not the hourly text: whoever sent an expired code is waiting for an answer. The guess
       // limit bounds these.
-      delivery.fixed(phone, "Este código no es válido o ha caducado. Genera otro en el panel.\n"
+      delivery.fixed(sender, phone, "Este código no es válido o ha caducado. Genera otro en el panel.\n"
           + "This code is invalid or has expired. Get a new one in the dashboard.\n"
           + base + "/dashboard/account");
       return true;
@@ -168,7 +173,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       if (state.explainedUntil.isAfter(now)) return true;
       state.explainedUntil = now.plusSeconds(3600);
     }
-    delivery.fixed(phone, "Vincula tu teléfono desde tu cuenta en el panel.\n"
+    delivery.fixed(sender, phone, "Vincula tu teléfono desde tu cuenta en el panel.\n"
         + "Link your phone from your dashboard account.\n" + base + "/dashboard/account");
     return true;
   }
@@ -178,9 +183,9 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   Runnable refusal(Link linked, String text, Instant now) {
     var matches = CODE.matcher(text == null ? "" : text);
     while (matches.find()) {
-      if (!links.active(codeHash(matches.group()), now)) continue;
+      if (!number.scope(links, linked.phoneId()).active(codeHash(matches.group()), now)) continue;
       String lang = language(delivery.lines().owned(linked.userId()));
-      return () -> delivery.fixed(linked.phone(), say(lang,
+      return () -> delivery.fixed(delivery.lines().sender(linked), linked.phone(), say(lang,
           "Este teléfono ya está vinculado. Para usar otra cuenta, envía antes /desvincular.",
           "This phone is already linked. To use another account, send /unlink first.",
           "Este telèfon ja està vinculat. Per a usar un altre compte, envia abans /desvincular."));
@@ -220,8 +225,13 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   }
 
   private Optional<ManagerLinks.Pending> pending(String token) {
-    return number.available() ? links.pending(LinkTokens.sha256Hex(token), clock.now())
-        : Optional.empty();
+    return links.pending(LinkTokens.sha256Hex(token), clock.now())
+        .filter(p -> serves(p.userId(), p.phoneId()));
+  }
+
+  private boolean serves(UserId user, String sender) {
+    return number.forAccount(user, bots)
+        .filter(n -> n.phoneId().equals(sender == null ? number.phoneId() : sender)).isPresent();
   }
 
   private Optional<Preview> masked(ManagerLinks.Pending p) {
@@ -243,8 +253,13 @@ public class ManagerLinkService implements ManagerLinkUseCase {
     Instant now = clock.now();
     var next = pending.orElseThrow();
     var replaced = new java.util.ArrayList<Link>(1);
-    if (!links.confirm(LinkTokens.sha256Hex(token), now, (p, old) -> {
-      old.filter(l -> !l.phone().equals(p.phone())).ifPresent(replaced::add);
+    var scoped = number.scope(links, next.phoneId());
+    if (!scoped.confirm(LinkTokens.sha256Hex(token), now, (p, old) -> {
+      if (!next.equals(p) || !serves(p.userId(), p.phoneId())) {
+        throw new AssistantConflictException("manager_unavailable", "Manager number unavailable.");
+      }
+      old.filter(l -> !l.phone().equals(p.phone())
+          || !java.util.Objects.equals(l.phoneId(), p.phoneId())).ifPresent(replaced::add);
       for (Bot bot : delivery.lines().owned(p.userId())) {
         replaced.forEach(l -> teardown.manager(bot, l.phone(), now));
         if (bot.hasVerifiedAdminPhone() && bot.adminPhone().filter(p.phone()::equals).isPresent()) {
@@ -257,8 +272,9 @@ public class ManagerLinkService implements ManagerLinkUseCase {
     replaced.forEach(l -> notifyChange(l.userId(), l.phone(), false));
     notifyChange(next.userId(), next.phone(), true);
     try {
-      links.byUser(next.userId()).filter(l -> l.phone().equals(next.phone())).ifPresent(l ->
-          delivery.fixed(l.phone(), say(language(delivery.lines().owned(l.userId())),
+      scoped.byUser(next.userId()).filter(l -> l.phone().equals(next.phone())
+          && delivery.lines().current(l)).ifPresent(l ->
+          delivery.fixed(delivery.lines().sender(l), l.phone(), say(language(delivery.lines().owned(l.userId())),
               "✅ Teléfono vinculado. ¿En qué te ayudo?",
               "✅ Phone linked. How can I help?",
               "✅ Telèfon vinculat. En què et puc ajudar?")));
@@ -274,10 +290,25 @@ public class ManagerLinkService implements ManagerLinkUseCase {
 
   Runnable unlink(UserId user, Link expected) {
     Instant now = clock.now();
-    var removed = links.unlink(user, expected, old -> {
+    var removed = number.scope(links, expected == null ? null : expected.phoneId())
+        .unlink(user, expected, old -> {
       for (Bot bot : delivery.lines().owned(user)) teardown.manager(bot, old.phone(), now);
     });
     return () -> removed.ifPresent(old -> notifyChange(user, old.phone(), false));
+  }
+
+  /** Only the transaction that removed this generation may answer on the former line. */
+  void retire(Link link) {
+    var removed = number.scope(links, link.phoneId()).unlink(link.userId(), link, old -> {
+      for (Bot bot : delivery.lines().owned(old.userId())) teardown.manager(bot, old.phone(), clock.now());
+    });
+    if (removed.isEmpty()) return;
+    notifyChange(link.userId(), link.phone(), false);
+    delivery.fixed(delivery.lines().sender(link), link.phone(), say(language(delivery.lines().owned(link.userId())),
+        "Este número ya no gestiona tu cuenta. Abre tu cuenta en el panel.",
+        "This number no longer manages your account. Open your account in the dashboard.",
+        "Este número ja no gestiona el teu compte. Obri el teu compte en el tauler.")
+        + "\n" + base + "/dashboard/account");
   }
 
   private void notifyChange(UserId user, String phone, boolean linked) {

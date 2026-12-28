@@ -10,7 +10,6 @@ import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.Me
 import com.expressai.application.port.in.IngestIncomingWhatsappMessageUseCase.MediaPayload;
 import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.port.out.WhatsappGateway;
-import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerLines;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Conversation;
@@ -28,14 +27,14 @@ class OwnerFilesTest {
   private final AtomicReference<Instant> now = new AtomicReference<>(START);
   private final WhatsappGateway gateway = mock(WhatsappGateway.class);
   private final OwnerLines lines = mock(OwnerLines.class);
-  private final OwnerFiles files = new OwnerFiles(lines, new ManagerNumber("manager", "34999", ""),
-      now::get, gateway);
+  private final OwnerFiles files = new OwnerFiles(lines, now::get, gateway);
   private final Bot bot = Bot.create(BotId.of("one"), UserId.of("account"), "Shop", "p", START);
   private final MediaPayload file = new MediaPayload(MediaKind.DOCUMENT, "media", "text/plain", "", "a.txt");
 
   private Conversation thread(Bot b, String id, Instant verified) {
     var c = Conversation.startManager(ConversationId.of(id), b.id(), WhatsappJid.ofManager("34111"), START);
     when(lines.bound(b, c)).thenReturn(true);
+    when(lines.sender(org.mockito.ArgumentMatchers.any())).thenReturn("manager");
     when(lines.manager(b, c)).thenReturn(Optional.of(new ManagerLinks.Link(
         b.ownerId(), "34111", verified, START, b.id())));
     return c;
@@ -64,6 +63,19 @@ class OwnerFilesTest {
     now.set(START.plusSeconds(3600));
     assertThatThrownBy(() -> files.last(bot, owner)).isInstanceOf(IllegalArgumentException.class);
     files.purge();
+  }
+
+  @Test
+  void accountWithItsOwnManagerNumberSendsFilesThere() {
+    var owner = thread(bot, "owner", START);
+    var link = new ManagerLinks.Link(bot.ownerId(), "34111", START, START, bot.id(), "assigned");
+    when(lines.manager(bot, owner)).thenReturn(Optional.of(link));
+    when(lines.sender(link)).thenReturn("assigned");
+    when(gateway.fetchOwnerMedia("assigned", "media", "text/plain", 10 * 1024 * 1024))
+        .thenReturn(new WhatsappGateway.MediaDownload(new byte[]{65}, "text/plain"));
+    assertThat(files.receive(bot, owner, "manager", START, START, file)).isFalse();
+    assertThat(files.receive(bot, owner, "assigned", START, START, file)).isTrue();
+    assertThat(files.last(bot, owner).bytes()).containsExactly(65);
   }
 
   @Test
