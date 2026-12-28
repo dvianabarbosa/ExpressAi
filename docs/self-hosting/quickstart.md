@@ -73,6 +73,9 @@ docker compose exec db psql -U expressai -d expressai_web \
   -c "INSERT INTO \"AllowedEmail\" (email) VALUES ('you@example.org');"
 ```
 
+Later accounts need no SQL: an operator (`OPERATOR_EMAILS`) approves them under **Access requests** in the
+dashboard.
+
 An email/password account works only after its verification link has been followed. Without an
 SMTP server (see below) that email is never sent, so mark the account verified by hand once you
 have signed up:
