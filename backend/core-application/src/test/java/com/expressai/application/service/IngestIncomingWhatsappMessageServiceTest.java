@@ -4734,6 +4734,24 @@ class IngestIncomingWhatsappMessageServiceTest {
   }
 
   @Test
+  void aTypedNameCountsOnlyAfterTheButtonsWereShownAndStillNeedsApproval() {
+    var thread = linkedOwner();
+    var clear = AssistantProposal.pending("clear", BOT_ID, thread.id(),
+        AssistantProposal.Kind.DASHBOARD_ACTION, Map.of("action", "clear_conversations"),
+        "clear", NOW.minusSeconds(60));
+    when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(clear));
+    when(whatsapp.sendReplyButtons(any(), any(), any(), any())).thenReturn("wamid.shown");
+    service.ingest(ownerText("/clear Helper"));
+    assertThat(DashboardTools.typedName(bot(), thread, clear.createdAt(), NOW)).isFalse();
+    var later = NOW.plusSeconds(6);
+    when(clock.now()).thenReturn(later);
+    service.ingest(new IngestCommand(PHONE_NUMBER_ID, "wamid-name", SENDER,
+        false, "/clear Helper", null, null, null, null, null, null, null, null, null, null, null, later));
+    assertThat(DashboardTools.typedName(bot(), thread, clear.createdAt(), later)).isTrue();
+    verifyNoInteractions(settlements, pendingTurns, ownerTurns, ai);
+  }
+
+  @Test
   void yesWithNothingWaitingIsOrdinaryOwnerChat() {
     Conversation thread = linkedOwner();
     assertThat(service.ingest(ownerText("yes"))).isEqualTo(IngestResult.DEFERRED_TO_BURST);
@@ -5452,6 +5470,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     var lines = new OwnerLines(links, number, bots, conversations, clock, ids);
     var delivery = new OwnerThreadDelivery(conversations, whatsapp, processed, ids, lines, number);
     wire(delivery);
+    service.setOwnerFiles(new OwnerFiles(lines, clock, whatsapp));
     var handshake = new ManagerLinkService(number, links, bots, users, securityMail,
         new OwnerPhoneTeardown(conversations, oneShotReminders, decisions, background),
         adminLinkCodes, delivery, clock, "https://app.test");
@@ -5502,6 +5521,23 @@ class IngestIncomingWhatsappMessageServiceTest {
 
   private Incoming tap(String id, String action) {
     return new Incoming(id, MANAGER_PHONE, null, null, action, null);
+  }
+
+  @Test void sharedManagerFileOnlyQueuesItsCaptionOnTheClaimedOwnerThread() {
+    var chat = managerChat(link, List.of(first, other, foreign));
+    when(conversations.findById(managerThread.id())).thenReturn(Optional.of(managerThread));
+    when(whatsapp.fetchOwnerMedia("meta", "media", "text/plain", 10 * 1024 * 1024))
+        .thenReturn(new WhatsappGateway.MediaDownload(new byte[]{65}, "text/plain"));
+    var media = new IngestIncomingWhatsappMessageUseCase.MediaPayload(
+        IngestIncomingWhatsappMessageUseCase.MediaKind.DOCUMENT, "media", "text/plain", "YES", "file.txt");
+    var message = new Incoming("upload", MANAGER_PHONE, null, null, null, null, NOW, false, media);
+    chat.receive(message);
+    chat.receive(message);
+    verify(whatsapp).fetchOwnerMedia("meta", "media", "text/plain", 10 * 1024 * 1024);
+    verify(conversations).saveOwnerPost(managerThread);
+    verify(pendingTurns).enqueue(eq(managerThread.id()), eq(BOT_ID), eq(NOW), any(), any());
+    assertThat(managerThread.messages().getLast().content()).isEqualTo("YES");
+    verifyNoInteractions(settlements, ai, botDocumentStorage, transcription);
   }
 
   @Test void strangerVoiceAndRedeliveryHaveNoCostOrThread() {

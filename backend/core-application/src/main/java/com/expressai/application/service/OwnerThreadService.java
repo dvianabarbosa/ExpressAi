@@ -18,6 +18,7 @@ import com.expressai.domain.entity.Conversation;
 import com.expressai.domain.entity.Message;
 import com.expressai.domain.entity.OwnerActionRecord;
 import com.expressai.domain.enums.ActionCard;
+import com.expressai.domain.enums.MessageOrigin;
 import com.expressai.domain.enums.MessageRole;
 import com.expressai.domain.exception.BotNotFoundException;
 import com.expressai.domain.id.BotId;
@@ -134,6 +135,15 @@ public class OwnerThreadService implements OwnerThreadUseCase {
     }
     Conversation thread = threads.open(bot);
     Instant now = clock.now();
+    if (trimmed.startsWith("/clear ")) {
+      boolean confirmed = DashboardTools.confirmsClear(bot, thread, trimmed,
+          proposals.findPendingByThread(thread.id()), now);
+      Message typed = thread.appendUserMessage(MessageId.of(ids.newId()), trimmed, now,
+          confirmed ? MessageOrigin.DELETE_NAME : null);
+      conversations.saveOwnerPost(thread);
+      messenger.post(bot, thread, DashboardTools.confirmationMessage(bot, confirmed), now, false);
+      return typed;
+    }
     Message message = thread.appendUserMessage(MessageId.of(ids.newId()), trimmed, now);
     conversations.save(thread);
     pendingTurns.enqueue(thread.id(), bot.id(), now, burstIdle, burstMax);

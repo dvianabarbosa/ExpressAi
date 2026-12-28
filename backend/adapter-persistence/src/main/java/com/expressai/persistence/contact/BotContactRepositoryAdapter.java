@@ -33,6 +33,12 @@ public class BotContactRepositoryAdapter implements BotContactRepository {
   }
 
   @Override
+  public Optional<BotContact> findForUpdate(BotId botId, E164Phone phone) {
+    return jpa.findForUpdate(new BotContactId(botId.value(), phone.value()))
+        .map(BotContactRepositoryAdapter::toDomain);
+  }
+
+  @Override
   public boolean isMuted(BotId botId, E164Phone phone) {
     return jpa.existsMuted(botId.value(), phone.value());
   }

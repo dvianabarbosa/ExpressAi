@@ -87,7 +87,8 @@ class AssistantProposalServiceTest {
   @BeforeEach
   void setUp() {
     service = new AssistantProposalService(bots, proposals, entries, ownerActions, automations,
-        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock, settings, OwnerFixtures.lines(conversations));
+        new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids, clock, settings,
+        OwnerFixtures.lines(conversations), mock(DashboardTools.class));
     when(bots.save(any())).thenAnswer(inv -> inv.getArgument(0));
     when(bots.findById(BOT)).thenReturn(Optional.of(bot));
     bot.linkAdminPhone("34600111222", NOW);
@@ -323,7 +324,7 @@ class AssistantProposalServiceTest {
   }
 
   /** In memory, so the compare-and-set behaves like the real one. */
-  private static final class FakeProposals implements AssistantProposalRepository {
+  static final class FakeProposals implements AssistantProposalRepository {
     private final Map<String, AssistantProposal> rows = new LinkedHashMap<>();
 
     @Override
@@ -533,7 +534,7 @@ class AssistantProposalServiceTest {
         mock(com.expressai.application.port.out.WhatsappGateway.class), ids, clock, NOW);
     service = new AssistantProposalService(bots, proposals, entries, ownerActions, automations,
         new ProposalDecisions(proposals, actionLog, ids), conversations, messenger, ids,
-        clock, settings, delivery.lines());
+        clock, settings, delivery.lines(), mock(DashboardTools.class));
     var thread = OwnerFixtures.managerThread(bot, ConversationId.of("manager"), NOW);
     when(conversations.findById(thread.id())).thenReturn(Optional.of(thread));
     proposals.insert(AssistantProposal.pending("p", BOT, thread.id(), Kind.SEND_EMAIL,

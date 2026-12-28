@@ -17,6 +17,8 @@ A voice note can ask for something, but it never approves or declines.
 
 Check the result message, not just the proposal. The assistant keeps a record of what ran, what you declined and what expired, even after a chat-memory reset.
 
+To delete the assistant or clear all customer conversations, leave just that proposal pending. Type `/clear <exact assistant name>` in the same chat, replacing the placeholder with the name shown. Then tap **Approve** within ten minutes. If a target or audience changes, request a new proposal. If the outcome is unknown, check the dashboard before trying again.
+
 ## Owner commands
 
 - `/bot`: resume eligible paused conversations for this bot. It skips contacts paused by the muted-contact list.

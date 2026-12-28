@@ -74,6 +74,10 @@ public final class SendConversationMediaService implements SendConversationMedia
   public Message send(Command command) {
     Conversation conversation = conversations.findById(command.conversationId())
         .orElseThrow(() -> new ConversationNotFoundException(command.conversationId()));
+    if (command.expectedBot() != null && (!command.expectedBot().equals(conversation.botId())
+        || conversation.isOwnerAdmin())) {
+      throw new ConversationNotFoundException(command.conversationId());
+    }
     Bot bot = bots.findById(conversation.botId())
         .orElseThrow(() -> new BotNotFoundException(conversation.botId()));
     bot.assertOwnedBy(command.requesterId());
@@ -84,13 +88,7 @@ public final class SendConversationMediaService implements SendConversationMedia
       throw new IllegalArgumentException("attachments are not supported on Instagram yet");
     }
 
-    MessageMediaType mediaType = classify(command.mimeType());
-    long maxBytes = mediaType == MessageMediaType.IMAGE ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES;
-    if (command.bytes().length > maxBytes) {
-      throw new IllegalArgumentException(
-          "file exceeds the " + (maxBytes / (1024 * 1024)) + " MB limit for this type");
-    }
-
+    MessageMediaType mediaType = validate(command);
     String phoneNumberId = bot.whatsappPhoneNumberId().orElseThrow();
     String wabaMediaId = whatsapp.uploadMedia(
         phoneNumberId, command.bytes(), command.mimeType(), command.filename());
@@ -126,11 +124,24 @@ public final class SendConversationMediaService implements SendConversationMedia
     String wamid = mediaType == MessageMediaType.IMAGE
         ? whatsapp.sendImage(phoneNumberId, conversation.jid(), wabaMediaId, caption)
         : whatsapp.sendDocument(phoneNumberId, conversation.jid(), wabaMediaId, caption, filename);
+    if (command.expectedBot() != null && (wamid == null || wamid.isBlank())) {
+      throw new IllegalStateException("missing delivery acknowledgement");
+    }
     if (wamid != null) {
       conversations.attachWabaMessageId(sent.id(), wamid);
       processedMessages.recordIfAbsent(wamid);
     }
     return sent;
+  }
+
+  static MessageMediaType validate(Command command) {
+    MessageMediaType mediaType = classify(command.mimeType());
+    long maxBytes = mediaType == MessageMediaType.IMAGE ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES;
+    if (command.bytes().length > maxBytes) {
+      throw new IllegalArgumentException(
+          "file exceeds the " + (maxBytes / (1024 * 1024)) + " MB limit for this type");
+    }
+    return mediaType;
   }
 
   private static MessageMediaType classify(String mimeType) {

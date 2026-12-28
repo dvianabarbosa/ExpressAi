@@ -175,6 +175,13 @@ public final class IngestIncomingWhatsappMessageService
       Set.of("image/jpeg", "image/png", "image/gif", "image/webp");
 
   private final OwnerThreadDelivery ownerDelivery;
+  private OwnerFiles ownerFiles;
+
+  @Autowired
+  void setOwnerFiles(OwnerFiles files) {
+    this.ownerFiles = files;
+  }
+
   private final BotRepository bots;
   private final BotAssetRepository botAssets;
   private final BotDocumentStorageGateway botDocumentStorage;
@@ -417,6 +424,16 @@ public final class IngestIncomingWhatsappMessageService
     if (!bot.shouldReplyTo(command.fromMe(), sender)
         && !ownerBypassesReplyMode(bot, command, sender, clock.now())) {
       return IngestResult.IGNORED_REPLY_MODE;
+    }
+
+    if (command.media() != null && !command.fromMe() && isLiveAdminLine(bot, command.remoteJid())) {
+      Instant at = clock.now();
+      Conversation thread = resolveConversation(bot, command, at);
+      claimAsOwnerThread(thread, at);
+      conversations.save(thread);
+      ownerFile(bot, thread, command.phoneNumberId(), bot.adminPhoneVerifiedAt().orElseThrow(),
+          command.providerTime(), command.media());
+      return IngestResult.REPLIED;
     }
 
     // Interactive Flow completion (e.g. the survey): WABA delivers the submitted answers as an
@@ -853,6 +870,34 @@ public final class IngestIncomingWhatsappMessageService
     deferOrRun(bot, thread, text, now, false);
   }
 
+  void ownerFile(Bot bot, Conversation thread, String source, Instant verified, Instant sent,
+      MediaPayload media) {
+    var lines = ownerDelivery.lines();
+    var live = lines.authority(bot, thread, clock.now());
+    if (!live.getAsBoolean()) return;
+    boolean stored = ownerFiles.receive(bot, thread, source, verified, sent, media);
+    if (!live.getAsBoolean()) return;
+    if (stored && media.hasCaption()) {
+      lines.withBotLock(bot, () -> {
+        if (live.getAsBoolean()) {
+          var current = conversations.findById(thread.id()).filter(t -> t.isOwnerAdmin()
+              && t.botId().equals(bot.id()) && t.jid().equals(thread.jid())).orElseThrow();
+          Instant at = clock.now();
+          current.appendUserMessage(MessageId.of(ids.newId()), media.caption(), at);
+          conversations.saveOwnerPost(current);
+          pendingTurns.enqueue(current.id(), bot.id(), at, burstIdle, burstMax);
+        }
+        return null;
+      });
+      return;
+    }
+    ownerDelivery.post(bot, thread, stored
+        ? ManagerText.say(bot.language(), "Archivo disponible aquí durante una hora.",
+            "File available here for one hour.", "Fitxer disponible ací durant una hora.")
+        : ManagerText.say(bot.language(), "No se pudo guardar el archivo.",
+            "Could not save the file.", "No s’ha pogut guardar el fitxer."), clock.now(), false);
+  }
+
   Runnable prepareManagerVoice(Bot bot, Link link, IngestCommand command) {
     boolean capped = !spendGuard.canSpend(bot.id().value(), AiProvider.OPENAI);
     return () -> managerVoice(bot, link, command, capped);
@@ -896,6 +941,9 @@ public final class IngestIncomingWhatsappMessageService
       conversations.save(thread);
       return () -> ownerDelivery.post(bot, thread, reply, at, false);
     }
+    if (!voice && text.startsWith("/clear ")) {
+      return confirmClear(bot, thread, command, text, at);
+    }
     if (isConfirmation(text) || "NO".equalsIgnoreCase(text.strip())) {
       var waiting = decisions.waiting(thread, at);
       if (!waiting.isEmpty()) {
@@ -912,6 +960,20 @@ public final class IngestIncomingWhatsappMessageService
     }
     managerQuestion(bot, thread, text, at);
     return null;
+  }
+
+  private Runnable confirmClear(Bot bot, Conversation thread, IngestCommand command,
+      String text, Instant at) {
+    var waiting = decisions.waiting(thread, at);
+    boolean accepted = DashboardTools.confirmsClear(bot, thread, text, waiting, at)
+        && canDecide(thread, command, waiting, at);
+    thread.appendUserMessage(MessageId.of(ids.newId()), text, at,
+        accepted ? MessageOrigin.DELETE_NAME : null);
+    conversations.saveOwnerPost(thread);
+    return () -> {
+      ownerDelivery.post(bot, thread, DashboardTools.confirmationMessage(bot, accepted), at, false);
+      proposalButtons.show(bot, thread, waiting);
+    };
   }
 
   Runnable redisplay(Bot bot, Conversation thread, Instant at) {
@@ -950,6 +1012,11 @@ public final class IngestIncomingWhatsappMessageService
     }
     if (typed && isResetCommand(text)) {
       return resetOwnerContext(bot, command, conversation, text, now);
+    }
+    if (typed && text.startsWith("/clear ")) {
+      claimAsOwnerThread(conversation, now);
+      confirmClear(bot, conversation, command, text, now).run();
+      return IngestResult.REPLIED;
     }
     boolean yes = isConfirmation(text);
     if ((typed || command.audio() != null) && (yes || "NO".equalsIgnoreCase(text.trim()))) {
@@ -1046,7 +1113,7 @@ public final class IngestIncomingWhatsappMessageService
    *  YES or NO can run an approved action, and a reset answers at once. An empty text answers too. */
   static boolean onlyQueues(String text, AudioPayload voice) {
     return voice == null && text != null && !text.isBlank() && !isResetCommand(text)
-        && !isConfirmation(text) && !"NO".equalsIgnoreCase(text.trim());
+        && !text.startsWith("/clear ") && !isConfirmation(text) && !"NO".equalsIgnoreCase(text.trim());
   }
 
   private static boolean isConfirmation(String text) {

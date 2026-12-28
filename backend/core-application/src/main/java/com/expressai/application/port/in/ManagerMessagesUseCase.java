@@ -16,7 +16,13 @@ public interface ManagerMessagesUseCase {
   boolean manages(String phoneNumberId, String phone);
 
   record Incoming(String id, String phone, String text, AudioPayload voice, String action,
-      String quotedId, Instant receivedAt, boolean retry) {
+      String quotedId, Instant receivedAt, boolean retry,
+      IngestIncomingWhatsappMessageUseCase.MediaPayload media) {
+    public Incoming(String id, String phone, String text, AudioPayload voice, String action,
+        String quotedId, Instant receivedAt, boolean retry) {
+      this(id, phone, text, voice, action, quotedId, receivedAt, retry, null);
+    }
+
     public Incoming(String id, String phone, String text, AudioPayload voice, String action,
         String quotedId, Instant receivedAt) {
       this(id, phone, text, voice, action, quotedId, receivedAt, false);

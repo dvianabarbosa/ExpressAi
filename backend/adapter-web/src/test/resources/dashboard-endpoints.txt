@@ -1,0 +1,196 @@
+AccountBillingController.get GET /api/account/billing ACTION plan_usage
+AccountBillingController.checkout POST /api/account/billing/checkout LINK billing
+AccountBillingController.portal POST /api/account/billing/portal LINK billing
+ManagerLinkController.preview GET /api/manager-link/confirm/{token} LINK manager
+ManagerLinkController.confirm POST /api/manager-link/confirm/{token} LINK manager
+ManagerLinkController.status GET /api/account/manager-link LINK manager
+ManagerLinkController.mint POST /api/account/manager-link/code LINK manager
+ManagerLinkController.unlink DELETE /api/account/manager-link LINK manager
+OwnerLinkConfirmController.preview GET /api/owner-link/confirm/{token} LINK owner_link
+OwnerLinkConfirmController.confirm POST /api/owner-link/confirm/{token} LINK owner_link
+AdminManagerNumbersController.inventory GET /api/admin/manager-numbers EXCLUDED platform operators only
+AdminManagerNumbersController.change POST /api/admin/manager-numbers EXCLUDED platform operators only
+AdminSpendController.get GET /api/admin/spend EXCLUDED platform operators only
+BotAssetController.listAll GET /api/bots/{botId}/assets ACTION assets
+BotAssetController.getCatalog GET /api/bots/{botId}/assets/catalog ACTION catalog
+BotAssetController.attachCatalog POST /api/bots/{botId}/assets/catalog LINK catalogue
+BotAssetController.checkCatalogConnection POST /api/bots/{botId}/assets/catalog/check-connection ACTION check_catalog
+BotAssetController.deleteCatalog DELETE /api/bots/{botId}/assets/catalog ACTION delete_catalog
+BotAssetController.listProducts GET /api/bots/{botId}/assets/catalog/products ACTION products
+BotAssetController.createProduct POST /api/bots/{botId}/assets/catalog/products ACTION create_product
+BotAssetController.updateProduct PATCH /api/bots/{botId}/assets/catalog/products/{retailerId} ACTION update_product
+BotAssetController.deleteProduct DELETE /api/bots/{botId}/assets/catalog/products/{retailerId} ACTION delete_product
+BotAssetController.uploadProductImage POST /api/bots/{botId}/assets/catalog/products/images ACTION create_product,update_product
+BotAssetController.listDocuments GET /api/bots/{botId}/assets/documents ACTION documents
+BotAssetController.uploadDocument POST /api/bots/{botId}/assets/documents ACTION upload_document
+BotAssetController.deleteDocument DELETE /api/bots/{botId}/assets/documents/{assetId} ACTION delete_document
+AuthController.signup POST /api/auth/signup EXCLUDED authentication flow
+AuthController.login POST /api/auth/login EXCLUDED authentication flow
+AuthController.logout POST /api/auth/logout EXCLUDED authentication flow
+AuthController.session GET /api/auth/session EXCLUDED authentication flow
+AuthController.verifyEmail POST /api/auth/verify-email EXCLUDED authentication flow
+AuthController.resendVerification POST /api/auth/resend-verification EXCLUDED authentication flow
+AuthController.forgotPassword POST /api/auth/forgot-password EXCLUDED authentication flow
+AuthController.resetPassword POST /api/auth/reset-password EXCLUDED authentication flow
+AssistantProposalController.approve POST /api/bots/{botId}/proposals/{proposalId}/approve EXCLUDED requires the human approver
+AssistantProposalController.decline POST /api/bots/{botId}/proposals/{proposalId}/decline EXCLUDED requires the human approver
+BotAutomationController.listAutomations GET /api/bots/{id}/automations TOOL list_automations
+BotAutomationController.configureAutomation POST /api/bots/{id}/automations/{key}/config TOOL configure_automation
+BotAutomationController.requestAutomation POST /api/bots/{id}/automations/requests LINK settings
+BotAutomationController.listRequests GET /api/bots/{id}/automations/requests LINK settings
+BotContactController.list GET /api/bots/{botId}/contacts ACTION contacts
+BotContactController.add POST /api/bots/{botId}/contacts ACTION add_contact
+BotContactController.update PATCH /api/bots/{botId}/contacts/{phone} ACTION rename_contact,mute_contact
+BotContactController.delete DELETE /api/bots/{botId}/contacts/{phone} ACTION delete_contact
+BotContactController.phoneSync PUT /api/bots/{botId}/contacts/phone-sync ACTION phone_sync
+BotController.listBots GET /api/bots TOOL show_assistant_picker
+BotController.createBot POST /api/bots ACTION create_assistant
+BotController.botMetrics GET /api/bots/metrics TOOL get_bot_metrics
+BotController.getBot GET /api/bots/{id} TOOL get_bot_overview
+BotController.updateBot PUT /api/bots/{id} TOOL propose_settings_change
+BotController.updateBotByWhatsappPhoneNumberId PUT /api/bots/whatsapp/{phoneNumberId} EXCLUDED alternate address would select an assistant by phone
+BotController.importAvatarFromWhatsapp POST /api/bots/{id}/avatar/import-whatsapp ACTION import_avatar
+BotController.pushAvatarToWhatsapp POST /api/bots/{id}/avatar/push-whatsapp ACTION push_avatar
+BotController.refreshWebsiteKnowledge POST /api/bots/{id}/business/website/refresh ACTION refresh_website
+BotController.configureDailyReminder PUT /api/bots/{id}/daily-reminder ACTION daily_reminder
+BotController.configureOrderCutoff PUT /api/bots/{id}/order-cutoff ACTION order_cutoff
+BotController.configureOperatingHours PUT /api/bots/{id}/operating-hours ACTION operating_hours
+BotController.configureBatchPreorder PUT /api/bots/{id}/batch-preorder ACTION batch_preorder
+BotController.configureReferralCampaign PUT /api/bots/{id}/referral-campaign ACTION referral_campaign
+BotController.configureVoiceCalls PUT /api/bots/{id}/voice-calls ACTION voice_calls
+BotController.reapplyVoicemail POST /api/bots/{id}/voice-calls/voicemail/reapply ACTION reapply_voicemail
+BotController.batchPreorderStatus GET /api/bots/{id}/batch-preorder/status ACTION preorders
+BotController.decideBatch POST /api/bots/{id}/batch-preorder/decision LINK orders
+BotController.listManualOrders GET /api/bots/{id}/batch-preorder/manual-orders ACTION orders
+BotController.addManualOrder POST /api/bots/{id}/batch-preorder/manual-orders ACTION add_order
+BotController.deleteManualOrder DELETE /api/bots/{id}/batch-preorder/manual-orders/{orderId} ACTION delete_order
+BotController.broadcastToContacts POST /api/bots/{id}/broadcast EXCLUDED legacy dynamic feed broadcast cannot freeze recipients or opt-outs, use send_campaign
+BotController.listDailyReminderSubscribers GET /api/bots/{id}/daily-reminder/subscribers ACTION subscribers
+BotController.deleteBot DELETE /api/bots/{id} ACTION delete_assistant
+BotController.listIntegrations GET /api/bots/{id}/integrations LINK integrations
+BotController.toggleIntegration PUT /api/bots/{id}/integrations ACTION disconnect_integration
+BotController.connectSmtp PUT /api/bots/{id}/integrations/smtp LINK mail
+BotController.enableImap PUT /api/bots/{id}/integrations/smtp/imap LINK mail
+BotController.disableImap DELETE /api/bots/{id}/integrations/smtp/imap ACTION disable_imap
+BotController.listGoogleCalendars GET /api/bots/{id}/integrations/google-calendar/calendars LINK google
+BotController.chooseGoogleCalendar PUT /api/bots/{id}/integrations/google-calendar/calendar LINK google
+BotDocumentController.list GET /api/bots/{botId}/documents ACTION documents
+BotDocumentController.upload POST /api/bots/{botId}/documents ACTION upload_document
+BotDocumentController.delete DELETE /api/bots/{botId}/documents/{documentId} ACTION delete_document
+BotInboundRelayController.set PUT /api/bots/{botId}/inbound-relay ACTION inbound_relay
+BotOwnerLinkController.mint POST /api/bots/{botId}/owner-link/code LINK owner_link
+BotOwnerLinkController.status GET /api/bots/{botId}/owner-link LINK owner_link
+BotOwnerLinkController.unlink DELETE /api/bots/{botId}/owner-link LINK owner_link
+BotOwnerLinkController.resetContext POST /api/bots/{botId}/owner-link/reset-context LINK owner_link
+BotSurveyController.listSurveys GET /api/bots/{id}/surveys ACTION surveys
+BotSurveyController.createSurvey POST /api/bots/{id}/surveys ACTION create_survey
+BotSurveyController.updateSurvey PUT /api/bots/{id}/surveys/{surveyId} ACTION update_survey
+BotSurveyController.deleteSurvey DELETE /api/bots/{id}/surveys/{surveyId} ACTION delete_survey
+BotTestChatController.send POST /api/bots/{botId}/test-chat LINK assistant
+InstructionVersionsController.list GET /api/bots/{botId}/instruction-versions TOOL read_assistant_instructions
+InstructionVersionsController.restore POST /api/bots/{botId}/instruction-versions/{versionId}/restore TOOL propose_instructions_restore
+KnowledgeEntryController.list GET /api/bots/{botId}/knowledge-entries ACTION notes
+KnowledgeEntryController.create POST /api/bots/{botId}/knowledge-entries TOOL propose_knowledge_entry
+KnowledgeEntryController.update PUT /api/bots/{botId}/knowledge-entries/{entryId} ACTION edit_note
+KnowledgeEntryController.delete DELETE /api/bots/{botId}/knowledge-entries/{entryId} ACTION delete_note
+OwnerThreadController.view GET /api/bots/{botId}/owner-thread EXCLUDED owner chat transport and history
+OwnerThreadController.send POST /api/bots/{botId}/owner-thread/messages EXCLUDED owner chat transport and history
+OwnerThreadController.read POST /api/bots/{botId}/owner-thread/read EXCLUDED owner chat transport and history
+OwnerThreadController.reset POST /api/bots/{botId}/owner-thread/reset EXCLUDED owner chat transport and history
+OwnerThreadController.emails PUT /api/bots/{botId}/owner-thread/emails ACTION owner_emails
+AnnouncementScheduleController.list GET /api/bots/{id}/announcement-schedules ACTION schedules
+AnnouncementScheduleController.create POST /api/bots/{id}/announcement-schedules ACTION create_schedule
+AnnouncementScheduleController.update PUT /api/bots/{id}/announcement-schedules/{scheduleId} ACTION update_schedule
+AnnouncementScheduleController.delete DELETE /api/bots/{id}/announcement-schedules/{scheduleId} ACTION delete_schedule
+BroadcastController.send POST /api/bots/{id}/announcements ACTION send_campaign
+BroadcastController.list GET /api/bots/{id}/announcements ACTION campaigns
+BroadcastController.report GET /api/bots/{id}/announcements/{broadcastId} ACTION campaign_report
+BroadcastController.delete DELETE /api/bots/{id}/announcements/{broadcastId} ACTION delete_campaign
+CheckoutRedirectController.redirect GET /api/checkout/{paymentId} EXCLUDED customer payment redirect
+ConversationController.listMessages GET /api/conversations/{id}/messages TOOL read_conversation
+ConversationController.listBotConversations GET /api/bots/{id}/conversations TOOL list_conversations
+ConversationController.clearBotConversations DELETE /api/bots/{id}/conversations ACTION clear_conversations
+ConversationController.sendMessage POST /api/conversations/{id}/messages ACTION reply
+ConversationController.sendMediaMessage POST /api/conversations/{id}/media-messages ACTION send_media
+ConversationController.getMedia GET /api/conversations/{id}/media/{messageId} ACTION media
+ConversationController.pauseBot POST /api/conversations/{id}/pause TOOL pause_conversation
+ConversationController.resumeBot POST /api/conversations/{id}/resume TOOL resume_conversation
+ConversationController.updateDisplayPhone PATCH /api/conversations/{id}/display-phone ACTION label
+ConversationController.updateMarketingOptOut PATCH /api/conversations/{id}/marketing-opt-out ACTION marketing_opt_out
+ConversationController.assignReferralCode PATCH /api/conversations/{id}/referral-code ACTION referral_code
+ConversationController.sendReferralKit POST /api/conversations/{id}/referral-kit ACTION send_referral_kit
+ConversationController.markOrderDelivered POST /api/conversations/{id}/order-delivered ACTION delivered
+ConversationController.resetContext POST /api/conversations/{id}/reset-context ACTION reset_context
+ConversationController.replaceMemory PUT /api/conversations/{id}/memory ACTION replace_memory
+ConversationController.clearSupervisorNote DELETE /api/conversations/{id}/supervisor-note ACTION clear_note
+ConversationController.clearFlag DELETE /api/conversations/{id}/flag ACTION clear_flag
+ConversationController.hideConversation DELETE /api/conversations/{id} ACTION hide_conversation
+DemoRequestController.submit POST /api/demo-requests EXCLUDED public demo intake
+GoogleOAuthController.authorize GET /api/google/authorize LINK google
+GoogleOAuthController.callback GET /api/google/callback LINK google
+InstagramConnectController.start GET /api/instagram/connect/start LINK instagram
+InstagramConnectController.complete POST /api/instagram/connect/complete LINK instagram
+InstagramConnectController.disconnect POST /api/instagram/disconnect ACTION disconnect_instagram
+InstagramConnectController.publish POST /api/instagram/publish EXCLUDED raw external image URLs have no assistant ownership, use publish_post
+InstagramLabController.list GET /api/bots/{botId}/instagram-lab/posts ACTION posts
+InstagramLabController.templates GET /api/bots/{botId}/instagram-lab/templates ACTION instagram_templates
+InstagramLabController.generate POST /api/bots/{botId}/instagram-lab/generate ACTION create_post
+InstagramLabController.edit PATCH /api/bots/{botId}/instagram-lab/posts/{postId} ACTION edit_post
+InstagramLabController.publish POST /api/bots/{botId}/instagram-lab/posts/{postId}/publish ACTION publish_post
+InstagramLabController.schedule POST /api/bots/{botId}/instagram-lab/posts/{postId}/schedule ACTION schedule_post
+InstagramLabController.cancel POST /api/bots/{botId}/instagram-lab/posts/{postId}/cancel ACTION cancel_post
+InstagramLabController.retryGenerate POST /api/bots/{botId}/instagram-lab/posts/{postId}/retry-generate ACTION retry_post
+InstagramLabController.delete DELETE /api/bots/{botId}/instagram-lab/posts/{postId} ACTION delete_post
+InstagramLabController.replaceImage POST /api/bots/{botId}/instagram-lab/posts/{postId}/image ACTION replace_image
+InstagramLabController.replaceSlidePhoto POST /api/bots/{botId}/instagram-lab/posts/{postId}/photo ACTION replace_photo
+InstagramLabController.regenerateSlidePhoto POST /api/bots/{botId}/instagram-lab/posts/{postId}/photo/regenerate ACTION regenerate_photo
+InstagramLabController.regenerateSlideDesign POST /api/bots/{botId}/instagram-lab/posts/{postId}/design/regenerate ACTION regenerate_design
+InstagramLabController.previewUrl GET /api/bots/{botId}/instagram-lab/posts/{postId}/preview-url LINK instagram_lab
+InstagramLabController.grid GET /api/bots/{botId}/instagram-lab/grid LINK instagram_lab
+InstanceFeaturesController.features GET /api/instance/features EXCLUDED platform configuration
+ApiKeyController.list GET /api/bots/{id}/api-keys ACTION api_key_names
+ApiKeyController.create POST /api/bots/{id}/api-keys LINK api_keys
+ApiKeyController.revoke DELETE /api/bots/{id}/api-keys/{keyId} ACTION revoke_key
+WebhookEndpointController.list GET /api/bots/{id}/webhook-endpoints LINK webhooks
+WebhookEndpointController.create POST /api/bots/{id}/webhook-endpoints LINK webhooks
+WebhookEndpointController.update PUT /api/bots/{id}/webhook-endpoints/{endpointId} LINK webhooks
+WebhookEndpointController.delete DELETE /api/bots/{id}/webhook-endpoints/{endpointId} LINK webhooks
+WebhookEndpointController.rotateSecret POST /api/bots/{id}/webhook-endpoints/{endpointId}/rotate-secret LINK webhooks
+WebhookEndpointController.sendTest POST /api/bots/{id}/webhook-endpoints/{endpointId}/test LINK webhooks
+WebhookEndpointController.listDeliveries GET /api/bots/{id}/webhook-endpoints/{endpointId}/deliveries LINK webhooks
+PublicAppointmentsController.list GET /api/v1/appointments EXCLUDED separate public API
+PublicCustomersController.list GET /api/v1/customers EXCLUDED separate public API
+PublicCustomersController.get GET /api/v1/customers/{id} EXCLUDED separate public API
+PublicMessagesController.send POST /api/v1/messages EXCLUDED separate public API
+PublicOrdersController.list GET /api/v1/orders EXCLUDED separate public API
+PublicProductsController.list GET /api/v1/products EXCLUDED separate public API
+PublicTemplateMessagesController.send POST /api/v1/template-messages EXCLUDED separate public API
+PublicWebChatsController.open POST /api/v1/web-chats EXCLUDED separate public API
+PublicWebChatsController.post POST /api/v1/web-chats/{id}/messages EXCLUDED separate public API
+PublicWebChatsController.list GET /api/v1/web-chats/{id}/messages EXCLUDED separate public API
+StripeConnectController.authorize GET /api/stripe/connect/authorize LINK stripe
+StripeConnectController.callback GET /api/stripe/connect/callback LINK stripe
+StripeConnectController.status GET /api/stripe/connect/status LINK stripe
+StripeConnectController.disconnect POST /api/stripe/connect/disconnect LINK stripe
+TemplateController.list GET /api/bots/{id}/templates ACTION templates
+TemplateController.create POST /api/bots/{id}/templates ACTION create_template
+TemplateController.uploadHeaderImage POST /api/bots/{id}/templates/header-image ACTION create_template,edit_template
+TemplateController.getHeaderImage GET /api/bots/{id}/templates/header-image LINK templates
+TemplateController.edit PUT /api/bots/{id}/templates/{templateId} ACTION edit_template
+TemplateController.delete DELETE /api/bots/{id}/templates ACTION delete_template
+InternalVoiceController.session GET /api/internal/voice/session EXCLUDED voice provider transport
+InternalVoiceController.record POST /api/internal/voice/calls EXCLUDED voice provider transport
+InternalVoiceController.handoff POST /api/internal/voice/handoff EXCLUDED voice provider transport
+InternalVoiceController.checkout POST /api/internal/voice/checkout EXCLUDED voice provider transport
+InternalVoiceController.orderStatus GET /api/internal/voice/orders/{paymentId} EXCLUDED voice provider transport
+InternalVoiceController.scheduleReminder POST /api/internal/voice/reminders EXCLUDED voice provider transport
+InstagramWebhookController.verify GET /api/webhooks/instagram EXCLUDED provider webhook
+InstagramWebhookController.handle POST /api/webhooks/instagram EXCLUDED provider webhook
+StripeSubscriptionWebhookController.handle POST /api/webhooks/stripe/billing EXCLUDED provider webhook
+StripeWebhookController.handle POST /api/webhooks/stripe EXCLUDED provider webhook
+WabaWebhookController.verify GET /api/webhooks/whatsapp EXCLUDED provider webhook
+WabaWebhookController.handle POST /api/webhooks/whatsapp EXCLUDED provider webhook
+AttachExistingNumberController.attach POST /api/whatsapp/attach-existing EXCLUDED platform operators only
+CoexistenceController.config GET /api/whatsapp/coexistence/config LINK meta
+CoexistenceController.onboard POST /api/whatsapp/coexistence/onboard LINK meta
+CoexistenceController.disconnect POST /api/whatsapp/coexistence/disconnect ACTION disconnect_whatsapp

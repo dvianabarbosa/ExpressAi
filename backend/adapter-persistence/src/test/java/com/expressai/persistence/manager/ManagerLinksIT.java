@@ -4,17 +4,55 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import com.expressai.application.plan.PlanResolver;
+import com.expressai.application.port.in.BotContactsUseCase;
+import com.expressai.application.port.in.CatalogProductsUseCase;
+import com.expressai.application.port.in.ClearBotConversationsUseCase;
 import com.expressai.application.port.in.ConfigureAutomationUseCase;
+import com.expressai.application.port.in.DismissSupervisionUseCase;
 import com.expressai.application.port.in.ExecuteOwnerActionUseCase;
+import com.expressai.application.port.in.FetchConversationMediaUseCase;
+import com.expressai.application.port.in.GetAccountBillingUseCase;
+import com.expressai.application.port.in.GetBatchPreorderStatusUseCase;
+import com.expressai.application.port.in.GetBroadcastReportUseCase;
+import com.expressai.application.port.in.HideConversationUseCase;
+import com.expressai.application.port.in.KnowledgeEntryUseCase;
+import com.expressai.application.port.in.ListBotDocumentsUseCase;
+import com.expressai.application.port.in.ListMessageTemplatesUseCase;
+import com.expressai.application.port.in.ManageAnnouncementSchedulesUseCase;
+import com.expressai.application.port.in.ManageApiKeysUseCase;
+import com.expressai.application.port.in.ManageBotSurveyUseCase;
+import com.expressai.application.port.in.ManageDailyManualOrdersUseCase;
+import com.expressai.application.port.in.RecordCustomerPurchaseUseCase;
+import com.expressai.application.port.in.ReplaceCustomerMemoryUseCase;
+import com.expressai.application.port.in.ResetConversationContextUseCase;
+import com.expressai.application.port.in.SendConversationMediaUseCase;
+import com.expressai.application.port.in.SendConversationReplyUseCase;
 import com.expressai.application.port.in.UpdateBotSettingsUseCase;
+import com.expressai.application.port.in.UpdateConversationDisplayPhoneUseCase;
+import com.expressai.application.port.in.UpdateConversationMarketingOptOutUseCase;
+import com.expressai.application.port.out.BotAssetRepository;
+import com.expressai.application.port.out.BotContactRepository;
 import com.expressai.application.port.out.BotKnowledgeEntryRepository;
+import com.expressai.application.port.out.IdGenerator;
+import com.expressai.application.port.out.InstagramPostRepository;
+import com.expressai.application.port.out.OwnerAiGateway;
 import com.expressai.application.port.out.OwnerThreadMessenger;
+import com.expressai.application.port.out.SubscriptionRepository;
+import com.expressai.application.port.out.UserRepository;
 import com.expressai.application.port.out.WhatsappGateway;
-import com.expressai.application.service.support.LinkTokens;
-import com.expressai.application.service.support.OwnerThreadDelivery;
 import com.expressai.application.service.AssistantProposalService;
+import com.expressai.application.service.ClearBotConversationsService;
+import com.expressai.application.service.DashboardChanges;
+import com.expressai.application.service.DashboardReads;
+import com.expressai.application.service.DashboardTools;
+import com.expressai.application.service.InstagramLabQuotas;
+import com.expressai.application.service.support.LinkTokens;
 import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerLines;
+import com.expressai.application.service.support.OwnerThreadDelivery;
+import com.expressai.application.service.support.ProposalDrafts;
+import com.expressai.domain.enums.Plan;
 
 import com.expressai.application.port.out.AssistantProposalRepository;
 import com.expressai.application.port.out.BotRepository;
@@ -382,6 +420,147 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
     }
   }
 
+  @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void bulkClearLocksTheApprovedCustomersAndKeepsOwnerThreads() throws Exception {
+    var bot = BotId.of("a");
+    var id = ConversationId.of("target");
+    var thread = Conversation.startManager(ConversationId.of("manager"), bot,
+        WhatsappJid.ofManager("34555"), NOW);
+    var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    try {
+      conversations.save(thread);
+      conversations.save(Conversation.start(id, bot, WhatsappJid.of("34111@s.whatsapp.net"), NOW));
+      conversations.save(Conversation.start(ConversationId.of("outside"), BotId.of("b"),
+          WhatsappJid.of("34111@s.whatsapp.net"), NOW));
+      var clear = new ClearBotConversationsService(bots, conversations);
+      var command = new ClearBotConversationsUseCase.Command(user, bot);
+      var original = links.withBotLock(bot, () -> conversations.lockCustomerVersions(bot));
+      assertThat(original).hasSize(1);
+      db.update("UPDATE conversations SET display_phone='new' WHERE id='target'");
+      assertThatThrownBy(() -> links.withBotLock(bot, () -> {
+        clear.clearCustomers(command, original);
+        return true;
+      })).isInstanceOf(IllegalStateException.class);
+      assertThat(conversations.findById(id)).isPresent();
+
+      var waiting = links.withBotLock(bot, () -> {
+        var current = conversations.lockCustomerVersions(bot);
+        var started = new CountDownLatch(1);
+        var update = pool.submit(() -> {
+          started.countDown();
+          return db.update("UPDATE conversations SET display_phone='race' WHERE id='target'");
+        });
+        try {
+          assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+          assertThatThrownBy(() -> update.get(150, TimeUnit.MILLISECONDS))
+              .isInstanceOf(java.util.concurrent.TimeoutException.class);
+        } catch (InterruptedException interrupted) {
+          throw new AssertionError(interrupted);
+        }
+        clear.clearCustomers(command, current);
+        return update;
+      });
+      assertThat(waiting.get(5, TimeUnit.SECONDS)).isZero();
+      assertThat(conversations.findById(id)).isEmpty();
+      assertThat(conversations.findById(thread.id())).isPresent();
+      assertThat(conversations.findById(ConversationId.of("outside"))).isPresent();
+    } finally {
+      pool.shutdownNow();
+      clean();
+    }
+  }
+
+  @Test @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void simultaneousOwnersAndCompetingApprovalsUseTheOriginalThreadOnce() throws Exception {
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      var manager = new JdbcManagerLinks(db, transactions, "shared", "34999");
+      var ids = (IdGenerator) () -> java.util.UUID.randomUUID().toString();
+      var lines = new OwnerLines(manager, new ManagerNumber("shared", "34999", ""),
+          bots, conversations, () -> NOW, ids);
+      var replies = mock(SendConversationReplyUseCase.class);
+      var reads = new DashboardReads(mock(BotContactsUseCase.class), mock(GetBroadcastReportUseCase.class),
+          mock(ListMessageTemplatesUseCase.class), mock(ManageAnnouncementSchedulesUseCase.class),
+          mock(BotAssetRepository.class), mock(CatalogProductsUseCase.class),
+          mock(GetBatchPreorderStatusUseCase.class), mock(ManageDailyManualOrdersUseCase.class),
+          mock(ManageBotSurveyUseCase.class), mock(ListBotDocumentsUseCase.class),
+          mock(KnowledgeEntryUseCase.class), mock(InstagramPostRepository.class),
+          new InstagramLabQuotas(1, 2, 3, 4), mock(UserRepository.class),
+          mock(GetAccountBillingUseCase.class), conversations, () -> NOW);
+      var changes = new DashboardChanges(reads, mock(BotContactRepository.class), reads.contacts(),
+          conversations, mock(FetchConversationMediaUseCase.class), mock(SendConversationMediaUseCase.class),
+          replies, mock(UpdateConversationDisplayPhoneUseCase.class),
+          mock(UpdateConversationMarketingOptOutUseCase.class), mock(RecordCustomerPurchaseUseCase.class),
+          mock(ResetConversationContextUseCase.class), mock(ReplaceCustomerMemoryUseCase.class),
+          mock(DismissSupervisionUseCase.class), mock(HideConversationUseCase.class),
+          new ClearBotConversationsService(bots, conversations), mock(ManageApiKeysUseCase.class));
+      var tools = new DashboardTools(bots, conversations, lines,
+          PlanResolver.of(mock(SubscriptionRepository.class), Plan.FREE), reads, changes,
+          mock(com.expressai.application.service.DashboardOperations.class),
+          new ProposalDrafts(proposals, ids), () -> NOW, "https://app.test");
+      var service = new AssistantProposalService(bots, proposals,
+          mock(BotKnowledgeEntryRepository.class), mock(ExecuteOwnerActionUseCase.class),
+          mock(ConfigureAutomationUseCase.class), new ProposalDecisions(proposals, ledger, ids),
+          conversations, mock(OwnerThreadMessenger.class), ids, () -> NOW.plusSeconds(5),
+          mock(UpdateBotSettingsUseCase.class), lines, tools);
+      var start = new java.util.concurrent.CyclicBarrier(2);
+      var owners = new java.util.ArrayList<java.util.concurrent.Future<AssistantProposal>>();
+      for (String id : java.util.List.of("a", "b")) {
+        db.update("UPDATE bots SET whatsapp_phone_number_id=? WHERE id=?", "pn-" + id, id);
+        var bot = bots.findById(BotId.of(id)).orElseThrow();
+        String phone = id.equals("a") ? "34555" : "34666";
+        manager.mint(bot.ownerId(), id, NOW.plusSeconds(600));
+        assertThat(manager.stage(id, phone, "t" + id, NOW, NOW, ignored -> {})).isTrue();
+        assertThat(manager.confirm("t" + id, NOW, (p, previous) -> {})).isTrue();
+        var thread = lines.open(bot, manager.byUser(bot.ownerId()).orElseThrow()).orElseThrow();
+        var customer = Conversation.start(ConversationId.of("target-" + id), bot.id(),
+            WhatsappJid.of("34333@s.whatsapp.net"), NOW);
+        conversations.save(customer);
+        var request = new OwnerAiGateway.ToolCall("dashboard_change", java.util.Map.of(
+            "action", "reply", "args", java.util.Map.of("conversation_id", customer.id().value(),
+                "text", "reply-" + id)));
+        owners.add(pool.submit(() -> {
+          start.await(5, TimeUnit.SECONDS);
+          var staged = new java.util.ArrayList<AssistantProposal>();
+          assertThat(tools.dispatch(bot, thread, request, () -> true, staged::add)).startsWith("PROPOSED");
+          return proposals.findById(staged.getFirst().id()).orElseThrow();
+        }));
+      }
+      org.mockito.Mockito.when(replies.send(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager
+            .isActualTransactionActive()).isFalse();
+        return null;
+      });
+      for (var owner : owners) {
+        var draft = owner.get(10, TimeUnit.SECONDS);
+        String id = draft.botId().value();
+        var sender = conversations.findById(draft.ownerConversationId()).orElseThrow().jid();
+        var wrong = WhatsappJid.ofManager(id.equals("a") ? "34666" : "34555");
+        assertThat(service.admitWhatsapp(draft.botId(), wrong, draft.id(), true, NOW)).isNull();
+        java.util.concurrent.Callable<Boolean> approve = () -> {
+          var run = service.admitWhatsapp(draft.botId(), sender, draft.id(), true, NOW);
+          if (run == null) return false;
+          // A losing double tap returns only an already-decided notice.
+          run.run();
+          return true;
+        };
+        var first = pool.submit(approve);
+        var second = pool.submit(approve);
+        assertThat(first.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(second.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(proposals.findById(draft.id()).orElseThrow().status())
+            .isEqualTo(AssistantProposal.Status.EXECUTED);
+        org.mockito.Mockito.verify(replies).send(new SendConversationReplyUseCase.Command(
+            UserId.of(id), ConversationId.of("target-" + id), "reply-" + id, draft.botId()));
+        assertThat(ledger.recentByConversation(draft.ownerConversationId(), 5)).hasSize(1);
+      }
+      org.mockito.Mockito.verifyNoMoreInteractions(replies);
+    } finally {
+      pool.shutdownNow();
+      clean();
+    }
+  }
+
   private void clean() {
     db.update("DELETE FROM bots WHERE id IN ('a','b')");
     db.update("DELETE FROM users WHERE id IN ('a','b')");
@@ -644,7 +823,8 @@ class ManagerLinksIT extends AbstractPostgresIntegrationTest {
           mock(BotKnowledgeEntryRepository.class), actions, mock(ConfigureAutomationUseCase.class),
           new ProposalDecisions(proposals, ledger, () -> "ledger"), conversations,
           mock(OwnerThreadMessenger.class), () -> "id", () -> NOW.plusSeconds(3),
-          mock(UpdateBotSettingsUseCase.class), lines);
+          mock(UpdateBotSettingsUseCase.class), lines,
+          mock(DashboardTools.class));
       var waiting = links.withBotLock(bot, () -> {
         db.update("UPDATE bots SET admin_phone_verified_at=? WHERE id='a'",
             java.sql.Timestamp.from(NOW.plusSeconds(1)));

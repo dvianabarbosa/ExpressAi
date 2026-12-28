@@ -15,5 +15,7 @@ public enum MessageOrigin {
    *  did not type it, and only this mark (never the text) makes it a handoff. */
   HANDOFF,
   /** Owner reply destined only for the quoted website chat. */
-  WEB_REPLY
+  WEB_REPLY,
+  /** A deletion confirmation typed directly on an owner surface, never transcribed. */
+  DELETE_NAME
 }

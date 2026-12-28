@@ -94,6 +94,26 @@ class SendReferralKitServiceTest {
   }
 
   @Test
+  void changedDeliveryDetailsInvalidateApproval() {
+    var bot = bot();
+    var customer = conversationWithCode(NOW.minusSeconds(60), "TEA");
+    var text = SendReferralKitService.render(bot, bot.whatsappNumber().orElseThrow(), "TEA");
+    when(conversations.findById(CONV)).thenReturn(Optional.of(customer));
+    when(bots.findById(BOT_ID)).thenReturn(Optional.of(bot));
+    when(clock.now()).thenReturn(NOW);
+    for (var cmd : java.util.List.of(
+        new Command(OWNER, CONV, BotId.of("other"), PHONE_NUMBER_ID, JID, text),
+        new Command(OWNER, CONV, BOT_ID, "old", JID, text),
+        new Command(OWNER, CONV, BOT_ID, PHONE_NUMBER_ID, WhatsappJid.of("34555@s.whatsapp.net"), text),
+        new Command(OWNER, CONV, BOT_ID, PHONE_NUMBER_ID, JID, "old"))) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.send(cmd))
+          .isInstanceOf(IllegalStateException.class);
+    }
+    verify(conversations, never()).save(any());
+    verify(whatsapp, never()).sendText(anyString(), any(), anyString());
+  }
+
+  @Test
   void refusesWhenNoCode() {
     when(conversations.findById(CONV))
         .thenReturn(Optional.of(conversationWithCode(NOW.minusSeconds(3600), null)));

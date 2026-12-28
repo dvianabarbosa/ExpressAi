@@ -570,4 +570,42 @@ class WabaWhatsappGatewayTest {
     assertThat(wamid).isEqualTo("wamid.doc");
     graphServer.verify();
   }
+
+  private void ownerMetadata(int length, String mime) {
+    graphServer.expect(requestTo("https://graph.facebook.test/v21.0/media?phone_number_id=PN"))
+        .andRespond(withSuccess("""
+            {"url":"https://media.test/file","mime_type":"%s","file_size":%d}
+            """.formatted(mime, length), MediaType.APPLICATION_JSON));
+  }
+
+  @Test
+  void checksOwnerFileMetadataBeforeRequestingBytes() {
+    ownerMetadata(6, "text/plain");
+    ownerMetadata(3, "application/pdf");
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> gateway.fetchOwnerMedia("PN", "media", "text/plain", 5))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    graphServer.verify();
+    mediaServer.verify();
+  }
+
+  @Test
+  void checksDownloadedTypeAndExactLength() {
+    for (int i = 0; i < 3; i++) ownerMetadata(3, "text/plain");
+    mediaServer.expect(requestTo("https://media.test/file"))
+        .andRespond(withSuccess("too long", MediaType.TEXT_PLAIN));
+    mediaServer.expect(requestTo("https://media.test/file"))
+        .andRespond(withSuccess("abc", MediaType.APPLICATION_PDF));
+    mediaServer.expect(requestTo("https://media.test/file"))
+        .andRespond(withSuccess("abc", MediaType.TEXT_PLAIN));
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> gateway.fetchOwnerMedia("PN", "media", "text/plain", 5))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThat(gateway.fetchOwnerMedia("PN", "media", "text/plain", 5).bytes())
+        .containsExactly(97, 98, 99);
+    graphServer.verify();
+    mediaServer.verify();
+  }
 }

@@ -17,7 +17,7 @@ class AnthropicOwnerAdminGatewayTest {
 
   @Test
   void everyDeclaredToolHasTheSameExplicitLevelAcrossModes() {
-    List<String> approval = List.of("send_email", "reply_email", "update_calendar_event",
+    List<String> approval = List.of("dashboard_change", "send_email", "reply_email", "update_calendar_event",
         "cancel_calendar_event", "configure_automation", "propose_automation_change",
         "propose_knowledge_entry", "propose_instructions_edit", "propose_instructions_restore",
         "propose_settings_change");
@@ -44,6 +44,7 @@ class AnthropicOwnerAdminGatewayTest {
         "read_assistant_instructions", "propose_instructions_edit", "propose_instructions_restore",
         "propose_settings_change", "preview_instructions",
         "start_background_task", "cancel_background_task", "offer_connection",
+        "dashboard_actions", "dashboard_read", "dashboard_change", "dashboard_link",
         "web_search", "web_fetch");
     assertThat(webCap(Mode.CHAT, "web_search")).isEqualTo(3);
     assertThat(webCap(Mode.CHAT, "web_fetch")).isEqualTo(2);
@@ -97,6 +98,22 @@ class AnthropicOwnerAdminGatewayTest {
         .contains("list_calendar_events first")
         .contains("Never guess an event from its title alone")
         .contains("Creating an event stays unconfirmed");
+  }
+
+  @Test
+  void dashboardToolsAreExclusiveToLiveOwnerChat() {
+    var dashboard = List.of("dashboard_actions", "dashboard_link", "dashboard_read", "dashboard_change");
+    for (boolean manager : List.of(true, false)) {
+      for (Mode mode : Mode.values()) {
+        var tools = namesOf(AnthropicOwnerAdminGateway.buildTools(mode, manager));
+        if (mode == Mode.CHAT) assertThat(tools).containsAll(dashboard);
+        else {
+          assertThat(tools).doesNotContainAnyElementsOf(dashboard);
+          assertThat(AnthropicOwnerAdminGateway.buildSystem(mode).toString())
+              .doesNotContain("dashboard_");
+        }
+      }
+    }
   }
 
   @Test

@@ -2,7 +2,7 @@
 title: Confirmações e comandos
 description: Aprove ou recuse o que o assistente propõe e use os comandos de chat do proprietário.
 translation: generated
-source_hash: e532504ca073359913bf59815eeaae0f68961e4d27c5d4cabe08c74bbe2a191f
+source_hash: b2aff317cce64039d56bae02f9ccd3edb86058d1d1f19182ca84c5cf99d87f6a
 ---
 
 Algumas ações só são executadas depois que você as aprova: enviar ou responder e-mails, alterar ou cancelar um evento do calendário, alterar uma automação, adicionar algo ao conhecimento do assistente e alterar ou restaurar suas instruções ou configurações. A regra é a mesma no WhatsApp e no painel, e não é possível desativá-la pedindo ao assistente.
@@ -18,6 +18,8 @@ No WhatsApp, você também pode digitar a resposta quando há uma única ação 
 Uma mensagem de voz pode pedir algo, mas nunca aprova nem recusa.
 
 Verifique a mensagem de resultado, não apenas a proposta. O assistente mantém um registro do que foi executado, do que você recusou e do que expirou, mesmo após uma redefinição da memória do chat.
+
+Para excluir o assistente ou apagar todas as conversas de clientes, deixe apenas essa proposta pendente. Digite `/clear <nome exato do assistente>` na mesma conversa, substituindo o trecho entre sinais pelo nome exibido. Depois toque em **Aprovar** em até dez minutos. Se o alvo ou os destinatários mudarem, peça outra proposta. Se o resultado for desconhecido, confira o painel antes de tentar de novo.
 
 ## Comandos do proprietário
 

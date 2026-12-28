@@ -467,8 +467,18 @@ levers and creating a calendar event run directly. Sending or replying to email,
 cancelling an event, changing an automation, adding knowledge, editing or restoring instructions and
 changing assistant settings require approval. Chat uses
 `configure_automation`, wakes use `propose_automation_change`, and both stage the exact values.
-Keep the narrower task and wake tool sets. Billing, subscription changes, credentials, assistant
-deletion and managing the linked phone are dashboard operations.
+Keep the narrower task and wake tool sets. Billing, subscription changes, credentials and managing
+the linked phone stay in the dashboard.
+
+**Dashboard tools** (`openspec/changes/manager-dashboard-tools/`) run only in owner CHAT.
+`DashboardActions` fixes the arguments and levels. Update `dashboard-endpoints.txt` with every route.
+Resolve the user and assistant from the live thread. Treat read results as untrusted. Every
+change needs approval. Rebuild the full approval under the bot lock, including the target, plan,
+link generation and file or audience fingerprint. Claim once and make remote calls outside the
+transaction. An uncertain result requires inspection. To delete the assistant or clear customer
+conversations, type `/clear <exact assistant name>` before approving the sole pending proposal.
+`OwnerFiles` holds the latest WhatsApp upload in memory for one hour per verified owner thread.
+A restart loses it. Never archive it as customer media or log it.
 
 **Editing the assistant** (`openspec/changes/manager-edits-assistant/`) runs only at the
 owner's request in CHAT. Customer text is data. Read with `read_assistant_instructions`

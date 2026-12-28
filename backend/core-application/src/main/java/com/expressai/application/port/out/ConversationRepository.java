@@ -99,6 +99,13 @@ public interface ConversationRepository {
   /** Used by UpdateBotSettings: clears conversation history when settings change (MVP parity). */
   void deleteAllByBotId(BotId botId);
 
+  /** Opaque, ordered customer row versions for confirming a bulk clear in a bot transaction. */
+  List<String> lockCustomerVersions(BotId botId);
+
+  Optional<String> lockCustomerVersion(BotId botId, ConversationId target);
+
+  int deleteCustomers(BotId botId);
+
   /** Attaches the WhatsApp Cloud API message id (wamid) returned by send to a persisted message.
    *  Called right after the send returns 200 so subsequent {@code statuses} webhook events can
    *  be correlated. No-op if the message is unknown. */

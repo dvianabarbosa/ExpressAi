@@ -157,8 +157,10 @@ class OwnerThreadControllerTest {
     var settings = AssistantProposal.pending("p3", BOT, thread, AssistantProposal.Kind.CHANGE_SETTINGS,
         Map.of("values", Map.of("city", "Madrid"), "changes",
             List.of(Map.of("field", "city", "before", "Paris", "after", "Madrid"))), "move", now);
+    var action = AssistantProposal.pending("p4", BOT, thread, AssistantProposal.Kind.DASHBOARD_ACTION,
+        Map.of("args", Map.of("text", "payload"), "line", "generation"), "exact summary", now);
     when(ownerThread.view(USER, BOT, null)).thenReturn(new OwnerThreadUseCase.View(
-        "c", List.of(), List.of(edit, restore, settings), 0, false, true, true));
+        "c", List.of(), List.of(edit, restore, settings, action), 0, false, true, true));
     mvc.perform(get("/api/bots/b_1/owner-thread")).andExpect(status().isOk())
         .andExpect(jsonPath("$.proposals[0].kind").value("EDIT_INSTRUCTIONS"))
         .andExpect(jsonPath("$.proposals[0].payload.changes[0].before").value(""))
@@ -166,6 +168,8 @@ class OwnerThreadControllerTest {
         .andExpect(jsonPath("$.proposals[0].payload.baseHash").doesNotExist())
         .andExpect(jsonPath("$.proposals[1].payload.versionId").value("v"))
         .andExpect(jsonPath("$.proposals[2].payload.values.city").value("Madrid"))
-        .andExpect(jsonPath("$.proposals[2].payload.changes[0].field").value("city"));
+        .andExpect(jsonPath("$.proposals[2].payload.changes[0].field").value("city"))
+        .andExpect(jsonPath("$.proposals[3].summary").value("exact summary"))
+        .andExpect(jsonPath("$.proposals[3].payload").isEmpty());
   }
 }

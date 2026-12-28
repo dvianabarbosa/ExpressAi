@@ -77,6 +77,19 @@ public final class SendAnnouncementService implements SendAnnouncementUseCase {
     String phoneNumberId = bot.whatsappPhoneNumberId()
         .orElseThrow(() -> new IllegalStateException("Bot has no WhatsApp number connected."));
 
+    var approved = command.approved();
+    if (approved != null) {
+      if (!phoneNumberId.equals(approved.sender())
+          || !approved.recipients().keySet().equals(java.util.Set.copyOf(command.recipients()))
+          || approved.recipients().size() != command.recipients().size()) throw new IllegalStateException();
+      for (var id : command.recipients()) {
+        conversations.findById(id).filter(c -> id.equals(c.id()) && bot.id().equals(c.botId())
+            && c.jid().equals(approved.recipients().get(id)) && !c.isMarketingOptedOut()
+            && !c.isHidden() && !c.isOwnerAdmin() && c.channel() == ConversationChannel.WHATSAPP)
+            .orElseThrow();
+      }
+    }
+
     // Button payloads come from the template's action bindings when configured; otherwise fall back
     // to whatever the composer computed (legacy unsubscribe heuristic).
     List<TemplateButtonAction> bindings =
@@ -101,7 +114,10 @@ public final class SendAnnouncementService implements SendAnnouncementUseCase {
     int sent = 0;
     for (ConversationId conversationId : command.recipients()) {
       Conversation convo = conversations.findById(conversationId).orElse(null);
-      if (convo == null) continue;
+      if (convo == null || !bot.id().equals(convo.botId()) || !conversationId.equals(convo.id())) continue;
+      if (approved != null && !convo.jid().equals(approved.recipients().get(conversationId))) {
+        throw new IllegalStateException();
+      }
       // Honour marketing opt-out: a contact who unsubscribed must never receive an announcement,
       // even if the operator selects them. Skipped silently — not counted or recorded.
       if (convo.isMarketingOptedOut()) continue;
@@ -162,7 +178,7 @@ public final class SendAnnouncementService implements SendAnnouncementUseCase {
       // can never recognise this send — without the wamid a blast would pause every recipient.
       processedMessages.recordIfAbsent(wamid);
     }
-    return true;
+    return command.approved() == null || (wamid != null && !wamid.isBlank());
   }
 
   private static List<String> concat(List<String> a, List<String> b) {

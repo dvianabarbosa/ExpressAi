@@ -17,5 +17,9 @@ interface JpaBotContactRepository extends JpaRepository<BotContactJpaEntity, Bot
       + " WHERE c.id.botId = :botId AND c.id.phone = :phone AND c.muted = TRUE")
   boolean existsMuted(@Param("botId") String botId, @Param("phone") String phone);
 
+  @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT c FROM BotContactJpaEntity c WHERE c.id = :id")
+  java.util.Optional<BotContactJpaEntity> findForUpdate(@Param("id") BotContactId id);
+
   long countByIdBotId(String botId);
 }

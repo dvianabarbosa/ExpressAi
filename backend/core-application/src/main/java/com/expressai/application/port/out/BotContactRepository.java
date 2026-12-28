@@ -15,6 +15,9 @@ public interface BotContactRepository {
 
   Optional<BotContact> find(BotId botId, E164Phone phone);
 
+  /** For comparing the approved contact and applying its change in one transaction. */
+  Optional<BotContact> findForUpdate(BotId botId, E164Phone phone);
+
   /** The ingest guard's one lookup per inbound message: true iff a row exists and is muted. */
   boolean isMuted(BotId botId, E164Phone phone);
 

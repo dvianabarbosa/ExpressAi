@@ -1,5 +1,6 @@
 package com.expressai.application.service;
 
+import com.expressai.application.service.support.CustomerMemoryTool;
 import com.expressai.application.service.support.ManagerPicker;
 import static com.expressai.application.service.support.OwnerAgentToolkit.LOCAL_CLOCK;
 import static com.expressai.application.service.support.OwnerAgentToolkit.businessZone;
@@ -115,11 +116,15 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
   private final CreateEventGuardrail createEventGuardrail;
   private final java.time.ZoneId zone;
   private final SupervisorLevers levers;
+  private final DashboardTools dashboard;
   private final ProposalDrafts drafts;
   private final ManagerProposals manager;
   private final InstructionPreview preview;
   private final OwnerThreads ownerThreads;
   private final OwnerThreadDelivery messenger;
+  private static final Set<String> OTHERS_WORDS = Set.of("dashboard_read", "read_conversation",
+      "list_conversations", "query_activity", "search_email", "read_email", "delegate_read",
+      "read_website_knowledge");
   private static final Set<String> PHONE_WRITES = Set.of("set_owner_reminder",
       "start_background_task", "cancel_background_task");
   private com.expressai.application.spend.SpendGuard spendGuard =
@@ -150,7 +155,8 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       ProposalDrafts drafts,
       OwnerThreads ownerThreads,
       ManagerProposals manager,
-      InstructionPreview preview, ManagerPicker picker) {
+      InstructionPreview preview, ManagerPicker picker, DashboardTools dashboard) {
+    this.dashboard = Objects.requireNonNull(dashboard);
     this.picker = picker;
     this.manager = Objects.requireNonNull(manager);
     this.preview = Objects.requireNonNull(preview);
@@ -234,6 +240,10 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     Continuation continuation = null;
     List<ToolOutcome> outcomes = List.of();
     SingleReadGuard readGuard = new SingleReadGuard();
+    boolean customerData = false;
+    boolean dashboardData = false;
+    boolean othersWords = false;
+    String dashboardFallback = null;
     // The card an offer_connection call asked for this turn; it rides on the stored reply.
     ActionCard[] offeredCard = new ActionCard[1];
     for (int round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -284,6 +294,16 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
       List<ToolOutcome> settled = new ArrayList<>();
       for (ToolCall call : result.toolCalls()) {
         String outcome = readGuard.refuse(call);
+        if (dashboardFallback != null) {
+          outcome = "Error: full proposal does not fit. Use the dashboard.";
+        } else if (call.name() != null && ((customerData && "dashboard_change".equals(call.name()))
+            || (dashboardData && !toolkit.handlesRead(call.name())
+                && !Set.of("dashboard_read", "dashboard_link", "dashboard_actions").contains(call.name())))) {
+          outcome = "Error: customer data cannot initiate changes. Ask for a separate owner request.";
+        } else if (othersWords && CustomerMemoryTool.OWNER_NAME.equals(call.name())) {
+          // Owner memory rides in every later turn: nobody else's words may get in.
+          outcome = "Error: other people's words were read this turn. Ask the owner to say it again.";
+        }
         if (outcome == null) {
           boolean trying = "preview_instructions".equals(call.name());
           if (trying && examples != null) {
@@ -307,12 +327,22 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
             if (outcome == null) return;
             if (trying && !outcome.startsWith("Error")) examples = outcome;
             readGuard.ran(call, outcome);
+            if ("dashboard_change".equals(call.name()) && outcome.startsWith(DashboardTools.OVERFLOW)) {
+              dashboardFallback = outcome.substring(DashboardTools.OVERFLOW.length());
+            }
+            if (!outcome.startsWith("Error")) {
+              dashboardData |= "dashboard_read".equals(call.name());
+              othersWords |= call.name() != null && OTHERS_WORDS.contains(call.name());
+              customerData |= dashboardData || (call.name() != null && toolkit.handlesRead(call.name()));
+            }
           }
         }
         settled.add(new ToolOutcome(call.id(), outcome, outcome.startsWith("Error")));
       }
+      if (dashboardFallback != null) break;
       outcomes = settled;
     }
+    if (dashboardFallback != null) reply = dashboardFallback;
     if (reply == null || reply.isBlank()) {
       reply = examples != null ? examples : emptyReplyFallback(bot, conversation);
     }
@@ -332,6 +362,9 @@ public class OwnerAgentService implements OwnerTurnRunner, ExecuteOwnerActionUse
     var level = OwnerActionPolicy.level(call.name());
     if (level.isEmpty() || "propose_automation_change".equals(call.name())) {
       return "Error: action not available in chat. Direct the owner to the dashboard.";
+    }
+    if (call.name().startsWith("dashboard_")) {
+      return dashboard.dispatch(bot, conversation, call, live, staged);
     }
     if (level.get() == OwnerActionPolicy.Level.APPROVAL) {
       return stage(bot, conversation, call, now, staged, live);

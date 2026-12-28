@@ -67,19 +67,24 @@ public final class SendReferralKitService implements SendReferralKitUseCase {
       return Result.OUTSIDE_WINDOW;
     }
 
-    String link = buildShareLink(businessNumber, code);
-    String text = BotMessages.referralKit(
-        bot.language(), link, code,
-        settings.refereeDiscountPercent(),
-        settings.referrerRewardPercent(),
-        settings.reminderMilestoneEnabled(),
-        settings.reminderMilestoneSize(),
-        settings.milestoneRewardLabel());
+    String text = render(bot, businessNumber, code);
+    if (command.expectedBot() != null && (!command.expectedBot().equals(bot.id())
+        || !command.expectedBot().equals(conversation.botId()) || !command.conversationId().equals(conversation.id())
+        || !conversation.jid().equals(command.expectedRecipient())
+        || !bot.whatsappPhoneNumberId().orElseThrow().equals(command.expectedSender())
+        || !text.equals(command.expectedText()) || conversation.isOwnerAdmin()
+        || conversation.isHidden() || conversation.isMarketingOptedOut() || conversation.isBotPaused()
+        || conversation.channel() != com.expressai.domain.enums.ConversationChannel.WHATSAPP)) {
+      throw new IllegalStateException();
+    }
     Message msg = conversation.appendAssistantMessage(MessageId.of(ids.newId()), text, now);
     conversations.save(conversation);
 
     String sentId = whatsapp.sendText(
         bot.whatsappPhoneNumberId().orElseThrow(), conversation.jid(), text);
+    if (command.expectedBot() != null && (sentId == null || sentId.isBlank())) {
+      throw new IllegalStateException();
+    }
     if (sentId != null) {
       conversations.attachWabaMessageId(msg.id(), sentId);
     }
@@ -88,6 +93,18 @@ public final class SendReferralKitService implements SendReferralKitUseCase {
 
   /** Click-to-chat deep link to the BUSINESS number, pre-filled with "Vengo invitado por CODE" so
    *  the interceptor recognises the referral. The referrer's own number never appears. */
+  static String render(Bot bot, String businessNumber, String code) {
+    var settings = bot.referralCampaign();
+    String link = buildShareLink(businessNumber, code);
+    return BotMessages.referralKit(
+        bot.language(), link, code,
+        settings.refereeDiscountPercent(),
+        settings.referrerRewardPercent(),
+        settings.reminderMilestoneEnabled(),
+        settings.reminderMilestoneSize(),
+        settings.milestoneRewardLabel());
+  }
+
   private static String buildShareLink(String businessNumber, String code) {
     String digits = businessNumber.replaceAll("\\D", "");
     String message = "¡Hola! Quiero mi descuento. Vengo invitado por " + code;

@@ -133,6 +133,7 @@ class AnthropicAiGatewayTest {
         .andExpect(jsonPath("$.messages[2].content").value("what's up?"))
         // request_human_handoff and remember_customer_fact are unconditional — offered even with
         // nothing else configured.
+        .andExpect(content().string(Matchers.not(Matchers.containsString("dashboard_"))))
         .andExpect(jsonPath("$.tools.length()").value(2))
         .andExpect(jsonPath("$.tools[0].name").value("request_human_handoff"))
         .andExpect(jsonPath("$.tools[1].name").value("remember_customer_fact"))

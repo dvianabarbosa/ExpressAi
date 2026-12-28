@@ -940,9 +940,17 @@ public class WabaWebhookController {
     String text = "text".equals(message.type) && message.text != null ? message.text.body : null;
     AudioPayload voice = "audio".equals(message.type) && message.audio != null
         ? new AudioPayload(message.audio.id, message.audio.mime_type) : null;
+    MediaPayload media = null;
+    if ("image".equals(message.type) && message.image != null && message.image.id != null) {
+      media = new MediaPayload(MediaKind.IMAGE, message.image.id, message.image.mime_type,
+          message.image.caption, null);
+    } else if ("document".equals(message.type) && message.document != null && message.document.id != null) {
+      media = new MediaPayload(MediaKind.DOCUMENT, message.document.id, message.document.mime_type,
+          message.document.caption, message.document.filename);
+    }
     return manager.receive(phoneNumberId, new ManagerMessagesUseCase.Incoming(message.id, message.from, text,
         voice, action, text != null && message.context != null ? message.context.id : null,
-        parseEpochSeconds(message.timestamp), retry));
+        parseEpochSeconds(message.timestamp), retry, media));
   }
 
   // The signed envelope is acknowledged even on a transient lookup failure. Retry only the

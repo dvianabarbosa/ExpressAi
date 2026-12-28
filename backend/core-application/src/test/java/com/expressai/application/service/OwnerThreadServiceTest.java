@@ -147,6 +147,20 @@ class OwnerThreadServiceTest {
   }
 
   @Test
+  void typingTheExactNameOnlyMarksTheConfirmationAndNeverQueuesATurn() {
+    var thread = Conversation.startDashboard(ConversationId.of("dashboard"), BOT_ID, DASH, NOW);
+    stored.set(thread);
+    var clear = AssistantProposal.pending("p", BOT_ID, thread.id(),
+        AssistantProposal.Kind.DASHBOARD_ACTION, Map.of("action", "clear_conversations"),
+        "clear", NOW.minusSeconds(30));
+    when(proposals.findPendingByThread(thread.id())).thenReturn(List.of(clear));
+    assertThat(service.send(OWNER, BOT_ID, "/clear luna").origin()).isEmpty();
+    assertThat(service.send(OWNER, BOT_ID, "/clear Luna").origin()).contains(MessageOrigin.DELETE_NAME);
+    verify(pendingTurns, never()).enqueue(any(), any(), any(), any(), any());
+    verify(proposals, never()).decide(any(), any(), any());
+  }
+
+  @Test
   void aProactivePostAfterTheQuestionDoesNotCloseIt() {
     service.send(OWNER, BOT_ID, "question");
     stored.get().appendAssistantMessage(MessageId.of("p-1"), "report", NOW.plusSeconds(1),

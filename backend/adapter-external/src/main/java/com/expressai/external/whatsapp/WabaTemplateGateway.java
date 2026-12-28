@@ -317,6 +317,7 @@ public class WabaTemplateGateway implements WhatsappTemplateGateway {
     List<String> bodyExamples = new ArrayList<>();
     List<String> quickReplyButtons = new ArrayList<>();
     boolean otpButton = false;
+    boolean incompletePreview = false;
     JsonNode components = t.path("components");
     if (components.isArray()) {
       for (JsonNode c : components) {
@@ -348,9 +349,15 @@ public class WabaTemplateGateway implements WhatsappTemplateGateway {
                 quickReplyButtons.add(firstNonBlank(text(b, "text"), ""));
               } else if (isOneTimeCodeButton(b)) {
                 otpButton = true;
+              } else {
+                incompletePreview = true;
               }
             }
+          } else {
+            incompletePreview = true;
           }
+        } else {
+          incompletePreview = true;
         }
       }
     }
@@ -369,7 +376,7 @@ public class WabaTemplateGateway implements WhatsappTemplateGateway {
     return new TemplateSummary(
         text(t, "id"), text(t, "name"), text(t, "status"), text(t, "category"),
         text(t, "language"), headerParams, bodyParams, bodyText, quickReplyButtons, unsubscribeIndex,
-        headerText, footerText, bodyExamples, headerFormat, otpButton);
+        headerText, footerText, bodyExamples, headerFormat, otpButton, incompletePreview);
   }
 
   /** Meta creates an Authentication template's code button as {@code type: OTP} but lists it back as

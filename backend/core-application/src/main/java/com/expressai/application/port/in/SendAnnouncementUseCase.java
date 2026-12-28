@@ -4,7 +4,9 @@ import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.BroadcastId;
 import com.expressai.domain.id.ConversationId;
 import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.WhatsappJid;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Owner-triggered announcement: sends a chosen approved template (with operator-supplied variable
@@ -16,6 +18,13 @@ public interface SendAnnouncementUseCase {
 
   Result run(Command command);
 
+  record Audience(String sender, Map<ConversationId, WhatsappJid> recipients) {
+    public Audience {
+      Objects.requireNonNull(sender);
+      recipients = Map.copyOf(recipients);
+    }
+  }
+
   record Command(
       UserId requesterId,
       BotId botId,
@@ -24,7 +33,15 @@ public interface SendAnnouncementUseCase {
       List<String> headerParams,
       List<String> bodyParams,
       List<String> quickReplyPayloads,
-      List<ConversationId> recipients) {
+      List<ConversationId> recipients,
+      Audience approved) {
+
+    public Command(UserId requesterId, BotId botId, String templateName, String language,
+        List<String> headerParams, List<String> bodyParams, List<String> quickReplyPayloads,
+        List<ConversationId> recipients) {
+      this(requesterId, botId, templateName, language, headerParams, bodyParams, quickReplyPayloads,
+          recipients, null);
+    }
 
     public Command {
       Objects.requireNonNull(requesterId, "requesterId");
