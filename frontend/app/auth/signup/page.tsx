@@ -43,24 +43,12 @@ function SignUpForm() {
         setError(
           res.status === 403
             ? branded(t.authErrorAccessDenied)
-            : data.error || t.somethingWentWrong
+            : data.code === "USE_PROVIDER"
+              ? t.authErrorUseProvider
+              : data.error || t.somethingWentWrong
         );
         setLoading(false);
         return;
-      }
-
-      if (data.verified) {
-        // Google user who added a password — sign in immediately
-        const result = await signIn("credentials", {
-          email,
-          password,
-          redirect: false,
-          callbackUrl,
-        });
-        if (result?.url) {
-          window.location.href = result.url;
-          return;
-        }
       }
 
       // New user — show "check your email" message
