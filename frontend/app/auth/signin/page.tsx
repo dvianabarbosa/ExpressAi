@@ -20,6 +20,11 @@ function SignInForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [failure, setFailure] = useState<"credentials" | "unverified" | null>(
+    errorParam === "CredentialsSignin" ? "credentials" : null,
+  );
+  const [resend, setResend] = useState<"idle" | "sending" | "sent">("idle");
+
   const accessDenied = errorParam === "AccessDenied";
   const errorMessage =
     errorParam === "CredentialsSignin"
@@ -33,6 +38,8 @@ function SignInForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setFailure(null);
+    setResend("idle");
     setLoading(true);
 
     const result = await signIn("credentials", {
@@ -44,10 +51,30 @@ function SignInForm() {
 
     setLoading(false);
 
-    if (result?.error) {
-      setError(t.authErrorCredentials);
+    if (result?.error === "CredentialsSignin") {
+      const unverified = result.code === "unverified";
+      setFailure(unverified ? "unverified" : "credentials");
+      setError(unverified ? t.authErrorUnverified : t.authErrorCredentials);
+    } else if (result?.error) {
+      setError(t.authErrorDefault);
     } else if (result?.url) {
       window.location.href = result.url;
+    }
+  }
+
+  async function handleResend() {
+    setResend("sending");
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (!res.ok) throw new Error();
+      setResend("sent");
+    } catch {
+      setResend("idle");
+      setError(t.authErrorDefault);
     }
   }
 
@@ -68,6 +95,30 @@ function SignInForm() {
               {t.requestAccessLink}
             </Link>
           )}
+          {failure === "credentials" && (
+            <p className="mt-1">
+              {t.authErrorCreateFirst}{" "}
+              <Link
+                href={`/auth/signup?callbackUrl=${encodeURIComponent(callbackUrl)}`}
+                className="font-medium underline"
+              >
+                {t.signUpButton}
+              </Link>
+            </p>
+          )}
+          {failure === "unverified" &&
+            (resend === "sent" ? (
+              <p className="mt-1">{t.verificationResent}</p>
+            ) : (
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={resend === "sending"}
+                className="block mt-1 font-medium underline disabled:opacity-50"
+              >
+                {resend === "sending" ? t.resendingVerification : t.resendVerification}
+              </button>
+            ))}
         </div>
       )}
 

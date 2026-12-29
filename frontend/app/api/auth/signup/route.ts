@@ -47,16 +47,16 @@ export async function POST(req: Request) {
       );
     }
 
-    const hashedPassword = await hash(password, 12);
-
-    // Case 2: Existing Google user (no password) — add password
-    if (existingUser && !existingUser.password) {
-      await prisma.user.update({
-        where: { id: existingUser.id },
-        data: { password: hashedPassword },
-      });
-      return NextResponse.json({ verified: true });
+    // Case 2: Existing Google or Facebook user (no password). Never set one here: the caller has
+    // not shown that the account is theirs.
+    if (existingUser) {
+      return NextResponse.json(
+        { error: "This account signs in with Google or Facebook.", code: "USE_PROVIDER" },
+        { status: 409 }
+      );
     }
+
+    const hashedPassword = await hash(password, 12);
 
     // Case 1: New user — create and send verification email
     await prisma.user.create({

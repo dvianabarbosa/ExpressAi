@@ -1,10 +1,14 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Google from "next-auth/providers/google";
 import Facebook from "next-auth/providers/facebook";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import { compare } from "bcryptjs";
+
+class EmailNotVerifiedError extends CredentialsSignin {
+  code = "unverified";
+}
 
 const useSecureCookies = process.env.NEXTAUTH_URL?.startsWith("https://");
 const cookieDomain = process.env.COOKIE_DOMAIN || undefined;
@@ -65,10 +69,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const user = await prisma.user.findUnique({ where: { email } });
         if (!user || !user.password) return null;
-        if (!user.emailVerified) return null;
 
         const isValid = await compare(password, user.password);
         if (!isValid) return null;
+        // Only after the password matched, so it tells nobody else that the account exists.
+        if (!user.emailVerified) throw new EmailNotVerifiedError();
 
         return {
           id: user.id,
