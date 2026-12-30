@@ -2,7 +2,7 @@
 title: Confirmaciones y comandos
 description: Apruebe o rechace lo que propone el asistente y use los comandos de chat del propietario.
 translation: generated
-source_hash: b1de21a5c3dea56742736c82d28f39264476209bbbc57da5c7b4c019f26f57cd
+source_hash: 4e4eeb820ef8e5bd217382d3e21031c42b82edf4be7090f5d536a92b97cd4461
 ---
 
 Algunas acciones solo se ejecutan después de que usted las apruebe: enviar o responder correos, cambiar o cancelar un evento de calendario, cambiar una automatización, añadir algo a lo que sabe el asistente y cambiar o restaurar sus instrucciones o ajustes. La regla es la misma en WhatsApp y en el panel, y no se puede desactivar pidiéndoselo al asistente.
@@ -26,6 +26,8 @@ Para eliminar el asistente o borrar todas las conversaciones de clientes, deje s
 - `/bot`: reanuda las conversaciones pausadas elegibles para este bot. Omite los contactos pausados por la lista de contactos silenciados.
 - `/bot <number>`: reanuda la conversación de ese número y quita el silencio de su entrada de contacto. Sustituya el marcador de posición por el número completo, incluido el prefijo de país.
 - `/reset`: rechaza todas las acciones que esperan en este chat y reinicia la memoria conversacional del asistente del propietario, incluidos los datos guardados. Los mensajes y el historial de acciones se conservan; esto no deshace un email ni un evento de calendario.
+- `/bots`: elige con qué asistente hablas. Solo en el [contacto de la cuenta](/es/owner-assistant/link-number/).
+- `/unlink`: retira el acceso de este teléfono a tu cuenta. Solo en el contacto de la cuenta.
 
 Estos comandos requieren el número de propietario vinculado. **Reset chat memory** en **WhatsApp admin access** ofrece la alternativa de reinicio desde el panel. Los eventos de calendario nuevos y los recordatorios para usted se ejecutan sin aprobación; redacte esas solicitudes con cuidado.
 

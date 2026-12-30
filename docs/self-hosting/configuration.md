@@ -112,11 +112,30 @@ number that was added first when it opens its account page or creates an assista
 number it waits, the first address in `ADMIN_EMAILS` gets one email, and the owner can still link a phone to each
 assistant. A number you add goes to the account you choose, or to the one that has waited longest.
 
-1. Add and verify the number in WhatsApp Manager, in an account your system user can manage. Set its
-   display name and picture there. Do not open the number in WhatsApp or WhatsApp Business.
-2. Copy the phone number ID and the WhatsApp Business Account ID into the page. Meta has to confirm both, and that no
+To set up a new customer:
+
+1. Add and verify the number in WhatsApp Manager, in your own business and not the customer's. Set its
+   display name and picture there. Do not open the number in WhatsApp or WhatsApp Business. The phone or
+   SIM is only needed to receive Meta's verification code, but keep the line active.
+2. In Meta's business settings, give your system user full control of the number's WhatsApp account.
+3. Wait until the customer has created their account. Approve their email under **Access requests** first if
+   sign-up is by invitation. A number added earlier goes to the first account that needs one.
+4. Copy the phone number ID and the WhatsApp Business Account ID into the page. WhatsApp Manager shows the
+   first in the number's settings. The second is the ID of the WhatsApp account in the business settings, not the
+   business ID. Under **Give to**, choose the customer. Meta has to confirm both IDs, and that no
    phone app holds the number. For a number that is not registered yet, type a new six-digit PIN and
    keep it: the server does not store it.
+5. Write to the number from a phone that is not linked to it. It answers with the link to the account page, at
+   most once an hour for each phone. If nothing arrives, check the webhook before going on.
+6. Ask the customer to reload the dashboard, open **Account** and select **Link my phone** under
+   **Manage from WhatsApp**. They send the message from their personal WhatsApp and confirm by email.
+7. Have them ask a question, send a voice note, and decline and approve a small change.
+
+If the customer sees "Something went wrong" under **WhatsApp admin access**, their page was open before
+they got the number. That card links a single assistant, which the server refuses once the account has a
+number of its own. Reloading the page shows the right card.
+
+Meta limits how many numbers a business can have. Check your limit in WhatsApp Manager before buying more.
 
 Taking a number back unlinks its phone and gives the number to the next account in line. The earlier
 chat stays out of reach of the next account.
