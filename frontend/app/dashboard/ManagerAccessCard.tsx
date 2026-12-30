@@ -1,25 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import QRCode from "qrcode";
+import { useState } from "react";
 import { useLanguage, pick } from "@/lib/language-context";
-
-interface ManagerLinkStatus {
-  available: boolean;
-  number: string | null;
-  confirmationEmailAvailable: boolean;
-  linked: boolean;
-  maskedPhone: string | null;
-  verifiedAt: string | null;
-}
-
-interface LinkCode {
-  code: string;
-  expiresAt: string;
-}
-
-const LINK_POLL_MS = 5_000;
-const CONFIRM_TTL_MS = 15 * 60_000;
+import { useManagerLink } from "@/app/dashboard/useManagerLink";
 
 const COPY = {
   en: {
@@ -105,106 +88,12 @@ const COPY = {
 export default function ManagerAccessCard() {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
-  const [status, setStatus] = useState<ManagerLinkStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const [code, setCode] = useState<LinkCode | null>(null);
-  const [codeExpired, setCodeExpired] = useState(false);
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const link = useManagerLink(c.linkMessagePrefix);
+  const { status, busy, error, code, codeExpired, qrDataUrl, sendUrl, openChatUrl, load, requestCode } = link;
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
 
-  const load = useCallback(() => {
-    fetch("/api/account/manager-link")
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((s: ManagerLinkStatus) => {
-        setStatus(s);
-        setError(false);
-      })
-      .catch(() => setError(true));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const linked = status?.linked ?? false;
-
-  useEffect(() => {
-    if (!code || linked) return;
-    const expiresAt = new Date(code.expiresAt).getTime();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setCodeExpired(now >= expiresAt);
-      if (now >= expiresAt + CONFIRM_TTL_MS) {
-        clearInterval(timer);
-        return;
-      }
-      if (document.hidden) return;
-      fetch("/api/account/manager-link")
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((s: ManagerLinkStatus) => {
-          setStatus(s);
-          if (s.linked) {
-            setCode(null);
-          }
-        })
-        .catch(() => {});
-    }, LINK_POLL_MS);
-    return () => clearInterval(timer);
-  }, [code, linked]);
-
-  useEffect(() => {
-    if (!code || !status?.number) {
-      setQrDataUrl(null);
-      return;
-    }
-    const cleanNumber = status.number.replace(/\D/g, "");
-    const text = `${c.linkMessagePrefix}${code.code}`;
-    const waUrl = `https://wa.me/${cleanNumber}?text=${encodeURIComponent(text)}`;
-    QRCode.toDataURL(waUrl, {
-      margin: 2,
-      color: {
-        dark: "#000000",
-        light: "#ffffff",
-      },
-      width: 180,
-    })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(null));
-  }, [code, status?.number, c.linkMessagePrefix]);
-
-  async function requestCode() {
-    if (busy) return;
-    setBusy(true);
-    setError(false);
-    try {
-      const res = await fetch("/api/account/manager-link/code", { method: "POST" });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-      setCode(data);
-      setCodeExpired(false);
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function unlink() {
-    if (busy) return;
-    setBusy(true);
-    setError(false);
-    try {
-      const res = await fetch("/api/account/manager-link", { method: "DELETE" });
-      if (!res.ok) throw new Error();
-      setCode(null);
-      setConfirmingUnlink(false);
-      load();
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
+    if (await link.unlink()) setConfirmingUnlink(false);
   }
 
   if (status && !status.available) {
@@ -217,11 +106,6 @@ export default function ManagerAccessCard() {
     "inline-flex items-center justify-center min-h-[40px] border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-medium px-4 py-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] disabled:opacity-50";
   const dangerBtn =
     "inline-flex items-center justify-center min-h-[40px] bg-red-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-red-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:opacity-50";
-
-  const managerDigits = status?.number?.replace(/\D/g, "") ?? "";
-  const codeSentence = code ? `${c.linkMessagePrefix}${code.code}` : "";
-  const sendUrl = managerDigits && code ? `https://wa.me/${managerDigits}?text=${encodeURIComponent(codeSentence)}` : "";
-  const openChatUrl = managerDigits ? `https://wa.me/${managerDigits}` : "";
 
   return (
     <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">

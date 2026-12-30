@@ -11,19 +11,22 @@ const SLOP_PX = 6;
 const EDGE_PX = 90;
 const SCROLL_STEP_PX = 14;
 
-export type PetDrag = { x: number; y: number; over: Channel | null };
+/** Where the pet can be dropped: a channel card, or the phone that links the owner's WhatsApp. */
+export type DropTarget = Channel | "PHONE";
 
-function channelAt(x: number, y: number): Channel | null {
+export type PetDrag = { x: number; y: number; over: DropTarget | null };
+
+function targetAt(x: number, y: number): DropTarget | null {
   const zone = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-channel]");
-  return (zone?.dataset.dropChannel as Channel | undefined) ?? null;
+  return (zone?.dataset.dropChannel as DropTarget | undefined) ?? null;
 }
 
 /**
- * Dragging the pet onto a channel card, with pointer events so it works with touch. Only elements
- * carrying data-drop-channel accept a drop; anywhere else does nothing. It is an extra path: every
- * channel that accepts a drop keeps its own Connect button.
+ * Dragging the pet onto a channel card or the phone, with pointer events so it works with touch.
+ * Only elements carrying data-drop-channel accept a drop; anywhere else does nothing. It is an
+ * extra path: everything that accepts a drop keeps its own button.
  */
-export function usePetDrag(onDrop: (channel: Channel) => void) {
+export function usePetDrag(onDrop: (target: DropTarget) => void) {
   const [drag, setDrag] = useState<PetDrag | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
 
@@ -37,7 +40,7 @@ export function usePetDrag(onDrop: (channel: Channel) => void) {
     let started = false;
     let frame = 0;
 
-    const show = () => setDrag({ ...at, over: channelAt(at.x, at.y) });
+    const show = () => setDrag({ ...at, over: targetAt(at.x, at.y) });
     const scroll = () => {
       const step =
         at.y < EDGE_PX ? -SCROLL_STEP_PX : at.y > window.innerHeight - EDGE_PX ? SCROLL_STEP_PX : 0;
@@ -77,9 +80,9 @@ export function usePetDrag(onDrop: (channel: Channel) => void) {
     };
     const up = (e: PointerEvent) => {
       if (e.pointerId !== down.pointerId) return;
-      const channel = started ? channelAt(e.clientX, e.clientY) : null;
+      const target = started ? targetAt(e.clientX, e.clientY) : null;
       stop();
-      if (channel) onDrop(channel);
+      if (target) onDrop(target);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") stop();

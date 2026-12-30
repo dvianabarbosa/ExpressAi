@@ -17,6 +17,8 @@ Your assistants do not need a connected WhatsApp number for this. Use your perso
 3. Scan the QR code with your phone, or select **Send in WhatsApp** if you are already on it. Send the message as it is, within 10 minutes.
 4. Open the confirmation email, sent to the address you sign in with, and confirm through its link within 15 minutes. Sending the message alone does not activate access.
 
+You can also start from an assistant's page: drag the assistant onto the phone, or select **Move to my phone**, and continue from step 3.
+
 WhatsApp then shows **✅ Phone linked**, and the card shows **Linked number**. Save the number as a contact and ask for an overview by text or voice note.
 
 With several assistants, the chat asks which one you mean. Send `/bots` to switch. A phone can manage only one account. If it was already linked to one of your bots, that link moves to your account.

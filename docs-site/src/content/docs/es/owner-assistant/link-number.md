@@ -2,7 +2,7 @@
 title: Vincula tu número de propietario
 description: Gestiona tus asistentes desde tu propio WhatsApp, con un contacto para toda la cuenta o una vinculación por bot.
 translation: generated
-source_hash: d719e073d2fdee5fab343be53a42d97dec9194c27a9400e7da42ebe1e857d1e4
+source_hash: bc25da3d74a5aaf20a8c5e02a09900ad304a53a6498a8d47aa466a98992e32a1
 ---
 
 Vincula tu número personal de WhatsApp para gestionar tus asistentes desde el chat. Hay dos formas, y el panel muestra la que te corresponde:
@@ -18,6 +18,8 @@ Para esto, tus asistentes no necesitan un número de WhatsApp conectado. Usa tu 
 2. Selecciona **Vincular mi teléfono**.
 3. Escanea el código QR con tu teléfono, o selecciona **Enviar por WhatsApp** si ya estás en él. Envía el mensaje tal cual, en un plazo de 10 minutos.
 4. Abre el correo de confirmación, enviado a la dirección con la que inicias sesión, y confirma a través de su enlace en un plazo de 15 minutos. Enviar solo el mensaje no activa el acceso.
+
+También puedes empezar desde la página de un asistente: arrastra el asistente al teléfono, o selecciona **Pasar a mi teléfono**, y continúa desde el paso 3.
 
 WhatsApp muestra entonces **✅ Teléfono vinculado**, y la tarjeta muestra **Número vinculado**. Guarda el número como contacto y pide un resumen general por texto o nota de voz.
 

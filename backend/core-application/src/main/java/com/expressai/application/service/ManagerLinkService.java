@@ -275,9 +275,9 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       scoped.byUser(next.userId()).filter(l -> l.phone().equals(next.phone())
           && delivery.lines().current(l)).ifPresent(l ->
           delivery.fixed(delivery.lines().sender(l), l.phone(), say(language(delivery.lines().owned(l.userId())),
-              "✅ Teléfono vinculado. ¿En qué te ayudo?",
-              "✅ Phone linked. How can I help?",
-              "✅ Telèfon vinculat. En què et puc ajudar?")));
+              "✅ Teléfono vinculado. ¡Hola! Ya estoy aquí, en tu teléfono. ¿En qué te ayudo?",
+              "✅ Phone linked. Hi, I'm here in your phone! How can I help?",
+              "✅ Telèfon vinculat. Hola! Ja estic ací, en el teu telèfon. En què et puc ajudar?")));
     } catch (RuntimeException failure) {
       log.warning("[manager] welcome failed" + " cause=" + failure.getClass().getSimpleName());
     }
