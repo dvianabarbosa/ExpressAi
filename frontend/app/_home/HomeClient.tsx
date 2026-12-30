@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import CookieConsent from "@/components/CookieConsent";
 import AssistantMascot from "@/components/landing/AssistantMascot";
 import BotSimulator from "@/components/landing/BotSimulator";
+import { Snow, useChristmas } from "@/components/landing/Christmas";
 import { waMeHref } from "@/components/WhatsAppFab";
 import { LanguageProvider, useLanguage, pick, type Lang } from "@/lib/language-context";
 import { BCP47 } from "@/lib/locale-routes";
@@ -502,6 +503,7 @@ function HomeContent() {
   const { lang, localeLink } = useLanguage();
   const s = pick(t, lang);
   const wa = waMeHref(pick(OPENER, lang));
+  const christmas = useChristmas();
 
   return (
     <div className="landing min-h-screen bg-white text-zinc-900">
@@ -509,7 +511,7 @@ function HomeContent() {
 
       <main>
         {/* HERO: the sketch */}
-        <section className="flex min-h-[100svh] flex-col items-center justify-center px-5 pb-14 pt-20 text-center sm:pt-24 md:pb-20">
+        <section className="flex min-h-[100svh] overflow-x-clip flex-col items-center justify-center px-5 pb-14 pt-20 text-center sm:pt-24 md:pb-20">
           <p className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.01em] text-zinc-900">
             <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
               <span className="online-ping absolute inset-0 rounded-full bg-[#25D366]" />
@@ -525,7 +527,8 @@ function HomeContent() {
             </div>
             {/* The pet's viewBox now has 34 units of headroom above the body for hair (≈ 14% of its width),
                 so the old top margins shrink by that much to keep the pet where it was. */}
-            <AssistantMascot title={s.mascot} className="-mt-3 h-auto w-[168px] sm:mt-0.5 sm:w-[260px] md:-mt-0.5 md:w-[300px]" />
+            <AssistantMascot title={s.mascot} santaHat={christmas} className={`${christmas ? "mt-2" : "-mt-3"} h-auto w-[168px] sm:mt-0.5 sm:w-[260px] md:-mt-0.5 md:w-[300px]`} />
+            {christmas && <Snow />}
           </div>
 
           <h1 className="mt-5 max-w-[16ch] text-balance text-[2.25rem] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl md:mt-8 md:text-7xl">
@@ -798,6 +801,9 @@ function HomeContent() {
         @keyframes mascot-shadow { 0%,100% { transform: scaleX(1); opacity: .07; } 50% { transform: scaleX(.88); opacity: .045; } }
         @keyframes mascot-blink { 0%,93%,97%,100% { transform: scaleY(1); } 95% { transform: scaleY(.08); } }
 
+        .snow-fall { animation: snow-fall linear infinite; }
+        @keyframes snow-fall { 0% { transform: translateY(0); opacity: 0; } 10%,85% { opacity: 1; } 100% { transform: translateY(100%); opacity: 0; } }
+
         .typing-dot { width: 7px; height: 7px; border-radius: 9999px; background: #a1a1aa; animation: typing 1.1s ease-in-out infinite; }
         @keyframes typing { 0%,60%,100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }
         .greeting-text { animation: greeting-in .5s cubic-bezier(.16,1,.3,1); }
@@ -817,7 +823,7 @@ function HomeContent() {
         @keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 
         @media (prefers-reduced-motion: reduce) {
-          .mascot-body, .mascot-shadow, .mascot-eyes, .typing-dot, .greeting-text, .online-ping, .menu-panel:not([hidden]), .sim-in, .sim-pop, .sim-spin { animation: none; }
+          .mascot-body, .mascot-shadow, .mascot-eyes, .typing-dot, .greeting-text, .online-ping, .menu-panel:not([hidden]), .sim-in, .sim-pop, .sim-spin, .snow-fall { animation: none; }
           .online-ping { display: none; }
         }
       `}</style>
