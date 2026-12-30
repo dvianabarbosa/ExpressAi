@@ -5,6 +5,7 @@ import { useLanguage, pick } from "@/lib/language-context";
 import BotAvatar from "@/components/BotAvatar";
 import type { PetLook } from "@/lib/assistant-pets";
 import { useManagerLink } from "@/app/dashboard/useManagerLink";
+import PhonePreview, { PhoneBubble } from "@/app/dashboard/PhonePreview";
 
 /** "Not now" is remembered in this browser; the same link stays available under Account. */
 const LATER_KEY = "expressai:move-to-phone-later";
@@ -289,51 +290,32 @@ export default function MoveToPhone({
         )}
       </div>
 
-      {/* The phone: a drawing of a WhatsApp chat, so a screen reader gets the steps, not this. */}
-      <div
-        data-drop-channel={accepts ? "PHONE" : undefined}
-        aria-hidden="true"
-        className={`mx-auto flex h-80 w-56 shrink-0 flex-col overflow-hidden rounded-[1.75rem] border-4 border-zinc-300 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 ${dropRing}`}
-      >
-        <div className="flex items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
-          {step === "drop" ? (
-            <span className="h-7 w-7 rounded-full border border-dashed border-zinc-300 dark:border-zinc-600" />
-          ) : (
-            face("w-7 h-7")
-          )}
-          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">ExpressAi</span>
-          <span className="ml-auto text-[11px] text-zinc-500 dark:text-zinc-400">{c.preview}</span>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col justify-end gap-2 p-3">
-          {step === "drop" ? (
-            <div className="flex flex-1 items-center justify-center rounded-2xl border-2 border-dashed border-zinc-300 text-sm font-medium text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-              {c.empty}
+      <PhonePreview
+        label={c.preview}
+        face={step === "drop" ? undefined : face("w-7 h-7")}
+        drop={step === "drop" ? c.empty : null}
+        ring={dropRing}
+        footer={
+          step === "send" && !codeExpired ? (
+            <div className="flex items-end gap-2 border-t border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-900">
+              <span className="min-w-0 flex-1 rounded-2xl border border-zinc-200 px-3 py-1.5 text-xs break-words text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">
+                {link.message}
+              </span>
+              <a
+                href={link.sendUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                tabIndex={-1}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#052e16] hover:bg-[#1ebe5d]"
+              >
+                <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M3 20.5 21.5 12 3 3.5v6.6l12 1.9-12 1.9z" /></svg>
+              </a>
             </div>
-          ) : (
-            <p className="max-w-[90%] self-start rounded-2xl rounded-bl-sm border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100">
-              {step === "done" ? c.here : c.ask}
-            </p>
-          )}
-        </div>
-
-        {step === "send" && !codeExpired && (
-          <div className="flex items-end gap-2 border-t border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-900">
-            <span className="min-w-0 flex-1 rounded-2xl border border-zinc-200 px-3 py-1.5 text-xs break-words text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">
-              {link.message}
-            </span>
-            <a
-              href={link.sendUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              tabIndex={-1}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#052e16] hover:bg-[#1ebe5d]"
-            >
-              <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M3 20.5 21.5 12 3 3.5v6.6l12 1.9-12 1.9z" /></svg>
-            </a>
-          </div>
-        )}
-      </div>
+          ) : null
+        }
+      >
+        <PhoneBubble>{step === "done" ? c.here : c.ask}</PhoneBubble>
+      </PhonePreview>
     </section>
   );
 }
