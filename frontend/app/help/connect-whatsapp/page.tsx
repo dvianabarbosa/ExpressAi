@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import CurrentYear from "@/components/CurrentYear";
 import Navbar from "@/components/Navbar";
 import { LanguageProvider, useLanguage, pick, type Lang } from "@/lib/language-context";
 import { CONTACT_EMAIL } from "@/lib/operator-info";
@@ -300,7 +301,7 @@ function ConnectWhatsappGuideContent() {
         </div>
       </main>
       <footer className="py-8 px-6 border-t border-zinc-100 text-center text-sm text-zinc-400">
-        &copy; {new Date().getFullYear()} ExpressAi
+        &copy; <CurrentYear /> ExpressAi
       </footer>
     </div>
   );
