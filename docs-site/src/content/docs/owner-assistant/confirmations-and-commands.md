@@ -24,6 +24,8 @@ To delete the assistant or clear all customer conversations, leave just that pro
 - `/bot`: resume eligible paused conversations for this bot. It skips contacts paused by the muted-contact list.
 - `/bot <number>`: resume that number's conversation and unmute its contact entry. Replace the placeholder with the full number, including country code.
 - `/reset`: decline every action waiting in this chat and reset the owner assistant's conversational memory, including saved facts. Messages and the action history remain; this does not undo an email or calendar event.
+- `/bots`: choose which assistant you are talking to. Only in the [account contact](/owner-assistant/link-number/).
+- `/unlink`: remove this phone's access to your account. Only in the account contact.
 
 These commands require the linked owner number. **Reset chat memory** on **WhatsApp admin access** provides the dashboard reset alternative. New calendar events and reminders for you run without approval; phrase those requests carefully.
 
