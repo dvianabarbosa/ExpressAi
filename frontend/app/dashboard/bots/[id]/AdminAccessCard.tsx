@@ -142,6 +142,8 @@ export default function AdminAccessCard({
   const [notice, setNotice] = useState<string | null>(null);
   const [code, setCode] = useState<LinkCode | null>(null);
   const [codeExpired, setCodeExpired] = useState(false);
+  /** The account got a manager number after this page was opened, so the server refuses this card. */
+  const [moved, setMoved] = useState(false);
 
   const load = useCallback(() => {
     fetch(`/api/bots/${botId}/owner-link`)
@@ -181,6 +183,10 @@ export default function AdminAccessCard({
     setError(false);
     try {
       const res = await fetch(`/api/bots/${botId}/owner-link/code`, { method: "POST" });
+      if (res.status === 409 && (await res.text()).includes("manager_available")) {
+        setMoved(true);
+        return;
+      }
       if (!res.ok) throw new Error();
       setCode(await res.json());
       setCodeExpired(false);
@@ -250,7 +256,7 @@ export default function AdminAccessCard({
     );
   }
 
-  if (shared && status && !status.linked) {
+  if ((shared || moved) && status && !status.linked) {
     return (
       <div className="mt-6">
         <ManagerAccessCard />
