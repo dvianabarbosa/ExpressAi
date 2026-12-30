@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import CookieConsent from "@/components/CookieConsent";
+import CurrentYear from "@/components/CurrentYear";
 import AssistantMascot from "@/components/landing/AssistantMascot";
 import BotSimulator from "@/components/landing/BotSimulator";
 import { Snow, useChristmas } from "@/components/landing/Christmas";
@@ -676,7 +677,7 @@ function HomeContent() {
 
             <ul className="mt-12 grid gap-5 md:mt-16 md:grid-cols-3">
               {s.osCards.map((c) => (
-                <li key={c.head} className="flex flex-col rounded-2xl border border-zinc-200 p-6">
+                <li key={c.head} className="flex min-w-0 flex-col rounded-2xl border border-zinc-200 p-6">
                   <p className="text-lg font-semibold tracking-[-0.015em]">{c.head}</p>
                   <p className="mt-2 text-pretty text-[15px] leading-relaxed text-zinc-600">{c.body}</p>
                   {"code" in c && c.code && (
@@ -751,7 +752,7 @@ function HomeContent() {
       <footer className="bg-zinc-950 px-5 pb-10 text-sm text-zinc-400">
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 border-t border-zinc-800 pt-8 md:flex-row md:justify-between">
           <p>
-            &copy; {new Date().getFullYear()} ExpressAi · {s.rights}
+            &copy; <CurrentYear /> ExpressAi · {s.rights}
           </p>
           <nav className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             <Link href={localeLink("/privacy-policy")} className="hover:text-zinc-100 transition-colors">

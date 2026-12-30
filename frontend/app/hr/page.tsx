@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import Navbar from "@/components/Navbar";
 import CookieConsent from "@/components/CookieConsent";
+import CurrentYear from "@/components/CurrentYear";
 import { LanguageProvider, useLanguage, pick } from "@/lib/language-context";
 import { OPERATOR_NAME } from "@/lib/operator-info";
 
@@ -1198,7 +1199,7 @@ function HrContent() {
       {/* FOOTER */}
       <footer className="py-8 px-6 border-t border-zinc-100 dark:border-zinc-800 text-center text-sm text-zinc-400">
         <p>
-          &copy; {new Date().getFullYear()} ExpressAi — {s.footer}
+          &copy; <CurrentYear /> ExpressAi — {s.footer}
         </p>
         <p className="mt-2 flex items-center justify-center gap-4">
           <Link href="/privacy-policy" className="hover:text-zinc-700 dark:hover:text-zinc-200 underline underline-offset-2">

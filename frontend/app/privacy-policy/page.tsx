@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import ContactEmail from "@/components/ContactEmail";
+import CurrentYear from "@/components/CurrentYear";
 import Navbar from "@/components/Navbar";
 import { CONTACT_PHONE, contactPhoneTail, operatorName } from "@/lib/operator-info";
 import { LanguageProvider, useLanguage, pick, type Lang } from "@/lib/language-context";
@@ -1017,7 +1018,7 @@ function PrivacyPolicyContent() {
         </div>
       </main>
       <footer className="py-8 px-6 border-t border-zinc-100 text-center text-sm text-zinc-400">
-        &copy; {new Date().getFullYear()} ExpressAi
+        &copy; <CurrentYear /> ExpressAi
       </footer>
     </div>
   );
