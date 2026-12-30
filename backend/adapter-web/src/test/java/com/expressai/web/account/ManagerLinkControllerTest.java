@@ -13,6 +13,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.expressai.application.port.in.ManagerLinkUseCase;
+import com.expressai.application.port.in.ManagerInviteUseCase;
+import com.expressai.domain.exception.AssistantConflictException;
+import org.springframework.http.MediaType;
 import com.expressai.application.port.in.ManagerLinkUseCase.Preview;
 import com.expressai.web.error.RestExceptionHandler;
 import com.expressai.web.security.CurrentUserArgumentResolver;
@@ -30,7 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** The confirm endpoints are reached from the email link on any device — no dashboard session,
  *  so confirmation runs anonymously. The unguessable token IS the credential. */
-@WebMvcTest(controllers = ManagerLinkController.class)
+@WebMvcTest(controllers = {ManagerLinkController.class, ManagerInviteController.class})
 @Import({WebSecurityConfig.class, RestExceptionHandler.class, WebMvcConfig.class,
     CurrentUserArgumentResolver.class})
 class ManagerLinkControllerTest {
@@ -38,6 +41,7 @@ class ManagerLinkControllerTest {
   @Autowired MockMvc mvc;
 
   @MockitoBean ManagerLinkUseCase confirmLink;
+  @MockitoBean ManagerInviteUseCase invitations;
   @MockitoBean AuthenticationManager authenticationManager;
   @MockitoBean UserDetailsService userDetailsService;
 
@@ -74,6 +78,34 @@ class ManagerLinkControllerTest {
     when(confirmLink.confirm("stale")).thenReturn(Optional.empty());
 
     mvc.perform(post("/api/manager-link/confirm/stale")).andExpect(status().isNotFound());
+  }
+
+  @Test void inviteUsesTheSessionAndOnlyReturnsMaskedStatus() throws Exception {
+    String path = "/api/account/manager-invite";
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{}")).andExpect(status().isUnauthorized());
+    UserId user = UserId.of("a");
+    var principal = new AuthenticatedUser(user, "a@x.test", "$h", true, List.of());
+    var signedIn = org.springframework.security.test.web.servlet.request
+        .SecurityMockMvcRequestPostProcessors.user(principal);
+    var sent = new ManagerInviteUseCase.Status(ManagerInviteUseCase.State.SENT, "••••456", true, true);
+    when(invitations.invite(user, "+34600123456")).thenReturn(sent);
+    when(invitations.status(user)).thenReturn(sent);
+    mvc.perform(post(path).with(signedIn).contentType(MediaType.APPLICATION_JSON)
+        .content("{}")).andExpect(status().isForbidden());
+    mvc.perform(post(path).with(signedIn).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"phone\":\"+34600123456\",\"userId\":\"b\"}")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.maskedPhone").value("••••456"))
+        .andExpect(jsonPath("$.phone").doesNotExist()).andExpect(jsonPath("$.token").doesNotExist());
+    mvc.perform(get(path).with(signedIn).param("userId", "b")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("SENT")).andExpect(jsonPath("$.available").value(true))
+        .andExpect(jsonPath("$.templateReady").value(true));
+    when(invitations.invite(user, "bad")).thenThrow(
+        new AssistantConflictException("manager_invalid_phone", "Invalid phone."));
+    mvc.perform(post(path).with(signedIn).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"phone\":\"bad\"}")).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("manager_invalid_phone"));
   }
 
   @Test void accountNeedsASession() throws Exception {

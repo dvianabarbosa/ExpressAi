@@ -5451,6 +5451,8 @@ class IngestIncomingWhatsappMessageServiceTest {
   }
 
   @Mock ManagerLinks links;
+  @Mock ManagerInviteService invitations;
+  @Mock com.expressai.application.port.in.CreateBotUseCase drafts;
   @Mock OwnerTaskRepository background;
   @Mock WebChatRepository chats;
   private static final String MANAGER_PHONE = "34555";
@@ -5512,7 +5514,8 @@ class IngestIncomingWhatsappMessageServiceTest {
       org.mockito.Mockito.lenient().when(conversations.save(any())).thenAnswer(i -> i.getArgument(0));
     }
     return new ManagerMessagesService(number, processed, links, handshake, new ManagerPicker(delivery),
-        delivery, proposals, settlements, service, chats, clock, "https://app.test");
+        delivery, proposals, settlements, service, chats, clock, invitations,
+        new ManagerSetup(drafts, "https://app.test/"));
   }
 
   private Incoming managerText(String id, String text) {
@@ -5552,10 +5555,45 @@ class IngestIncomingWhatsappMessageServiceTest {
     verifyNoInteractions(conversations, bots, transcription, ai, pendingTurns);
   }
 
-  @Test void noAssistantGetsCreationLink() {
+  @Test void sharedManagerAlwaysTakesInvitationButtonsAndLeavesOrdinaryText() {
+    var chat = managerChat(null, List.of(), "sales");
+    assertThat(chat.receive(tap("yes", "MANAGER_JOIN:token"))).isTrue();
+    assertThat(chat.receive(tap("no", "MANAGER_NOT_ME:foreign"))).isTrue();
+    assertThat(chat.receive(managerText("plain", "hi"))).isFalse();
+    verify(invitations).tap("meta", MANAGER_PHONE, "MANAGER_JOIN:token", NOW, NOW);
+    verify(invitations).tap("meta", MANAGER_PHONE, "MANAGER_NOT_ME:foreign", NOW, NOW);
+    verify(invitations, never()).hint(any(), any(), any());
+  }
+
+  @Test void dashboardDraftTakesOverDuringSetup() {
+    var chat = managerChat(link, List.of());
+    when(links.setup(link)).thenReturn(new ManagerLinks.Setup("", "es"));
+    chat.receive(managerText("name", "Shop"));
+    verify(links).setup(link, new ManagerLinks.Setup("Shop", "es"));
+    when(bots.findByOwner(OWNER)).thenReturn(List.of(first));
+    chat.receive(managerText("description", "Bakery"));
+    verifyNoInteractions(drafts);
+    verify(pendingTurns).enqueue(eq(managerThread.id()), eq(BOT_ID), any(), any(), any());
+  }
+
+  @Test void planLimitDoesNotSelectAnAssistantOrConsumeAnAnswer() {
+    var chat = managerChat(link, List.of());
+    when(links.setup(link)).thenReturn(new ManagerLinks.Setup("Shop", "en"));
+    when(drafts.createDraft(any())).thenThrow(
+        new com.expressai.domain.exception.PlanLimitExceededException(OWNER,
+            com.expressai.domain.enums.Plan.FREE, 1, 1));
+    chat.receive(managerText("description", "Bakery"));
+    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("limit"));
+    verify(links, never()).choose(any(), any(), any());
+    verify(links, never()).setup(any(), any());
+  }
+
+  @Test void noAssistantGetsFirstQuestion() {
     var chat = managerChat(link, List.of(foreign));
+    when(links.setup(link)).thenReturn(new ManagerLinks.Setup(null, "es"));
     chat.receive(managerText("1", "hello"));
-    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("/dashboard"));
+    verify(links).setup(link, new ManagerLinks.Setup("", "es"));
+    verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("tu negocio"));
     verifyNoInteractions(conversations, ai, pendingTurns);
   }
 

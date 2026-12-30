@@ -14,6 +14,7 @@ interface Invite {
   state: State;
   maskedPhone: string | null;
   available: boolean;
+  /** False only while the account's number waits for Meta to approve the first message. */
   templateReady: boolean;
 }
 
@@ -39,6 +40,7 @@ const COPY = {
       "By moving me to the phone you agree that ExpressAi writes to this number about your business. Send /unlink to stop.",
     warning: "Anyone with that phone will be able to manage your assistants.",
     own: "I'd rather create it here",
+    other: "Use another number",
     preview: "Preview",
     empty: "Drop me here",
     sent: "I've just written to you",
@@ -66,6 +68,7 @@ const COPY = {
       "Al pasarme al teléfono aceptas que ExpressAi escriba a este número sobre tu negocio. Envía /unlink para dejar de recibir mensajes.",
     warning: "Quien tenga ese teléfono podrá gestionar tus asistentes.",
     own: "Prefiero crearlo aquí",
+    other: "Usar otro número",
     preview: "Vista previa",
     empty: "Suéltame aquí",
     sent: "Te acabo de escribir",
@@ -93,6 +96,7 @@ const COPY = {
       "En passar-me al telèfon acceptes que ExpressAi escriga a este número sobre el teu negoci. Envia /unlink per a deixar de rebre missatges.",
     warning: "Qui tinga eixe telèfon podrà gestionar els teus assistents.",
     own: "Preferisc crear-lo ací",
+    other: "Usar un altre número",
     preview: "Vista prèvia",
     empty: "Solta'm ací",
     sent: "T'acabe d'escriure",
@@ -122,6 +126,50 @@ function phoneDigits(value: string): string | null {
 const PET = { color: "green" } as const;
 const PRIMARY =
   "inline-flex items-center justify-center min-h-[40px] bg-[#25D366] text-[#052e16] text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#1ebe5d] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:opacity-50";
+const QUIET =
+  "inline-flex min-h-[40px] items-center rounded-lg px-3 py-2 text-sm text-zinc-500 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] dark:text-zinc-400 dark:hover:bg-zinc-800";
+
+type Drag = ReturnType<typeof usePetDrag>["drag"];
+
+const dropRing = (drag: Drag) =>
+  !drag ? "" : drag.over === "PHONE" ? "ring-2 ring-[#25D366]" : "ring-1 ring-[#25D366]/60";
+
+function Dragged({ drag }: { drag: Drag }) {
+  if (!drag) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2"
+      style={{ left: drag.x, top: drag.y }}
+    >
+      <BotAvatar name="ExpressAi" avatarUrl={null} pet={PET} className="w-16 h-16" />
+    </div>
+  );
+}
+
+/** Until Meta has approved the first message the owner writes first. Mounted only then, because
+ *  asking for the link status can reserve a manager number for the account. */
+function CodeWay({ fallback }: { fallback: React.ReactNode }) {
+  const phone = useMoveToPhone(true);
+  const pet = usePetDrag((target) => {
+    if (target === "PHONE") phone.link.requestCode();
+  });
+  return (
+    <>
+      <MoveToPhone
+        phone={phone}
+        name="ExpressAi"
+        avatarUrl={null}
+        look={PET}
+        onPointerDown={pet.onPointerDown}
+        dragging={!!pet.drag}
+        dropRing={phone.accepts ? dropRing(pet.drag) : ""}
+      />
+      {fallback}
+      <Dragged drag={pet.drag} />
+    </>
+  );
+}
 
 /**
  * What a new owner sees first: the admin assistant beside a phone. Dropping it there (or pressing
@@ -142,8 +190,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
   const sending = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  // Until Meta has approved the message, the owner writes first instead.
-  const byCode = useMoveToPhone();
+  const [again, setAgain] = useState(false);
 
   const load = useCallback(
     () =>
@@ -158,7 +205,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
   }, [load]);
 
   const state = invite?.state;
-  const moving = state === "WAITING" || state === "SENT" || state === "LINKED";
+  const moving = state === "LINKED" || (!again && (state === "WAITING" || state === "SENT"));
   useEffect(() => {
     if (!moving) return;
     const timer = setInterval(() => {
@@ -201,9 +248,34 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
         body: JSON.stringify({ phone: digits }),
       });
       const body = await res.json().catch(() => null);
-      if (res.ok) setInvite(body);
-      else if (body?.error === "manager_template_pending") setInvite((i) => i && { ...i, templateReady: false });
-      else setProblem(body?.error === "manager_invite_limit" ? c.limit : body?.error === "manager_invite_refused" ? c.refused : c.error);
+      if (res.ok) {
+        setInvite(body);
+        setAgain(false);
+      } else
+        switch (body?.error) {
+          case "manager_template_pending":
+            setInvite((i) => i && { ...i, templateReady: false });
+            break;
+          case "manager_invalid_phone":
+            setPhoneBad(true);
+            break;
+          case "manager_account_limit":
+          case "manager_phone_limit":
+            setProblem(c.limit);
+            break;
+          case "manager_phone_unavailable":
+          case "manager_own_number":
+            setProblem(c.refused);
+            break;
+          case "manager_already_linked":
+          case "manager_has_assistant":
+            // Done meanwhile, in WhatsApp or another tab.
+            onAssistant();
+            await load();
+            break;
+          default:
+            setProblem(c.error);
+        }
     } catch {
       // The message may have gone out: ask before offering to send another.
       await load().catch(() => setProblem(c.error));
@@ -216,39 +288,11 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
   const codeWay = !!invite && !moving && !invite.templateReady;
   const pet = usePetDrag((target) => {
     if (target !== "PHONE") return;
-    if (codeWay) byCode.link.requestCode();
-    else send();
+    send();
   });
-  const ring = !pet.drag ? "" : pet.drag.over === "PHONE" ? "ring-2 ring-[#25D366]" : "ring-1 ring-[#25D366]/60";
-  const dragged = pet.drag && (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2"
-      style={{ left: pet.drag.x, top: pet.drag.y }}
-    >
-      <BotAvatar name="ExpressAi" avatarUrl={null} pet={PET} className="w-16 h-16" />
-    </div>
-  );
-
   if (invite === undefined) return null;
   if (!invite || (!invite.available && !moving)) return fallback;
-  if (codeWay) {
-    return (
-      <>
-        <MoveToPhone
-          phone={byCode}
-          name="ExpressAi"
-          avatarUrl={null}
-          look={PET}
-          onPointerDown={pet.onPointerDown}
-          dragging={!!pet.drag}
-          dropRing={byCode.accepts ? ring : ""}
-        />
-        {fallback}
-        {dragged}
-      </>
-    );
-  }
+  if (codeWay) return <CodeWay fallback={fallback} />;
 
   const to = (text: string) => {
     const [before, after] = text.split("{phone}");
@@ -273,9 +317,21 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
         </h1>
 
         {moving ? (
-          <p role="status" className="mt-2 max-w-prose text-sm text-zinc-600 dark:text-zinc-300">
-            {state === "SENT" ? to(c.sentBody) : state === "WAITING" ? to(c.waitingBody) : c.linkedBody}
-          </p>
+          <>
+            <p role="status" className="mt-2 max-w-prose text-sm text-zinc-600 dark:text-zinc-300">
+              {state === "SENT" ? to(c.sentBody) : state === "WAITING" ? to(c.waitingBody) : c.linkedBody}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {state !== "LINKED" && (
+                <button type="button" onClick={() => setAgain(true)} className={QUIET}>
+                  {c.other}
+                </button>
+              )}
+              <Link href="/bots/new" className={QUIET}>
+                {c.own}
+              </Link>
+            </div>
+          </>
         ) : (
           <form
             noValidate
@@ -333,10 +389,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
               <button type="submit" disabled={busy} className={PRIMARY}>
                 {c.start}
               </button>
-              <Link
-                href="/bots/new"
-                className="inline-flex min-h-[40px] items-center rounded-lg px-3 py-2 text-sm text-zinc-500 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] dark:text-zinc-400 dark:hover:bg-zinc-800"
-              >
+              <Link href="/bots/new" className={QUIET}>
                 {c.own}
               </Link>
             </div>
@@ -352,7 +405,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
         label={c.preview}
         face={moving ? <BotAvatar name="ExpressAi" avatarUrl={null} pet={PET} className="w-7 h-7" /> : undefined}
         drop={moving ? null : c.empty}
-        ring={ring}
+        ring={dropRing(pet.drag)}
         footer={
           state === "SENT" ? (
             <div className="space-y-1 border-t border-zinc-200 bg-white p-2 text-center text-xs font-medium text-green-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-[#25D366]">
@@ -365,7 +418,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
         {state === "SENT" && <PhoneBubble>{MESSAGE.text}</PhoneBubble>}
         {state === "LINKED" && <PhoneBubble>{c.here}</PhoneBubble>}
       </PhonePreview>
-      {dragged}
+      <Dragged drag={pet.drag} />
     </section>
   );
 }

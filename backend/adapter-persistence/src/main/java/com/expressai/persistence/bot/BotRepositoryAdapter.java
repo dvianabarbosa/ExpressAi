@@ -150,6 +150,16 @@ public class BotRepositoryAdapter implements BotRepository {
   }
 
   @Override
+  @Transactional(noRollbackFor = com.expressai.domain.exception.PlanLimitExceededException.class)
+  public Bot saveDraft(Bot draft, Runnable checkLimit) {
+    jpa.lockOwner(draft.ownerId().value());
+    checkLimit.run();
+    save(draft);
+    jpa.flush();
+    return draft;
+  }
+
+  @Override
   public void delete(BotId id) {
     jpa.deleteById(id.value());
   }

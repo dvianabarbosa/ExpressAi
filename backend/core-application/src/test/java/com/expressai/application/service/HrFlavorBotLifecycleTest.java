@@ -71,7 +71,11 @@ class HrFlavorBotLifecycleTest {
   private void primeCreate() {
     when(clock.now()).thenReturn(NOW);
     when(ids.newId()).thenReturn("bot-1", "int-1", "int-2");
-    when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
+    lenient().when(bots.save(any(Bot.class))).thenAnswer(inv -> inv.getArgument(0));
+    lenient().when(bots.saveDraft(any(), any())).thenAnswer(inv -> {
+      inv.<Runnable>getArgument(1).run();
+      return inv.getArgument(0);
+    });
     lenient()
         .when(integrations.save(any(Integration.class)))
         .thenAnswer(inv -> inv.getArgument(0));

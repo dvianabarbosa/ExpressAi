@@ -10,6 +10,7 @@ public interface ManagerMessagesUseCase {
   boolean shared(String phoneNumberId);
 
   boolean selfChat(String phoneNumberId, String recipient);
+  void deliveryFailed(String receiver, String messageId);
   void observeWaba(String phoneNumberId, String wabaId);
 
   /** Whether this chat on this number belongs to the manager: it is not a customer's. */
@@ -18,6 +19,8 @@ public interface ManagerMessagesUseCase {
   record Incoming(String id, String phone, String text, AudioPayload voice, String action,
       String quotedId, Instant receivedAt, boolean retry,
       IngestIncomingWhatsappMessageUseCase.MediaPayload media) {
+    @Override public String toString() { return "Manager message " + id; }
+
     public Incoming(String id, String phone, String text, AudioPayload voice, String action,
         String quotedId, Instant receivedAt, boolean retry) {
       this(id, phone, text, voice, action, quotedId, receivedAt, retry, null);

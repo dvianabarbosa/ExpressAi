@@ -29,6 +29,9 @@ import com.expressai.application.port.out.OwnerActionLogRepository;
 import com.expressai.application.port.out.OwnerTaskRepository;
 import com.expressai.application.port.out.UserRepository;
 import com.expressai.application.port.out.WhatsappGateway;
+import com.expressai.application.port.out.WhatsappTemplateGateway;
+import com.expressai.application.port.out.WhatsappTemplateGateway.TemplateSummary;
+import com.expressai.application.service.support.ManagerWelcome;
 import com.expressai.application.service.support.ManagerAllocation;
 import com.expressai.application.service.support.ManagerNumber;
 import com.expressai.application.service.support.OwnerLines;
@@ -79,7 +82,56 @@ class ManagerPoolServiceTest {
           new ProposalDecisions(mock(AssistantProposalRepository.class),
               mock(OwnerActionLogRepository.class), () -> "l"), mock(OwnerTaskRepository.class)),
       mock(BotAdminLinkCodeRepository.class), delivery, () -> NOW, "https://app.test");
-  private final ManagerPoolService service = new ManagerPoolService(pool, meta, accounts, number, bots);
+  private final WhatsappTemplateGateway templates = mock(WhatsappTemplateGateway.class);
+  private final ManagerPoolService service = new ManagerPoolService(pool, meta, accounts, number,
+      bots, new ManagerWelcome(templates, links, number, () -> NOW));
+
+  @Test void settingsWabaCanBeLearnedFromTheWebhook() {
+    var welcome = new ManagerWelcome(templates, links, new ManagerNumber("9", "34999", ""), () -> NOW);
+    refused("manager_unavailable", () -> welcome.submit(welcome.settingsWaba()));
+    when(links.managerWaba()).thenReturn(Optional.of("123"));
+    welcome.submit(welcome.settingsWaba());
+    verify(templates).listTemplates("123");
+    verify(templates).createTemplate(any());
+  }
+
+  @Test void anApprovalIsTrustedForAWhileAndAPendingAnswerIsNot() {
+    var now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+    var welcome = new ManagerWelcome(templates, links, number, now::get);
+    when(templates.listTemplates("1")).thenReturn(
+        List.of(new TemplateSummary("i", "manager_welcome", "PENDING", "UTILITY", "es_ES")),
+        List.of(new TemplateSummary("i", "manager_welcome", "APPROVED", "UTILITY", "es_ES")),
+        List.of(new TemplateSummary("i", "manager_welcome", "PAUSED", "UTILITY", "es_ES")));
+    assertThat(welcome.approved("1")).isFalse();
+    assertThat(welcome.approved("1")).isTrue();
+    assertThat(welcome.approved("1")).isTrue();
+    verify(templates, org.mockito.Mockito.times(2)).listTemplates("1");
+    now.set(NOW.plusSeconds(300));
+    assertThat(welcome.approved("1")).isFalse();
+  }
+
+  @Test void templateIsScopedToWabaNameAndLanguageAndStatusesFailIndependently() {
+    when(pool.entries()).thenReturn(List.of(new ManagerPool.Entry("2", "1", "34913", 2, 0),
+        new ManagerPool.Entry("3", "4", "34914", 1, 0)));
+    when(templates.listTemplates("1")).thenReturn(List.of(
+        new TemplateSummary("i", "manager_welcome", "PENDING", "UTILITY", "es_ES")));
+    when(templates.listTemplates("4")).thenThrow(new IllegalArgumentException("private"));
+    service.template("2");
+    verify(templates, never()).createTemplate(any());
+    assertThat(service.inventory().numbers()).extracting(ManagerPool.Entry::templateStatus)
+        .containsExactly("PENDING", null);
+    refused("manager_template_failed", () -> service.template("3"));
+    refused("manager_unavailable", () -> service.template("777"));
+    when(templates.listTemplates("waba")).thenReturn(List.of(
+        new TemplateSummary("i", "manager_welcome", "APPROVED", "UTILITY", "en")));
+    service.template("9");
+    verify(templates).createTemplate(new WhatsappTemplateGateway.CreateTemplateCommand(
+        "waba", "manager_welcome", "es_ES", WhatsappTemplateGateway.TemplateCategory.UTILITY,
+        List.of(WhatsappTemplateGateway.Component.body("Hola, soy tu asistente de administración de ExpressAi. "
+            + "Has pedido en el panel que te escriba a este número. "
+            + "¿Configuramos el asistente que responderá a tus clientes?")),
+        List.of("Sí, empezar", "No he sido yo")));
+  }
 
   @BeforeEach void setUp() {
     when(mail.available()).thenReturn(true);
@@ -194,13 +246,15 @@ class ManagerPoolServiceTest {
     refused("manager_pin_required", () -> service.add("1", "2", 1, null, null));
     refused("manager_pin_required", () -> service.add("1", "2", 1, "12345", null));
     verify(pool, never()).reserve(any());
+    when(templates.createTemplate(any())).thenThrow(new IllegalArgumentException("refused"));
     service.add("1", "2", 1, "135790", LATE);
     var line = new Line("2", "34913", "1");
-    InOrder order = Mockito.inOrder(pool, meta);
+    InOrder order = Mockito.inOrder(pool, meta, templates);
     order.verify(pool).reserve(line);
     order.verify(meta).register("2", "135790");
     order.verify(meta).subscribe("1");
     order.verify(pool).publish(line, 1, LATE);
+    order.verify(templates).createTemplate(any());
     verify(pool, never()).cancel(any());
   }
 

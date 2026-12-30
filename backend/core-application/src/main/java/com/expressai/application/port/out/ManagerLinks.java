@@ -29,6 +29,16 @@ public interface ManagerLinks {
   Optional<Link> byPhone(String phone);
   void mint(UserId id, String hash, Instant expires);
   boolean active(String hash, Instant now);
+  boolean firstEligible(UserId user);
+  Optional<UserId> firstCode(String hash, String phone, Instant now, Instant inbound,
+      java.util.function.Predicate<UserId> serves);
+
+  record Setup(String name, String language) {
+    @Override public String toString() { return "Manager setup"; }
+  }
+  Setup setup(Link link);
+  void setup(Link link, Setup answers);
+
   boolean stage(String hash, String phone, String tokenHash, Instant now, Instant inbound,
       Consumer<UserId> mail);
   Optional<Pending> pending(String tokenHash, Instant now);

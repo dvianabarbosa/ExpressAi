@@ -72,6 +72,8 @@ public class JdbcManagerPool implements ManagerPool {
   @Override public void reserve(Line line) {
     tx.executeWithoutResult(status -> {
       db.execute("SELECT pg_advisory_xact_lock(17432, 1)");
+      // Serialize the own-number check with a first link on these digits.
+      JdbcManagerLinks.lockPhone(db, line.digits());
       // Left behind when the server stopped while Meta was being asked.
       db.update("DELETE FROM manager_additions WHERE created_at < now() - interval '15 minutes'");
       require(!db.queryForObject("""

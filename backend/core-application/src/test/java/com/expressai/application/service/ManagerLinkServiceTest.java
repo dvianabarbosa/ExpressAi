@@ -132,7 +132,13 @@ class ManagerLinkServiceTest {
     assertThat(shared.status(A).available()).isFalse();
   }
 
+  @Test void emptyAccountCanMintEvenWithoutConfirmationMail() {
+    when(links.firstEligible(A)).thenReturn(true);
+    assertThat(service.mint(A).code()).isNotBlank();
+  }
+
   @Test void sentenceStagesOnlyForLoginAndCannotBindWithoutConfirmation() {
+    when(bots.findByOwner(A)).thenReturn(List.of(Bot.create(BotId.of("shop"), A, "Shop", "p", NOW)));
     String hash = LinkTokens.sha256Hex("ABCDE23456");
     when(users.findById(A)).thenReturn(Optional.of(User.newSignup(A, Email.of("a@x.test"), NOW)));
     when(links.stage(eq(hash), eq(PHONE), any(), eq(NOW), eq(NOW), any())).thenAnswer(inv -> {

@@ -1,0 +1,173 @@
+package com.expressai.application.service;
+
+import static com.expressai.application.service.support.LinkTokens.sha256Hex;
+
+import com.expressai.application.port.in.ManagerInviteUseCase;
+import com.expressai.application.port.out.BotRepository;
+import com.expressai.application.port.out.Clock;
+import com.expressai.application.port.out.ManagerInvites;
+import com.expressai.application.port.out.ManagerInvites.Hint;
+import com.expressai.application.port.out.ManagerInvites.Waiting;
+import com.expressai.application.port.out.ManagerPool.Line;
+import com.expressai.application.port.out.WhatsappGateway.TemplateMessage;
+import com.expressai.application.service.support.ManagerNumber;
+import com.expressai.application.service.support.ManagerWelcome;
+import com.expressai.application.service.support.OwnerThreadDelivery;
+import com.expressai.application.service.support.PhoneNumbers;
+import com.expressai.domain.exception.AssistantConflictException;
+import com.expressai.domain.exception.WhatsappSendException;
+import com.expressai.domain.id.UserId;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.logging.Logger;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ManagerInviteService implements ManagerInviteUseCase {
+  private static final String JOIN = "MANAGER_JOIN:";
+  private static final String NOT_ME = "MANAGER_NOT_ME:";
+  private static final Logger log = Logger.getLogger(ManagerInviteService.class.getName());
+  private final SecureRandom random = new SecureRandom();
+  private final ManagerInvites invites;
+  private final ManagerNumber number;
+  private final BotRepository bots;
+  private final ManagerWelcome welcome;
+  private final OwnerThreadDelivery delivery;
+  private final ManagerLinkService links;
+  private final Clock clock;
+  private final String base;
+
+  public ManagerInviteService(ManagerInvites invites, ManagerNumber number, BotRepository bots,
+      ManagerWelcome welcome, OwnerThreadDelivery delivery, ManagerLinkService links, Clock clock,
+      @Value("${expressai.app.base-url}") String base) {
+    this.invites = invites;
+    this.number = number;
+    this.bots = bots;
+    this.welcome = welcome;
+    this.delivery = delivery;
+    this.links = links;
+    this.clock = clock;
+    this.base = base.replaceFirst("/+$", "");
+  }
+
+  private record Target(Line line, String waba, boolean approved) {}
+
+  private Target target(UserId user) {
+    Line line = number.forAccount(user, bots).orElse(null);
+    String waba = line == null ? null : welcome.waba(line);
+    return new Target(line, waba, welcome.approved(waba));
+  }
+
+  @Override public Status status(UserId user) {
+    var current = invites.current(user, clock.now());
+    if (current.state() == State.WAITING) {
+      // Polled until the message leaves. Only the tick needs Meta's answer.
+      return new Status(current.state(), current.maskedPhone(), true, true);
+    }
+    return status(user, target(user));
+  }
+
+  private Status status(UserId user, Target target) {
+    var current = invites.current(user, clock.now());
+    return new Status(current.state(), current.maskedPhone(), 
+        target.line() != null || number.poolEnabled(), target.line() == null || target.approved());
+  }
+
+  @Override public Status invite(UserId user, String raw) {
+    if (raw == null || !raw.strip().matches("[+]?[0-9 ()-]+")
+        || PhoneNumbers.toE164OrNull(raw) == null) {
+      throw new AssistantConflictException("manager_invalid_phone", "Invalid phone.");
+    }
+    String phone = PhoneNumbers.digitsOnly(raw);
+    if (number.number().equals(phone)) {
+      throw new AssistantConflictException("manager_own_number", "Manager number.");
+    }
+    if (!number.serves(user, bots)) {
+      invites.check(user, phone, clock.now());
+      number.requestInvitation(user, bots);
+    }
+    Target target = target(user);
+    var item = invites.optIn(user, phone, clock.now(), target.line() != null && !target.approved());
+    if (target.approved()) item.ifPresent(i -> send(i, target));
+    return status(user, target);
+  }
+
+  @Scheduled(fixedDelay = 60000)
+  public void tick() {
+    for (Waiting item : invites.waiting()) {
+      try {
+        Target target = target(item.user());
+        if (target.approved()) send(item, target);
+      } catch (RuntimeException failure) {
+        log.warning("[manager-invite] tick failed id=" + item.id());
+      }
+    }
+  }
+
+  private void send(Waiting item, Target target) {
+    byte[] bytes = new byte[32];
+    random.nextBytes(bytes);
+    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    String receiver = target.line().phoneId();
+    try {
+      if (!invites.claim(item, receiver, sha256Hex(token), clock.now(),
+          () -> number.forAccount(item.user(), bots).filter(target.line()::equals)
+              .map(welcome::waba).filter(target.waba()::equals).isPresent())) return;
+    } catch (AssistantConflictException refused) {
+      invites.fail(item.id(), State.WAITING);
+      throw refused;
+    }
+    try {
+      String id = delivery.invitation(receiver, item.phone(), new TemplateMessage(ManagerWelcome.NAME,
+          ManagerWelcome.LANGUAGE, List.of(), List.of(), List.of(JOIN + token, NOT_ME + token)));
+      if (id == null || id.isBlank()) invites.fail(item.id(), State.SENT);
+      else invites.accepted(item.id(), sha256Hex(id));
+    } catch (WhatsappSendException failure) {
+      if (failure.httpStatus() > 0) {
+        invites.fail(item.id(), State.SENT);
+      }
+      log.warning("[manager-invite] id=" + item.id() + " status=" + failure.httpStatus());
+    } catch (RuntimeException uncertain) {
+      // The request may have reached Meta. Never release or repeat this claim.
+      log.warning("[manager-invite] uncertain id=" + item.id());
+    }
+  }
+
+  void deliveryFailed(String receiver, String messageId) {
+    invites.deliveryFailed(receiver, sha256Hex(messageId));
+  }
+
+  static boolean button(String action) {
+    return action != null && (action.startsWith(JOIN) || action.startsWith(NOT_ME));
+  }
+
+  void tap(String receiver, String phone, String action, Instant now, Instant inbound) {
+    boolean join = action.startsWith(JOIN);
+    String token = action.substring(join ? JOIN.length() : NOT_ME.length());
+    if (!token.matches("[A-Za-z0-9_-]{43}")) return;
+    invites.answer(receiver, phone, sha256Hex(token), join, now, inbound,
+        user -> number.forAccount(user, bots).filter(l -> receiver.equals(l.phoneId())).isPresent())
+        .ifPresent(answer -> {
+          switch (answer.outcome()) {
+            case JOINED -> links.linked(answer.user(), receiver, phone);
+            case DECLINED -> delivery.fixed(receiver, phone,
+                "Lo siento. No volveremos a enviarte invitaciones.");
+            case HAS_ASSISTANT -> delivery.fixed(receiver, phone,
+                "Ya tienes un asistente. Vincula tu teléfono desde el panel.\n"
+                    + base + "/dashboard/account");
+          }
+        });
+  }
+
+  boolean hint(String receiver, String phone, Instant now) {
+    Hint hint = invites.hint(receiver, phone, now);
+    if (hint == Hint.REMIND) {
+      delivery.fixed(receiver, phone, "Usa los botones de la invitación para responder.");
+    }
+    return hint != Hint.NONE;
+  }
+}

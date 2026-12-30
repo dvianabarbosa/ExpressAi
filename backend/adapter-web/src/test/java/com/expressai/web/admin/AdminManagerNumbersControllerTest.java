@@ -65,7 +65,7 @@ class AdminManagerNumbersControllerTest {
   @Test void customersReachNothing() throws Exception {
     signIn("owner@shop.test");
     mvc.perform(get("/api/admin/manager-numbers")).andExpect(status().isForbidden());
-    for (String action : List.of("add", "capacity", "assign", "unassign", "remove")) {
+    for (String action : List.of("add", "capacity", "assign", "unassign", "remove", "template")) {
       change("{\"action\":\"" + action + "\",\"phoneId\":\"2\",\"userId\":\"u_me\",\"capacity\":1}")
           .andExpect(status().isForbidden());
     }
@@ -87,6 +87,8 @@ class AdminManagerNumbersControllerTest {
         .andExpect(status().isNoContent());
     verify(pool).add("1", "2", 1, null, null);
     change("{\"action\":\"unassign\",\"phoneId\":\"2\",\"userId\":\"a\"}").andExpect(status().isNoContent());
+    change("{\"action\":\"template\",\"phoneId\":\"2\"}").andExpect(status().isNoContent());
+    verify(pool).template("2");
     verify(pool).unassign(UserId.of("a"), "2");
     change("{\"action\":\"unassign\",\"phoneId\":\"2\"}").andExpect(status().isBadRequest());
     change("{\"action\":\"other\",\"phoneId\":\"2\"}").andExpect(status().isBadRequest());

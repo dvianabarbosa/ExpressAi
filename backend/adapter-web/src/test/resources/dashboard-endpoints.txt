@@ -3,6 +3,8 @@ AccountBillingController.checkout POST /api/account/billing/checkout LINK billin
 AccountBillingController.portal POST /api/account/billing/portal LINK billing
 ManagerLinkController.preview GET /api/manager-link/confirm/{token} LINK manager
 ManagerLinkController.confirm POST /api/manager-link/confirm/{token} LINK manager
+ManagerInviteController.status GET /api/account/manager-invite LINK manager
+ManagerInviteController.invite POST /api/account/manager-invite LINK manager
 ManagerLinkController.status GET /api/account/manager-link LINK manager
 ManagerLinkController.mint POST /api/account/manager-link/code LINK manager
 ManagerLinkController.unlink DELETE /api/account/manager-link LINK manager

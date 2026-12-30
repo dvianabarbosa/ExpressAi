@@ -2,6 +2,7 @@ package com.expressai.application.port.in;
 
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.id.UserId;
+import com.expressai.domain.valuetype.BusinessProfile;
 import com.expressai.domain.valuetype.PetLook;
 import java.util.Objects;
 
@@ -27,7 +28,12 @@ public interface CreateBotUseCase {
    *  {@code avatarUrl} must be the dashboard's JPEG render of it (spec assistant-appearance). */
   record DraftCommand(
       UserId ownerId, String name, String personality, String avatarUrl,
-      PetLook avatarPet) {
+      PetLook avatarPet, BusinessProfile profile, String language) {
+
+    public DraftCommand(UserId ownerId, String name, String personality, String avatarUrl,
+        PetLook avatarPet) {
+      this(ownerId, name, personality, avatarUrl, avatarPet, null, null);
+    }
 
     public DraftCommand {
       Objects.requireNonNull(ownerId, "ownerId");

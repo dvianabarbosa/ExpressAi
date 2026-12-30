@@ -88,20 +88,29 @@ public class WabaTemplateGateway implements WhatsappTemplateGateway {
   public List<TemplateSummary> listTemplates(String wabaId) {
     String id = requireNonBlank(wabaId, "wabaId");
     try {
-      String body = client.get()
-          .uri(uri -> uri.path("/{v}/{wabaId}/message_templates")
-              .queryParam("fields", "name,status,category,language,id,components")
-              .queryParam("limit", 200)
-              .build(apiVersion, id))
-          .retrieve()
-          .body(String.class);
-      JsonNode data = readTree(body).path("data");
       List<TemplateSummary> out = new ArrayList<>();
-      if (data.isArray()) {
-        for (JsonNode t : data) {
-          out.add(toSummary(t));
-        }
-      }
+      var seen = new java.util.HashSet<String>();
+      String cursor = null;
+      do {
+        // Use the cursor on our configured Graph host. Never follow a URL bearing credentials.
+        String after = cursor;
+        String body = client.get()
+            .uri(uri -> uri.path("/{v}/{wabaId}/message_templates")
+                .queryParam("fields", "name,status,category,language,id,components")
+                .queryParam("limit", 200)
+                .queryParamIfPresent("after", java.util.Optional.ofNullable(after))
+                .build(apiVersion, id))
+            .retrieve()
+            .body(String.class);
+        JsonNode page = readTree(body);
+        JsonNode data = page.path("data");
+        if (!data.isArray()) throw new IllegalArgumentException("Invalid template list");
+        for (JsonNode t : data) out.add(toSummary(t));
+        JsonNode paging = page.path("paging");
+        if (!paging.hasNonNull("next")) break;
+        cursor = text(paging.path("cursors"), "after");
+        if (cursor == null || !seen.add(cursor)) throw new IllegalArgumentException("Invalid cursor");
+      } while (true);
       return out;
     } catch (RestClientResponseException ex) {
       throw graphError("list", id, ex);

@@ -94,6 +94,11 @@ public record ManagerNumber(String phoneId, String number, String wabaId, String
     if (poolEnabled() && !serves(user, bots)) allocation.request(user);
   }
 
+  /** An explicit opt-in can precede the very first pool number. */
+  public void requestInvitation(UserId user, BotRepository bots) {
+    if (allocation != null && !serves(user, bots)) allocation.request(user);
+  }
+
   public List<String> subscriptions() {
     return allocation == null ? List.of() : allocation.pool.subscriptions();
   }

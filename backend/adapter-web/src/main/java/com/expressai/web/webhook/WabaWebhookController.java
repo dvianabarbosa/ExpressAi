@@ -175,7 +175,7 @@ public class WabaWebhookController {
             // as inbound messages in practice, but Meta's schema permits it — process both branches.
             if (value.statuses != null) {
               for (MessageStatus status : value.statuses) {
-                handleStatus(status);
+                handleStatus(status, reserved ? phoneNumberId : null);
               }
             }
           }
@@ -346,7 +346,7 @@ public class WabaWebhookController {
     }
   }
 
-  private void handleStatus(MessageStatus event) {
+  private void handleStatus(MessageStatus event, String managerNumber) {
     if (event == null || event.id == null || event.id.isBlank() || event.status == null) {
       return;
     }
@@ -359,8 +359,13 @@ public class WabaWebhookController {
     if (mapped == MessageDeliveryStatus.FAILED) {
       // Logged before the store update: public-API template sends have no conversation message,
       // so the update matches nothing and this line is the only place Meta's reason survives.
-      log.warn("[WABA Webhook] delivery failed id={} reason={}", event.id,
-          failureReason != null ? failureReason : "unknown");
+      if (managerNumber != null) {
+        log.warn("[manager] delivery failed id={}", event.id);
+        route(event.id, () -> manager.deliveryFailed(managerNumber, event.id));
+      } else {
+        log.warn("[WABA Webhook] delivery failed id={} reason={}", event.id,
+            failureReason != null ? failureReason : "unknown");
+      }
     }
     try {
       updateDeliveryStatus.update(
@@ -979,7 +984,9 @@ public class WabaWebhookController {
 
   private void retryLater(Retry retry, RuntimeException failure) {
     boolean again = retry.left() > 0 && retries.size() < RETRY_QUEUE;
-    log.warn("[manager] message failed id={} retry={}", retry.id(), again, failure);
+    // The cause only: a database message can quote the phone.
+    log.warn("[manager] message failed id={} retry={} cause={}", retry.id(), again,
+        failure.getClass().getSimpleName());
     if (again) retries.add(new Retry(retry.id(), retry.item(), retry.left() - 1));
   }
 

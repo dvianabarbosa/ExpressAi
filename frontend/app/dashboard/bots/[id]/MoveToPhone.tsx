@@ -23,6 +23,7 @@ const COPY = {
     ask: "Hi! Want me in your real phone? Send me the message below and I'll answer you there.",
     here: "Hi, I'm here in your phone! How can I help?",
     almost: "Two steps and {name} is there",
+    almostFirst: "One step and {name} is there",
     stepSend: "Send the message from your phone, as it is.",
     stepScan: "Scan the code with your phone, or send the message from WhatsApp on this device.",
     stepEmail: "Open the email we send to your sign-in address and confirm.",
@@ -30,6 +31,7 @@ const COPY = {
     send: "Send in WhatsApp",
     validUntil: "Valid until",
     expired: "This code has expired. If you already sent it, check your email.",
+    expiredFirst: "This code has expired.",
     newCode: "Get a new code",
     done: "{name} is in your phone",
     doneBody: "Save the contact and write whenever you like. It is linked to",
@@ -51,6 +53,7 @@ const COPY = {
     ask: "¡Hola! ¿Me quieres en tu teléfono de verdad? Envíame el mensaje de abajo y te contesto allí.",
     here: "¡Hola! Ya estoy aquí, en tu teléfono. ¿En qué te ayudo?",
     almost: "Dos pasos y {name} estará allí",
+    almostFirst: "Un paso y {name} estará allí",
     stepSend: "Envía el mensaje desde tu teléfono, tal como está.",
     stepScan: "Escanea el código con tu teléfono, o envía el mensaje desde WhatsApp en este dispositivo.",
     stepEmail: "Abre el email que enviamos a la dirección con la que inicias sesión y confirma.",
@@ -58,6 +61,7 @@ const COPY = {
     send: "Enviar por WhatsApp",
     validUntil: "Válido hasta las",
     expired: "Este código ha caducado. Si ya lo enviaste, revisa tu email.",
+    expiredFirst: "Este código ha caducado.",
     newCode: "Obtener otro código",
     done: "{name} ya está en tu teléfono",
     doneBody: "Guarda el contacto y escribe cuando quieras. Está vinculado al",
@@ -79,6 +83,7 @@ const COPY = {
     ask: "Hola! Em vols en el teu telèfon de veritat? Envia'm el missatge de baix i et conteste allí.",
     here: "Hola! Ja estic ací, en el teu telèfon. En què et puc ajudar?",
     almost: "Dos passos i {name} estarà allí",
+    almostFirst: "Un pas i {name} estarà allí",
     stepSend: "Envia el missatge des del teu telèfon, tal com està.",
     stepScan: "Escaneja el codi amb el teu telèfon, o envia el missatge des de WhatsApp en este dispositiu.",
     stepEmail: "Obri l'email que enviem a l'adreça amb què inicies sessió i confirma.",
@@ -86,6 +91,7 @@ const COPY = {
     send: "Enviar per WhatsApp",
     validUntil: "Vàlid fins a les",
     expired: "Este codi ha caducat. Si ja l'has enviat, revisa el teu email.",
+    expiredFirst: "Este codi ha caducat.",
     newCode: "Obtindre un altre codi",
     done: "{name} ja està en el teu telèfon",
     doneBody: "Guarda el contacte i escriu quan vulgues. Està vinculat al",
@@ -105,8 +111,9 @@ function readLater() {
   }
 }
 
-/** Held by the page, because the pet that gets dragged and the phone it lands on share it. */
-export function useMoveToPhone() {
+/** Held by the page, because the pet that gets dragged and the phone it lands on share it.
+ *  `first`: an account with no phone and no assistant links by the message alone, without email. */
+export function useMoveToPhone(first = false) {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
   const link = useManagerLink(c.prefix);
@@ -117,10 +124,11 @@ export function useMoveToPhone() {
   const [started, setStarted] = useState(false);
   if (code && !started) setStarted(true);
 
-  const offered = !!status?.available && !!status.number && status.confirmationEmailAvailable && !status.linked && !later;
+  const offered = !!status?.available && !!status.number && (first || status.confirmationEmailAvailable) && !status.linked && !later;
   const visible = !closed && (started || offered);
   return {
     c,
+    first,
     lang,
     link,
     visible,
@@ -164,7 +172,7 @@ export default function MoveToPhone({
   dragging: boolean;
   dropRing: string;
 }) {
-  const { c, lang, link, visible, accepts, dismiss } = phone;
+  const { c, first, lang, link, visible, accepts, dismiss } = phone;
   const { status, code, codeExpired, busy, error } = link;
   const heading = useRef<HTMLHeadingElement>(null);
   const linked = !!status?.linked;
@@ -194,7 +202,7 @@ export default function MoveToPhone({
     >
       <div className="min-w-0">
         <h2 id="move-to-phone-title" ref={heading} tabIndex={-1} className="text-lg font-semibold break-words outline-none">
-          {named(step === "done" ? c.done : step === "send" ? c.almost : c.title)}
+          {named(step === "done" ? c.done : step === "send" ? (first ? c.almostFirst : c.almost) : c.title)}
         </h2>
 
         {step === "drop" && (
@@ -234,7 +242,7 @@ export default function MoveToPhone({
                   <span className="md:hidden">{c.stepSend}</span>
                   <span className="hidden md:inline">{c.stepScan}</span>
                 </li>
-                <li>{c.stepEmail}</li>
+                {!first && <li>{c.stepEmail}</li>}
               </ol>
               <a href={link.sendUrl} target="_blank" rel="noopener noreferrer" className={`mt-4 ${PRIMARY}`}>
                 {c.send}
@@ -260,7 +268,7 @@ export default function MoveToPhone({
 
         {step === "send" && codeExpired && (
           <div className="mt-3 space-y-3" role="status">
-            <p className="text-sm text-zinc-700 dark:text-zinc-200">{c.expired}</p>
+            <p className="text-sm text-zinc-700 dark:text-zinc-200">{first ? c.expiredFirst : c.expired}</p>
             <button type="button" onClick={link.requestCode} disabled={busy} className={PRIMARY}>
               {c.newCode}
             </button>

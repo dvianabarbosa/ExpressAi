@@ -27,10 +27,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.logging.Logger;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** The shared number has no customer path. Resolve the sender before interpreting any payload. */
+/** Resolve the sender before allowing a sharing assistant to claim customer messages. */
 @Service
 public class ManagerMessagesService implements ManagerMessagesUseCase {
   private static final Logger log = Logger.getLogger(ManagerMessagesService.class.getName());
@@ -46,13 +45,14 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
   private final IngestIncomingWhatsappMessageService ingest;
   private final WebChatRepository chats;
   private final Clock clock;
-  private final String base;
+  private final ManagerInviteService invitations;
+  private final ManagerSetup setup;
 
   public ManagerMessagesService(ManagerNumber number, ProcessedMessageStore processed,
       ManagerLinks links, ManagerLinkService handshake, ManagerPicker picker,
       OwnerThreadDelivery delivery, AssistantProposalRepository proposals,
       AssistantProposalUseCase decisions, IngestIncomingWhatsappMessageService ingest,
-      WebChatRepository chats, Clock clock, @Value("${expressai.app.base-url}") String base) {
+      WebChatRepository chats, Clock clock, ManagerInviteService invitations, ManagerSetup setup) {
     this.number = number;
     this.processed = processed;
     this.links = links;
@@ -65,7 +65,8 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     this.ingest = ingest;
     this.chats = chats;
     this.clock = clock;
-    this.base = base;
+    this.invitations = invitations;
+    this.setup = setup;
   }
 
   @Override public boolean matches(String phoneNumberId) {
@@ -82,6 +83,10 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
 
   @Override public boolean selfChat(String id, String phone) {
     return shared(id) && number.number().equals(PhoneNumbers.digitsOnly(phone));
+  }
+
+  @Override public void deliveryFailed(String receiver, String messageId) {
+    invitations.deliveryFailed(receiver, messageId);
   }
 
   @Override public void observeWaba(String id, String wabaId) {
@@ -114,6 +119,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     String phone = PhoneNumbers.digitsOnly(message.phone());
     if (number.number().equals(phone) || links.managerDigits(phone)) return true;
     if (message.id() == null || message.id().isBlank()) {
+      if (ManagerInviteService.button(message.action())) return true;
       return !shared || ManagerLinkService.holdsCode(message.text()) || privateEvent(receiver, phone, null, message.receivedAt());
     }
     if (phone == null || !phone.matches("[1-9][0-9]{1,14}")) return true;
@@ -122,11 +128,23 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     Instant at = message.receivedAt() == null || message.receivedAt().isAfter(now)
         ? now : message.receivedAt();
     String hash = LinkTokens.sha256Hex(message.id());
+    // Even expired, foreign and repeated buttons are private. The store consumes a live
+    // token atomically, so a retry after a rollback can safely try again.
+    if (ManagerInviteService.button(message.action())) {
+      links.remember(hash, null);
+      if (link == null) invitations.tap(receiver, phone, message.action(), now, at);
+      return true;
+    }
     if (link == null && links.routed(hash)) return true;
     boolean privateQuote = link == null && message.quotedId() != null
         && links.routed(LinkTokens.sha256Hex(message.quotedId()));
     boolean historical = message.receivedAt() == null
         ? link == null && links.past(phone, null) : links.past(phone, at);
+    if (link == null && !shared && !historical && message.text() != null
+        && !ManagerLinkService.holdsCode(message.text()) && invitations.hint(receiver, phone, now)) {
+      links.remember(hash, null);
+      return true;
+    }
     if (privateQuote || historical
         || (link != null && !at.plusSeconds(1).isAfter(link.verifiedAt()))) {
       links.remember(hash, null);
@@ -175,7 +193,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     try {
       effect.run();
     } catch (RuntimeException failure) {
-      log.log(java.util.logging.Level.WARNING, "[manager] effect failed", failure);
+      log.warning("[manager] effect failed cause=" + failure.getClass().getSimpleName());
       if (!lines.current(link)) return true;
       // Never retried: it may have happened.
       delivery.fixed(lines.sender(link), phone, say(language(lines.owned(link.userId())),
@@ -263,8 +281,10 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       return;
     }
     if (bots.isEmpty()) {
-      effects.defer(() -> delivery.fixed(lines.sender(link), phone,
-          "Crea un asistente en el panel. / Create an assistant here.\n" + base + "/dashboard"));
+      String reply = setup.answer(links, link, message, text, now);
+      effects.afterCommit = () -> {
+        if (lines.current(link)) delivery.fixed(lines.sender(link), phone, reply);
+      };
       return;
     }
     if (command.equals("/bots") || command.equals("/asistentes")) {
