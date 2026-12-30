@@ -17,11 +17,14 @@ CREATE TABLE manager_invitations (
 CREATE INDEX manager_invitation_phone ON manager_invitations(phone_hash);
 CREATE INDEX manager_invitation_waiting ON manager_invitations(id) WHERE state='WAITING';
 
--- Replacing an invitation or deleting an account cannot reset the recipient budget.
+-- Replacing an invitation or deleting an account cannot reset the recipient budget, and the
+-- "not me" button of every message sent keeps working.
 CREATE TABLE manager_invitation_sends (
     invitation_id bigint PRIMARY KEY,
     user_id text REFERENCES users(id) ON DELETE SET NULL,
     phone_hash varchar(64) NOT NULL,
+    phone_id text NOT NULL,
+    token_hash varchar(64) UNIQUE NOT NULL,
     opted_in_at timestamptz NOT NULL,
     claimed_at timestamptz NOT NULL
 );

@@ -237,6 +237,25 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     refused("manager_phone_unavailable", () -> service.invite(A, PHONE));
   }
 
+  @Test void declineStillBlocksOnceTheAccountMovedOn() {
+    service.invite(A, PHONE);
+    String no = payloads().getLast();
+    service.invite(A, "34666");
+    tap("late-no", no);
+    refused("manager_phone_unavailable", () -> service.invite(A, PHONE));
+    refused("manager_phone_unavailable", () -> service.invite(B, PHONE));
+    assertThat(service.status(A).state()).isEqualTo(State.SENT);
+  }
+
+  @Test void gatewayErrorIsNotARefusal() {
+    when(wa.sendTemplateClassified(any(), any(), any()))
+        .thenThrow(new WhatsappSendException(503, null, "gateway", null));
+    assertThat(service.invite(A, PHONE).state()).isEqualTo(State.SENT);
+    service.invite(A, PHONE);
+    service.tick();
+    verify(wa, times(1)).sendTemplateClassified(any(), any(), any());
+  }
+
   @Test void assistantAppearingAfterOptInForcesDashboard() {
     service.invite(A, PHONE);
     String button = payloads().getFirst();
@@ -274,8 +293,9 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
       assertThat(store.answer("foreign", PHONE, hash, join, NOW, NOW, u -> true)).isEmpty();
       assertThat(store.answer(LINE, "34666", hash, join, NOW, NOW, u -> true)).isEmpty();
       assertThat(store.answer(LINE, PHONE, "other", join, NOW, NOW, u -> true)).isEmpty();
-      assertThat(store.answer(LINE, PHONE, hash, join, NOW.plusSeconds(604800), NOW, u -> true)).isEmpty();
     }
+    assertThat(store.answer(LINE, PHONE, sha256Hex("token"), true, NOW.plusSeconds(604800), NOW,
+        u -> true)).isEmpty();
     assertThat(store.answer(LINE, PHONE, sha256Hex("token"), true, NOW, NOW, u -> false)).isEmpty();
     assertThat(store.current(A, NOW.plusSeconds(604800)).state()).isEqualTo(State.NONE);
     assertThat(store.current(A, NOW).state()).isEqualTo(State.SENT);

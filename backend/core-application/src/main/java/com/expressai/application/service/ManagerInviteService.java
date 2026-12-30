@@ -127,7 +127,8 @@ public class ManagerInviteService implements ManagerInviteUseCase {
       if (id == null || id.isBlank()) invites.fail(item.id(), State.SENT);
       else invites.accepted(item.id(), sha256Hex(id));
     } catch (WhatsappSendException failure) {
-      if (failure.httpStatus() > 0) {
+      // Only a 4xx is a refusal. A gateway error can follow an accepted message.
+      if (failure.httpStatus() >= 400 && failure.httpStatus() < 500) {
         invites.fail(item.id(), State.SENT);
       }
       log.warning("[manager-invite] id=" + item.id() + " status=" + failure.httpStatus());

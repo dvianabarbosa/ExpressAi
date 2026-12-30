@@ -123,8 +123,9 @@ public class JdbcManagerInvites implements ManagerInvites {
         return false;
       }
       db.update("""
-          INSERT INTO manager_invitation_sends(invitation_id,user_id,phone_hash,opted_in_at,claimed_at)
-          SELECT id,user_id,phone_hash,opted_in_at,? FROM manager_invitations WHERE id=?
+          INSERT INTO manager_invitation_sends(invitation_id,user_id,phone_hash,phone_id,token_hash,
+            opted_in_at,claimed_at)
+          SELECT id,user_id,phone_hash,phone_id,token_hash,opted_in_at,? FROM manager_invitations WHERE id=?
           """, Timestamp.from(now), item.id());
       return true;
     });
@@ -152,6 +153,7 @@ public class JdbcManagerInvites implements ManagerInvites {
   @Override public Optional<Answer> answer(String receiver, String phone, String tokenHash,
       boolean join, Instant now, Instant inbound, Predicate<UserId> serves) {
     String hash = sha256Hex(phone);
+    if (!join) return decline(receiver, phone, hash, tokenHash);
     return tx.execute(status -> {
       var candidate = db.queryForList("""
           SELECT user_id FROM manager_invitations WHERE phone_id=? AND phone_hash=?
@@ -165,15 +167,6 @@ public class JdbcManagerInvites implements ManagerInvites {
             AND token_hash=? AND state='SENT' AND expires_at>? FOR UPDATE
           """, Long.class, user.value(), receiver, hash, tokenHash, Timestamp.from(now));
       if (ids.isEmpty()) return Optional.empty();
-      if (!join) {
-        db.update("INSERT INTO manager_invitation_blocks VALUES (?)", hash);
-        db.update("""
-            UPDATE manager_invitations SET state=CASE WHEN id=? THEN 'DECLINED' ELSE 'FAILED' END,
-              phone=null,token_hash=null,expires_at=null
-            WHERE phone_hash=? AND state IN ('WAITING','SENT')
-            """, ids.getFirst(), hash);
-        return Optional.of(new Answer(user, Outcome.DECLINED));
-      }
       if (!JdbcManagerLinks.eligible(db, user, receiver) || !serves.test(user)
           || links.managerDigits(phone)
           || exists("SELECT FROM account_manager_links WHERE user_id=?", user.value())) {
@@ -185,6 +178,25 @@ public class JdbcManagerInvites implements ManagerInvites {
       }
       if (!JdbcManagerLinks.firstLink(db, user, receiver, phone, now, inbound)) return Optional.empty();
       return Optional.of(new Answer(user, Outcome.JOINED));
+    });
+  }
+
+  /** Works on every message sent, also once its account has moved on to another number. */
+  private Optional<Answer> decline(String receiver, String phone, String hash, String tokenHash) {
+    return tx.execute(status -> {
+      JdbcManagerLinks.lockPhone(db, phone);
+      var sent = db.queryForList("""
+          SELECT invitation_id FROM manager_invitation_sends
+          WHERE phone_id=? AND phone_hash=? AND token_hash=?
+          """, Long.class, receiver, hash, tokenHash);
+      if (sent.isEmpty() || unavailable(phone)) return Optional.empty();
+      db.update("INSERT INTO manager_invitation_blocks VALUES (?)", hash);
+      db.update("""
+          UPDATE manager_invitations SET state=CASE WHEN id=? THEN 'DECLINED' ELSE 'FAILED' END,
+            phone=null,token_hash=null,expires_at=null
+          WHERE phone_hash=? AND state IN ('WAITING','SENT')
+          """, sent.getFirst(), hash);
+      return Optional.of(new Answer(null, Outcome.DECLINED));
     });
   }
 
@@ -205,7 +217,7 @@ public class JdbcManagerInvites implements ManagerInvites {
   @Scheduled(cron = "0 45 4 * * *")
   public void purge() {
     db.update("DELETE FROM manager_invitation_hints WHERE reminded_at<now()-interval '1 day'");
-    db.update("DELETE FROM manager_invitation_sends WHERE claimed_at<now()-interval '7 days'");
+    db.update("DELETE FROM manager_invitation_sends WHERE claimed_at<now()-interval '90 days'");
     db.update("DELETE FROM manager_invitations WHERE expires_at<=now()");
   }
 }

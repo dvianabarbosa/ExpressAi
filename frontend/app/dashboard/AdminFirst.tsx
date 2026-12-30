@@ -149,8 +149,14 @@ function Dragged({ drag }: { drag: Drag }) {
 
 /** Until Meta has approved the first message the owner writes first. Mounted only then, because
  *  asking for the link status can reserve a manager number for the account. */
-function CodeWay({ fallback }: { fallback: React.ReactNode }) {
+function CodeWay({ onAssistant, fallback }: { onAssistant: () => void; fallback: React.ReactNode }) {
   const phone = useMoveToPhone(true);
+  const linked = !!phone.link.status?.linked;
+  useEffect(() => {
+    if (!linked) return;
+    const timer = setInterval(() => !document.hidden && onAssistant(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [linked, onAssistant]);
   const pet = usePetDrag((target) => {
     if (target === "PHONE") phone.link.requestCode();
   });
@@ -292,7 +298,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
   });
   if (invite === undefined) return null;
   if (!invite || (!invite.available && !moving)) return fallback;
-  if (codeWay) return <CodeWay fallback={fallback} />;
+  if (codeWay) return <CodeWay onAssistant={onAssistant} fallback={fallback} />;
 
   const to = (text: string) => {
     const [before, after] = text.split("{phone}");
