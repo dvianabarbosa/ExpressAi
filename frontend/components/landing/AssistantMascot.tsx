@@ -76,6 +76,7 @@ export default function AssistantMascot({
   hair,
   hairColor,
   glasses,
+  santaHat = false,
   still = false,
 }: {
   className?: string;
@@ -87,6 +88,8 @@ export default function AssistantMascot({
   hairColor?: MascotHairColor;
   /** Clear-lens frames, drawn in `palette.mouth` (the ink already chosen to contrast the body). */
   glasses?: PetGlassesId;
+  /** Seasonal, landing page only (see components/landing/Christmas.tsx). Not part of the stored look. */
+  santaHat?: boolean;
   /** No eye-follow: for small, repeated pets (dashboard lists) where a row of eyes tracking the
    *  pointer would be noise. Float and blink come from CSS, see `.pet-live` in globals.css. */
   still?: boolean;
@@ -221,6 +224,15 @@ export default function AssistantMascot({
             <rect x="66" y="66" width="52" height="52" rx="11" />
             <rect x="122" y="62" width="56" height="54" rx="11" />
             <path d="M118 86H122M66 88L42 84M178 88L204 84" />
+          </g>
+        )}
+        {santaHat && (
+          <g transform="translate(0 4)" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M176 28C172 -4 148 -30 112 -30C80 -30 54 -16 42 6C56 0 66 2 72 12L68 34Z" fill="#dc2626" />
+            <path d="M72 12C80 0 92 -8 108 -10" fill="none" stroke="#991b1b" strokeWidth="4" />
+            <path d="M64 36Q122 14 182 32" fill="none" stroke="#cbd5e1" strokeWidth="25" />
+            <path d="M64 36Q122 14 182 32" fill="none" stroke="#ffffff" strokeWidth="21" />
+            <circle cx="40" cy="10" r="13" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
           </g>
         )}
       </g>
