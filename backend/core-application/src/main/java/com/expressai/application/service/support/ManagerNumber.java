@@ -90,6 +90,14 @@ public record ManagerNumber(String phoneId, String number, String wabaId, String
     return allocation != null && (shared() || allocation.pool.configured());
   }
 
+  /** Assistants are created with the administrator already on the owner's phone. Holds wherever
+   * the account can have one, also while it waits for its number. */
+  public boolean needsLink(UserId user, BotRepository bots, ManagerLinks links) {
+    var line = forAccount(user, bots);
+    return line.isEmpty() ? poolEnabled()
+        : scope(links, line.get().phoneId()).byUser(user).isEmpty();
+  }
+
   public void request(UserId user, BotRepository bots) {
     if (poolEnabled() && !serves(user, bots)) allocation.request(user);
   }

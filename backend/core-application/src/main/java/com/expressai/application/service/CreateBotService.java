@@ -9,11 +9,13 @@ import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
 import com.expressai.application.port.out.IdGenerator;
 import com.expressai.application.port.out.IntegrationRepository;
+import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.product.ProductFlavorPolicy;
 import com.expressai.domain.entity.Bot;
 import com.expressai.domain.entity.Integration;
 import com.expressai.domain.enums.IntegrationType;
 import com.expressai.domain.enums.Plan;
+import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.exception.PlanLimitExceededException;
 import com.expressai.domain.id.BotId;
 import com.expressai.domain.id.IntegrationId;
@@ -26,6 +28,7 @@ import org.springframework.stereotype.Service;
 public final class CreateBotService implements CreateBotUseCase {
 
   private final ManagerNumber manager;
+  private final ManagerLinks links;
   private final BotRepository bots;
   private final IntegrationRepository integrations;
   private final IdGenerator ids;
@@ -41,7 +44,8 @@ public final class CreateBotService implements CreateBotUseCase {
       Clock clock,
       PlanResolver plans,
       ProductFlavorPolicy productFlavor,
-      AnnounceChannelUseCase announceChannel, ManagerNumber manager) {
+      AnnounceChannelUseCase announceChannel, ManagerNumber manager, ManagerLinks links) {
+    this.links = links;
     this.manager = manager;
     this.bots = Objects.requireNonNull(bots, "bots");
     this.integrations = Objects.requireNonNull(integrations, "integrations");
@@ -65,6 +69,7 @@ public final class CreateBotService implements CreateBotUseCase {
             productFlavor.creationPersonality(command.personality(), command.name()),
             now);
     productFlavor.applyCreationDefaults(bot, now);
+    requireAdministrator(command.ownerId());
     enforceBotLimit(command.ownerId());
 
     String avatar = command.avatarUrl();
@@ -97,6 +102,7 @@ public final class CreateBotService implements CreateBotUseCase {
             now);
     productFlavor.applyCreationDefaults(bot, now);
 
+    requireAdministrator(command.ownerId());
     if (command.profile() != null) bot.setBusinessProfile(command.profile(), now);
     if (command.language() != null) bot.setLanguage(command.language(), now);
     if (command.avatarPet() != null) {
@@ -111,6 +117,16 @@ public final class CreateBotService implements CreateBotUseCase {
     createIntegrationPlaceholders(botId);
     manager.request(command.ownerId(), bots);
     return saved;
+  }
+
+  /** The HR product has no administrator step on its first screen. */
+  private void requireAdministrator(UserId owner) {
+    if (!productFlavor.botIdentityLocked() && manager.needsLink(owner, bots, links)) {
+      // Ask for the number now: the refused owner is about to need it.
+      manager.request(owner, bots);
+      throw new AssistantConflictException("manager_link_required",
+          "Link the admin assistant to your WhatsApp first.");
+    }
   }
 
   /** Caps the number of bots an account may own at its effective plan's {@code maxBots}

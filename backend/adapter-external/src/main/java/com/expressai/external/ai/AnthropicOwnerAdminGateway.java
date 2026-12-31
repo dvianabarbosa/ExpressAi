@@ -527,7 +527,9 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
       tools.add(dashboardTool("dashboard_change", "Only on an explicit owner request. Pass exactly "
           + "the discovered arguments. It only drafts: the owner approves.", false));
       tools.add(dashboardTool("dashboard_link", "Return the dashboard page for one area. "
-          + "Use for all secrets, logins, payment and phone linking. Areas: "
+          + "Use for all secrets, logins, payment and phone linking. To give an assistant its "
+          + "WhatsApp number use connect_whatsapp: only the owner can finish it, in Meta's window, "
+          + "best on a computer with that phone at hand. Offer it after creating an assistant. Areas: "
           + com.expressai.application.service.DashboardActions.LINKS.stream().sorted().toList(), true));
     }
     addWebTools(tools, MAX_WEB_SEARCHES, MAX_WEB_FETCHES);

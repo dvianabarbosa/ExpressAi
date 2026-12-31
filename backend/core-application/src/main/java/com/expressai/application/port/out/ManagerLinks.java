@@ -33,7 +33,8 @@ public interface ManagerLinks {
   Optional<UserId> firstCode(String hash, String phone, Instant now, Instant inbound,
       java.util.function.Predicate<UserId> serves);
 
-  record Setup(String name, String language) {
+  /** @param number digits the new assistant will answer on, or null until told */
+  record Setup(String name, String number, String language) {
     @Override public String toString() { return "Manager setup"; }
   }
   Setup setup(Link link);

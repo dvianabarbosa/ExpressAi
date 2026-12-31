@@ -113,7 +113,7 @@ public enum DashboardActions {
   public enum Level { READ, APPROVAL }
 
   public static final Set<String> LINKS = Set.of("billing", "manager", "owner_link", "password",
-      "integrations", "api_keys", "webhooks", "google", "stripe", "mail", "meta", "instagram",
+      "integrations", "connect_whatsapp", "api_keys", "webhooks", "google", "stripe", "mail", "meta", "instagram",
       "catalogue", "orders", "documents", "notes", "surveys", "reminders", "schedules",
       "assistant", "settings", "templates", "instagram_lab", "conversations", "campaigns", "contacts");
   final String area;
@@ -163,6 +163,9 @@ public enum DashboardActions {
         """;
   }
 
+  /** Opens the connection step at once. Meta only finishes it with the owner's own login. */
+  static final String CONNECT_WHATSAPP = "?connect=whatsapp";
+
   static String link(String base, Bot bot, String area) {
     require(LINKS.contains(area));
     String root = base.replaceFirst("/+$", "");
@@ -172,6 +175,7 @@ public enum DashboardActions {
       case "manager" -> root + "/dashboard/account";
       case "password" -> root + "/auth/forgot-password";
       case "assistant", "meta", "instagram" -> assistant;
+      case "connect_whatsapp" -> assistant + CONNECT_WHATSAPP;
       case "integrations", "owner_link", "api_keys", "webhooks", "mail", "google", "stripe" ->
           assistant + "/settings?tab=integrations";
       case "instagram_lab" -> assistant + "/instagram-lab";

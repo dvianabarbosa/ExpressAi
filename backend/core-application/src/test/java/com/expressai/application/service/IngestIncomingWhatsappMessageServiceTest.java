@@ -5567,9 +5567,9 @@ class IngestIncomingWhatsappMessageServiceTest {
 
   @Test void dashboardDraftTakesOverDuringSetup() {
     var chat = managerChat(link, List.of());
-    when(links.setup(link)).thenReturn(new ManagerLinks.Setup("", "es"));
+    when(links.setup(link)).thenReturn(new ManagerLinks.Setup("", null, "es"));
     chat.receive(managerText("name", "Shop"));
-    verify(links).setup(link, new ManagerLinks.Setup("Shop", "es"));
+    verify(links).setup(link, new ManagerLinks.Setup("Shop", null, "es"));
     when(bots.findByOwner(OWNER)).thenReturn(List.of(first));
     chat.receive(managerText("description", "Bakery"));
     verifyNoInteractions(drafts);
@@ -5578,7 +5578,7 @@ class IngestIncomingWhatsappMessageServiceTest {
 
   @Test void planLimitDoesNotSelectAnAssistantOrConsumeAnAnswer() {
     var chat = managerChat(link, List.of());
-    when(links.setup(link)).thenReturn(new ManagerLinks.Setup("Shop", "en"));
+    when(links.setup(link)).thenReturn(new ManagerLinks.Setup("Shop", "34600999888", "en"));
     when(drafts.createDraft(any())).thenThrow(
         new com.expressai.domain.exception.PlanLimitExceededException(OWNER,
             com.expressai.domain.enums.Plan.FREE, 1, 1));
@@ -5590,9 +5590,9 @@ class IngestIncomingWhatsappMessageServiceTest {
 
   @Test void noAssistantGetsFirstQuestion() {
     var chat = managerChat(link, List.of(foreign));
-    when(links.setup(link)).thenReturn(new ManagerLinks.Setup(null, "es"));
+    when(links.setup(link)).thenReturn(new ManagerLinks.Setup(null, null, "es"));
     chat.receive(managerText("1", "hello"));
-    verify(links).setup(link, new ManagerLinks.Setup("", "es"));
+    verify(links).setup(link, new ManagerLinks.Setup("", null, "es"));
     verify(whatsapp).sendText(eq("meta"), any(), org.mockito.ArgumentMatchers.contains("tu negocio"));
     verifyNoInteractions(conversations, ai, pendingTurns);
   }

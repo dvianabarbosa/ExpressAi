@@ -409,8 +409,13 @@ link gives its business phone on the first screen, and `ManagerInviteService` se
 from its manager number. The send links nothing: only a button on that message does, with a token stored as a hash.
 Claim before sending and never repeat an uncertain send. "No he sido yo" blocks the phone for every account. A first
 link needs no email, here or with a code (`ManagerLinks.firstCode`); every other link still does. `ManagerSetup` then
-asks the name and what the business does, and creates the draft. The template must be approved on **each** manager
+asks the name, the customer number (V7) and what the business does, and creates the draft. The template must be approved on **each** manager
 WABA, in `es_ES` (`ManagerWelcome`); submit it from `/dashboard/admin/manager-numbers`.
+
+**No assistant before the admin assistant** (`openspec/changes/admin-before-assistants/`): `CreateBotService` refuses with
+`manager_link_required` while `ManagerNumber.needsLink` holds, also for an account still waiting for its number. HR and
+instances without a manager number are exempt. The number told in the chat is only a wish, kept as the business phone;
+Meta's sign-up attaches it, from the link `?connect=whatsapp`.
 
 `ManagerLinkService` uses the session user for `/api/account/manager-link`. V4 stores only SHA-256
 hashes of the ten-character code and random confirmation token. The code claim rolls back on mail

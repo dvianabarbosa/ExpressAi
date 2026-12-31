@@ -2,10 +2,16 @@
 title: Crie seu assistente
 description: Dê ao seu assistente uma identidade e instruções, depois teste com segurança antes de permitir respostas aos clientes.
 translation: generated
-source_hash: 8aab317d20abf625fea50ba997da7f966d34035dfa05623923d957feafe6f44f
+source_hash: f19e75e2550910f3548582560bd7cbef2065c806dfebf0d3579d5a7f846c1059
 ---
 
 Um assistente é um bot com suas próprias configurações, conhecimento, conversas e conexões de canal. Antes de começar, [faça login](/pt-br/getting-started/account/) e prepare uma breve descrição do seu negócio e de como você deseja que os clientes sejam tratados.
+
+## Primeiro, coloque seu assistente de administração no seu telefone
+
+Seu assistente de administração cuida dos outros pelo WhatsApp, por isso ele vem primeiro. Na primeira tela, digite seu número de WhatsApp e arraste o mascote até o telefone. Quando a mensagem dele chegar, confirme que foi você. Depois ele pergunta o nome do seu negócio, o número para o qual seus clientes escrevem e o que você faz, cria o assistente e envia um link para [conectar esse número](/pt-br/getting-started/connect-whatsapp/).
+
+Você também pode criar um assistente pelo painel quando seu assistente de administração estiver vinculado.
 
 ## Crie o bot
 
