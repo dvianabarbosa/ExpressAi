@@ -4,7 +4,7 @@
 A new owner lands on an empty dashboard and has to work out what to create. The admin assistant can meet them first and set the rest up with them in WhatsApp.
 
 ## What Changes
-- With no assistant yet, the first screen after sign-up is the admin assistant beside a phone. The owner types their business number and presses the pet, which walks to the phone and jumps in.
+- With no assistant yet, the first screen after sign-up is the admin assistant beside a phone. The owner types the number of the phone they will manage the business from and presses the pet, which walks to the phone and jumps in.
 - That act is the opt-in. The manager number then sends one approved template to that number.
 - The person holding the phone answers with a button. "Yes" links the phone; "It wasn't me" blocks further invitations to it.
 - The manager asks for the business name and what it does, creates the assistant, and continues with the existing tools.
