@@ -90,11 +90,12 @@ export function useManagerLink(messagePrefix: string) {
     };
   }, [sendUrl]);
 
-  // A ref, because a drop calls the function captured when the drag began.
+  // A ref, because the pet calls this without waiting for a render.
   const requesting = useRef(false);
 
-  async function requestCode() {
-    if (busy || requesting.current) return;
+  /** True once there is a code to send. */
+  async function requestCode(): Promise<boolean> {
+    if (busy || requesting.current) return false;
     requesting.current = true;
     setBusy(true);
     setError(false);
@@ -103,8 +104,10 @@ export function useManagerLink(messagePrefix: string) {
       if (!res.ok) throw new Error();
       setCode(await res.json());
       setCodeExpired(false);
+      return true;
     } catch {
       setError(true);
+      return false;
     } finally {
       requesting.current = false;
       setBusy(false);

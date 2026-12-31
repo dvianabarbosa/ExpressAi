@@ -10,3 +10,6 @@
 - [x] 2.5 Template status and submission on the operator page
 ## 3. Verify
 - [ ] 3.1 One real sign-up with a real phone
+## 4. Press instead of drag
+- [x] 4.1 Pressing the pet makes it walk and jump into the phone while the request runs
+- [x] 4.2 Browser run with made-up data: mouse, touch, keyboard, reduced motion, slow, refused and unclear answers

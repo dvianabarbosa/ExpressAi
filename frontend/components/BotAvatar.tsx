@@ -15,13 +15,15 @@ interface BotAvatarProps {
   /** Float, blink and follow the pointer. Only for a single large pet (the assistant page
    *  header); lists stay still. Motion stops under prefers-reduced-motion either way. */
   live?: boolean;
+  /** Shows the feet stepping. */
+  walking?: boolean;
 }
 
 /**
  * An assistant's face: its pet in the chosen look, its photo, or — with neither — the green
  * pet. The pet colour lives only on the pet; nothing around it takes that colour.
  */
-export default function BotAvatar({ name, avatarUrl, pet, className, live = false }: BotAvatarProps) {
+export default function BotAvatar({ name, avatarUrl, pet, className, live = false, walking = false }: BotAvatarProps) {
   // A broken URL falls back to the pet instead of the browser's broken-image glyph.
   // Tracking the failed URL (not a boolean) lets a new URL retry without an effect.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -43,6 +45,7 @@ export default function BotAvatar({ name, avatarUrl, pet, className, live = fals
       <AssistantMascot
         {...mascotPropsOf(pet ?? { color: "green" })}
         still={!live}
+        walking={walking}
         title={live ? name : undefined}
         className="h-full w-full"
       />
