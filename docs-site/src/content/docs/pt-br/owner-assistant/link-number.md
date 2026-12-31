@@ -2,7 +2,7 @@
 title: Vincule seu número de proprietário
 description: Gerencie seus assistentes pelo seu próprio WhatsApp, com um contato para toda a conta ou uma vinculação por bot.
 translation: generated
-source_hash: 03dc181c908b198033d9c830772dd8eb4d81bb959fea931db67c1bd46d3df7de
+source_hash: d6f8d65b1820a92b300e00538232ab54c2d213df03415b7665845f343854a0df
 ---
 
 Vincule seu número pessoal do WhatsApp para gerenciar seus assistentes pelo chat. Há duas formas, e o painel mostra a que se aplica a você:
@@ -18,6 +18,8 @@ Para isso, seus assistentes não precisam de um número de WhatsApp conectado. U
 2. Selecione **Link my phone**.
 3. Escaneie o código QR com seu telefone, ou selecione **Send in WhatsApp** se já estiver nele. Envie a mensagem como está, dentro de 10 minutos.
 4. Abra o e-mail de confirmação, enviado ao endereço com o qual você faz login, e confirme pelo link dentro de 15 minutos. Apenas enviar a mensagem não ativa o acesso.
+
+Você também pode começar pela página de um assistente: arraste o assistente até o telefone, ou selecione **Move to my phone**, e continue a partir da etapa 3.
 
 O WhatsApp mostra então **✅ Phone linked**, e o cartão mostra **Linked number**. Salve o número como contato e peça uma visão geral por texto ou mensagem de voz.
 

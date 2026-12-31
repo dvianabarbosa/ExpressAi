@@ -64,6 +64,9 @@ public interface BotRepository {
 
   Bot save(Bot bot);
 
+  /** Serialize draft admission with manager setup and make the insert visible to JDBC selection. */
+  Bot saveDraft(Bot draft, Runnable checkLimit);
+
   void delete(BotId id);
 
   /** Clear just the verified link observed during account migration. */

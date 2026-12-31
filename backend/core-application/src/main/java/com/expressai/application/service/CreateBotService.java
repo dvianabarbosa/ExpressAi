@@ -96,8 +96,9 @@ public final class CreateBotService implements CreateBotUseCase {
             productFlavor.creationPersonality(command.personality(), command.name()),
             now);
     productFlavor.applyCreationDefaults(bot, now);
-    enforceBotLimit(command.ownerId());
 
+    if (command.profile() != null) bot.setBusinessProfile(command.profile(), now);
+    if (command.language() != null) bot.setLanguage(command.language(), now);
     if (command.avatarPet() != null) {
       bot.choosePet(command.avatarPet(), command.avatarUrl(), now);
     } else if (command.avatarUrl() != null && !command.avatarUrl().isBlank()) {
@@ -105,7 +106,7 @@ public final class CreateBotService implements CreateBotUseCase {
     }
 
     // No WhatsApp number yet: the bot stays in CREATED until Coexistence onboarding attaches one.
-    Bot saved = bots.save(bot);
+    Bot saved = bots.saveDraft(bot, () -> enforceBotLimit(command.ownerId()));
 
     createIntegrationPlaceholders(botId);
     manager.request(command.ownerId(), bots);

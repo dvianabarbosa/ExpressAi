@@ -3,14 +3,18 @@ package com.expressai.application.service;
 import com.expressai.application.port.in.ManagerPoolUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.ManagerPool;
+import com.expressai.application.port.out.ManagerPool.Entry;
 import com.expressai.application.port.out.ManagerProvisioning;
 import com.expressai.application.service.support.ManagerNumber;
+import com.expressai.application.service.support.ManagerWelcome;
 import com.expressai.domain.exception.AssistantConflictException;
 import com.expressai.domain.id.UserId;
+import java.util.HashMap;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ManagerPoolService implements ManagerPoolUseCase {
+  private final ManagerWelcome welcome;
   private final ManagerPool pool;
   private final ManagerProvisioning meta;
   private final ManagerLinkService links;
@@ -18,7 +22,8 @@ public class ManagerPoolService implements ManagerPoolUseCase {
   private final BotRepository bots;
 
   public ManagerPoolService(ManagerPool pool, ManagerProvisioning meta, ManagerLinkService links,
-      ManagerNumber settings, BotRepository bots) {
+      ManagerNumber settings, BotRepository bots, ManagerWelcome welcome) {
+    this.welcome = welcome;
     this.bots = bots;
     this.pool = pool;
     this.meta = meta;
@@ -27,7 +32,13 @@ public class ManagerPoolService implements ManagerPoolUseCase {
   }
 
   @Override public Inventory inventory() {
-    return new Inventory(pool.entries(), pool.accounts().stream()
+    var statuses = new HashMap<String, String>();
+    var numbers = pool.entries().stream().map(n -> {
+      if (!statuses.containsKey(n.wabaId())) statuses.put(n.wabaId(), welcome.status(n.wabaId()));
+      return new Entry(n.phoneId(), n.wabaId(), n.digits(), n.capacity(), n.used(),
+          statuses.get(n.wabaId()));
+    }).toList();
+    return new Inventory(numbers, pool.accounts().stream()
         .filter(a -> a.phoneId() != null || !settings.ownsShared(UserId.of(a.userId()), bots)).toList());
   }
 
@@ -71,6 +82,18 @@ public class ManagerPoolService implements ManagerPoolUseCase {
       pool.cancel(phoneId);
       throw failure;
     }
+    try {
+      welcome.submit(wabaId);
+    } catch (AssistantConflictException ignored) {
+      // Already published. The operator can retry submission independently.
+    }
+  }
+
+  @Override public void template(String phoneId) {
+    checkId(phoneId);
+    String waba = settings.matches(phoneId) ? welcome.settingsWaba() : pool.entries().stream()
+        .filter(n -> phoneId.equals(n.phoneId())).map(Entry::wabaId).findFirst().orElse(null);
+    welcome.submit(waba);
   }
 
   @Override public void assign(UserId user, String phoneId) {

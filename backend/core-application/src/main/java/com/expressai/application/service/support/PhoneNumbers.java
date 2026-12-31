@@ -14,6 +14,10 @@ public final class PhoneNumbers {
 
   private PhoneNumbers() {}
 
+  public static String masked(String digits) {
+    return "••••" + digits.substring(Math.max(1, digits.length() - 3));
+  }
+
   /** Digits only, so Meta's {@code display_phone_number} ("+34 600 000 099") compares equal to the
    *  bare digits an echo's {@code to} carries ("34600000099"). Null when nothing is left to
    *  compare, so a blank or punctuation-only value can never match another blank one. */

@@ -69,6 +69,7 @@ public class AdminManagerNumbersController {
         if ("assign".equals(change.action())) pool.assign(account, change.phoneId());
         else pool.unassign(account, change.phoneId());
       }
+      case "template" -> pool.template(change.phoneId());
       case "remove" -> pool.remove(change.phoneId());
       default -> throw invalid();
     }

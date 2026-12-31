@@ -140,6 +140,18 @@ Meta limits how many numbers a business can have. Check your limit in WhatsApp M
 Taking a number back unlinks its phone and gives the number to the next account in line. The earlier
 chat stays out of reach of the next account.
 
+### Writing first to a new customer
+
+An account with no assistant sees the admin assistant on its first screen. The owner types their business
+number and drops the assistant on the phone. The account's manager number then sends one message, and the
+phone is linked when its holder answers with the button. This first link needs no confirmation email.
+
+WhatsApp only allows that message once Meta has approved it, separately for the WhatsApp account of each manager
+number. Adding a number sends the message to Meta (`manager_welcome`, category `UTILITY`, language
+`es_ES`). **Manager numbers** shows Meta's answer and a button to send it again. Until it says `APPROVED`, the
+owner writes first, with a code. The message is in Spanish. Keep one free number on the list: without
+one, a new customer waits.
+
 ### Delivery outside the 24-hour window
 
 The last inbound message opens the window across the account. Without a WABA ID or an approved

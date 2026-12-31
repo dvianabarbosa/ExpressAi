@@ -2,6 +2,7 @@ package com.expressai.application.service;
 
 import static com.expressai.application.service.support.ManagerText.language;
 import static com.expressai.application.service.support.ManagerText.say;
+import static com.expressai.application.service.support.PhoneNumbers.masked;
 
 import com.expressai.application.port.in.ManagerLinkUseCase;
 import com.expressai.application.port.out.AccountSecurityNotifier;
@@ -72,14 +73,14 @@ public class ManagerLinkService implements ManagerLinkUseCase {
     Optional<Link> current = line.flatMap(n -> number.scope(links, n.phoneId()).byUser(user))
         .filter(l -> user.equals(l.userId()));
     return new Status(line.isPresent(), line.map(n -> n.digits()).orElse(null),
-        mail.available(), current.isPresent(), current.map(l -> mask(l.phone())).orElse(null),
+        mail.available(), current.isPresent(), current.map(l -> masked(l.phone())).orElse(null),
         current.map(Link::verifiedAt).orElse(null), line.isEmpty() && number.poolEnabled());
   }
 
   @Override public Code mint(UserId user) {
     var line = number.forAccount(user, bots).orElseThrow(() ->
         new AssistantConflictException("manager_unavailable", "Manager number unavailable."));
-    if (!mail.available()) {
+    if (!mail.available() && !links.firstEligible(user)) {
       throw new AssistantConflictException("confirmation_email_unavailable",
           "Platform email unavailable.");
     }
@@ -138,6 +139,13 @@ public class ManagerLinkService implements ManagerLinkUseCase {
         state.guesses++;
       }
       String hash = codeHash(matches.group());
+      var first = number.scope(links, sender).firstCode(hash, phone, now, inbound,
+          user -> serves(user, sender));
+      if (first.isPresent()) {
+        synchronized (state) { state.guesses = 0; }
+        linked(first.get(), sender, phone);
+        return true;
+      }
       byte[] raw = new byte[32];
       random.nextBytes(raw);
       String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
@@ -213,16 +221,13 @@ public class ManagerLinkService implements ManagerLinkUseCase {
     String subject = say(lang, "Confirma el acceso por WhatsApp", "Confirm WhatsApp access",
         "Confirma l’accés per WhatsApp");
     mail.send(users.findById(user).orElseThrow().email().value(), subject,
-        subject + " · " + mask(phone) + "\n" + say(lang,
+        subject + " · " + masked(phone) + "\n" + say(lang,
             "Si has sido tú, confirma en 15 minutos. Si no, ignora el mensaje.",
             "Confirm within 15 minutes if this was you. Otherwise ignore this email.",
             "Si has sigut tu, confirma en 15 minuts. Si no, ignora el missatge.")
             + "\n" + base + "/link-confirm?token=" + token + "&kind=manager");
   }
 
-  private static String mask(String phone) {
-    return "••••" + phone.substring(Math.max(0, phone.length() - 3));
-  }
 
   private Optional<ManagerLinks.Pending> pending(String token) {
     return links.pending(LinkTokens.sha256Hex(token), clock.now())
@@ -234,21 +239,21 @@ public class ManagerLinkService implements ManagerLinkUseCase {
         .filter(n -> n.phoneId().equals(sender == null ? number.phoneId() : sender)).isPresent();
   }
 
-  private Optional<Preview> masked(ManagerLinks.Pending p) {
+  private Optional<Preview> previewOf(ManagerLinks.Pending p) {
     return users.findById(p.userId()).map(user -> {
       String email = user.email().value();
       return new Preview(email.substring(0, 1) + "•••" + email.substring(email.indexOf('@')),
-          mask(p.phone()));
+          masked(p.phone()));
     });
   }
 
   @Override public Optional<Preview> preview(String token) {
-    return pending(token).flatMap(this::masked);
+    return pending(token).flatMap(this::previewOf);
   }
 
   @Override public Optional<Preview> confirm(String token) {
     var pending = pending(token);
-    var preview = pending.flatMap(this::masked);
+    var preview = pending.flatMap(this::previewOf);
     if (preview.isEmpty()) return Optional.empty();
     Instant now = clock.now();
     var next = pending.orElseThrow();
@@ -270,18 +275,27 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       }
     })) return Optional.empty();
     replaced.forEach(l -> notifyChange(l.userId(), l.phone(), false));
-    notifyChange(next.userId(), next.phone(), true);
+    linked(next.userId(), next.phoneId(), next.phone());
+    return preview;
+  }
+
+  void linked(UserId user, String sender, String phone) {
+    notifyChange(user, phone, true);
+    var scoped = number.scope(links, sender);
     try {
-      scoped.byUser(next.userId()).filter(l -> l.phone().equals(next.phone())
-          && delivery.lines().current(l)).ifPresent(l ->
-          delivery.fixed(delivery.lines().sender(l), l.phone(), say(language(delivery.lines().owned(l.userId())),
-              "✅ Teléfono vinculado. ¿En qué te ayudo?",
-              "✅ Phone linked. How can I help?",
-              "✅ Telèfon vinculat. En què et puc ajudar?")));
+      scoped.byUser(user).filter(l -> l.phone().equals(phone) && delivery.lines().current(l))
+          .ifPresent(l -> {
+            var owned = delivery.lines().owned(user);
+            String lang = language(owned);
+            delivery.fixed(delivery.lines().sender(l), phone, owned.isEmpty()
+                ? ManagerSetup.welcome(lang) : say(lang,
+              "✅ Teléfono vinculado. ¡Hola! Ya estoy aquí, en tu teléfono. ¿En qué te ayudo?",
+              "✅ Phone linked. Hi, I'm here in your phone! How can I help?",
+              "✅ Telèfon vinculat. Hola! Ja estic ací, en el teu telèfon. En què et puc ajudar?"));
+          });
     } catch (RuntimeException failure) {
       log.warning("[manager] welcome failed" + " cause=" + failure.getClass().getSimpleName());
     }
-    return preview;
   }
 
   @Override public void unlink(UserId user) {
@@ -322,7 +336,7 @@ public class ManagerLinkService implements ManagerLinkUseCase {
           : say(lang, "WhatsApp desvinculado", "WhatsApp unlinked", "WhatsApp desvinculat");
       for (String to : recipients) {
         try {
-          mail.send(to, title, title + " · " + mask(phone) + "\n" + say(lang,
+          mail.send(to, title, title + " · " + masked(phone) + "\n" + say(lang,
               "Si no has sido tú, revisa el acceso a tu cuenta.",
               "If this wasn't you, secure your account.",
               "Si no has sigut tu, revisa l’accés al compte.") + "\n" + base + "/dashboard/account");

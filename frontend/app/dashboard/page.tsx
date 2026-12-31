@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useLanguage } from "@/lib/language-context";
 import { translations } from "@/lib/translations";
@@ -10,6 +10,7 @@ import { lookOf } from "@/lib/assistant-pets";
 import ChannelChips from "@/components/ChannelChips";
 import UnreadBadge from "@/components/UnreadBadge";
 import { IS_HR } from "@/lib/flavor";
+import AdminFirst from "@/app/dashboard/AdminFirst";
 
 interface Bot {
   id: string;
@@ -70,11 +71,20 @@ export default function DashboardPage() {
   const { lang } = useLanguage();
   const t = translations[lang];
 
-  useEffect(() => {
+  // An unreadable list is not an empty one: only an account known to have none is new.
+  const [isNew, setIsNew] = useState(false);
+  const loadBots = useCallback(() => {
     fetch("/api/bots")
       .then((r) => r.json())
-      .then((data) => setBots(Array.isArray(data) ? data : []))
-      .catch(() => setBots([]));
+      .then((data) => {
+        setBots(Array.isArray(data) ? data : []);
+        setIsNew(Array.isArray(data) && data.length === 0);
+      })
+      .catch(() => setBots((old) => old ?? []));
+  }, []);
+
+  useEffect(() => {
+    loadBots();
     fetch("/api/bots/metrics")
       .then((r) => r.json())
       .then((data: BotMetrics[]) =>
@@ -85,7 +95,7 @@ export default function DashboardPage() {
         ),
       )
       .catch(() => setMetrics({}));
-  }, []);
+  }, [loadBots]);
 
   const loading = bots === null;
   const list = bots ?? [];
@@ -96,7 +106,7 @@ export default function DashboardPage() {
     />
   );
 
-  return (
+  const overview = (
     <div>
       <h1 className="text-xl md:text-2xl font-bold mb-4 md:mb-6">
         {t.welcome}{session?.user?.name ? `, ${session.user.name}` : ""}
@@ -321,4 +331,7 @@ export default function DashboardPage() {
       )}
     </div>
   );
+
+  // A new owner meets the admin assistant first (spec admin-assistant-first).
+  return isNew && !IS_HR ? <AdminFirst onAssistant={loadBots} fallback={overview} /> : overview;
 }

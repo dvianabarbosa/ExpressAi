@@ -10,6 +10,8 @@ interface ManagerNumber {
   digits: string;
   capacity: number;
   used: number;
+  /** Meta's answer on the first message, or null: not submitted, or Meta could not be read. */
+  templateStatus: string | null;
 }
 
 interface Account {
@@ -32,6 +34,7 @@ const ERRORS: Record<string, string> = {
   manager_unconfirmed:
     "Meta did not confirm this number. Check both IDs, and that the number is verified in WhatsApp Manager.",
   manager_number_reserved: "This number is already the manager number in the server settings.",
+  manager_template_failed: "Meta refused the first message.",
   manager_conflict:
     "Not possible: the number is in use, full or already on the list, or the account already has one. Reload the page and check.",
 };
@@ -85,7 +88,8 @@ export default function ManagerNumbersPage() {
       });
       if (!res.ok) {
         const failure = await res.json().catch(() => null);
-        setError(ERRORS[failure?.error] ?? `That did not work (HTTP ${res.status}). Check the values and try again.`);
+        const detail = failure?.error === "manager_template_failed" ? ` ${failure.message ?? ""}` : "";
+        setError(ERRORS[failure?.error]?.concat(detail) ?? `That did not work (HTTP ${res.status}). Check the values and try again.`);
         return false;
       }
       setDone(success);
@@ -170,6 +174,19 @@ export default function ManagerNumbersPage() {
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                   {n.used} of {n.capacity} used · Phone number ID {n.phoneId}
                 </p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  First message to new customers: {n.templateStatus ?? "not found"}
+                </p>
+                {!n.templateStatus && (
+                  <button
+                    type="button"
+                    className={`mt-2 ${secondaryBtn}`}
+                    disabled={busy}
+                    onClick={() => change({ action: "template", phoneId: n.phoneId }, "Sent to Meta for approval.")}
+                  >
+                    Send it to Meta for approval
+                  </button>
+                )}
               </div>
               {n.used === 0 &&
                 (asking === `remove:${n.phoneId}` ? (

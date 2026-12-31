@@ -9,7 +9,11 @@ public interface ManagerPool {
   record Line(String phoneId, String digits, String wabaId) {
     @Override public String toString() { return "Manager line"; }
   }
-  record Entry(String phoneId, String wabaId, String digits, int capacity, int used) {
+  record Entry(String phoneId, String wabaId, String digits, int capacity, int used,
+      String templateStatus) {
+    public Entry(String phoneId, String wabaId, String digits, int capacity, int used) {
+      this(phoneId, wabaId, digits, capacity, used, null);
+    }
     @Override public String toString() { return "Manager number"; }
   }
   record Account(String userId, String email, String phoneId, boolean waiting) {

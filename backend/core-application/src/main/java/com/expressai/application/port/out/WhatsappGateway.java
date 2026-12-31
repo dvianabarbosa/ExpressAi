@@ -136,6 +136,8 @@ public interface WhatsappGateway {
       String headerImageMediaId,
       List<String> buttonParams) {
 
+    @Override public String toString() { return "WhatsApp template"; }
+
     public TemplateMessage {
       quickReplyPayloads = quickReplyPayloads == null ? List.of() : List.copyOf(quickReplyPayloads);
       // Not List.copyOf: a null entry is skipped by the adapter, and validated upstream.

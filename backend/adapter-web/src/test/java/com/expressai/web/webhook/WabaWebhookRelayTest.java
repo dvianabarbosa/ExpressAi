@@ -221,6 +221,17 @@ class WabaWebhookRelayTest {
     assertThat(sent.getValue().recipientWaId()).isEqualTo("34666");
   }
 
+  @Test void invitationPayloadStaysOnTheManagerPathWhenShared() throws Exception {
+    org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(true);
+    org.mockito.Mockito.when(manager.receive(org.mockito.Mockito.eq("PNID_1"), any())).thenReturn(true);
+    send(message("tap", "34555", "button",
+        "\"button\":{\"text\":\"Sí, empezar\",\"payload\":\"MANAGER_JOIN:secret\"}", null, null));
+    verify(manager).receive("PNID_1", new ManagerMessagesUseCase.Incoming("tap", "34555", null,
+        null, "MANAGER_JOIN:secret", null));
+    org.mockito.Mockito.verifyNoInteractions(ingest, relay);
+  }
+
   @Test void managerBypassesCustomerRelayAndCoexistence() throws Exception {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
     String row = message("msg", "34555", "interactive",
@@ -303,6 +314,7 @@ class WabaWebhookRelayTest {
     org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(shared);
     sendRaw(wrap("").replace("\"messages\":[]",
         "\"statuses\":[{\"id\":\"reply\",\"status\":\"failed\"}]"));
+    verify(manager).deliveryFailed("PNID_1", "reply");
     verify(updateDeliveryStatus).update(new UpdateMessageDeliveryStatusUseCase.Command("reply",
         com.expressai.domain.enums.MessageDeliveryStatus.FAILED, null));
     org.mockito.Mockito.verifyNoInteractions(ingest, relay);

@@ -402,7 +402,15 @@ Accounts can have a manager number of their own (`openspec/changes/manager-numbe
 is the only answer to which number serves an account; never read `phoneId()` for that. Use
 `ManagerNumber.scope(links, phoneId)` for links: a link on one number authorizes nothing on another. `JdbcManagerPool`
 gives numbers out under an advisory lock, and database triggers keep listed numbers away from assistants.
-Only `status` and assistant creation may allocate. No Meta call runs inside those transactions.
+Only `status`, assistant creation and an invitation may allocate. No Meta call runs inside those transactions.
+
+**Admin assistant first** (`openspec/changes/admin-assistant-first/`, V6): an account with no assistant and no
+link gives its business phone on the first screen, and `ManagerInviteService` sends the `manager_welcome` template
+from its manager number. The send links nothing: only a button on that message does, with a token stored as a hash.
+Claim before sending and never repeat an uncertain send. "No he sido yo" blocks the phone for every account. A first
+link needs no email, here or with a code (`ManagerLinks.firstCode`); every other link still does. `ManagerSetup` then
+asks the name and what the business does, and creates the draft. The template must be approved on **each** manager
+WABA, in `es_ES` (`ManagerWelcome`); submit it from `/dashboard/admin/manager-numbers`.
 
 `ManagerLinkService` uses the session user for `/api/account/manager-link`. V4 stores only SHA-256
 hashes of the ten-character code and random confirmation token. The code claim rolls back on mail

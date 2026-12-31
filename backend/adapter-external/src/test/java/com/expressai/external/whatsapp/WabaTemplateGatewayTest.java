@@ -100,6 +100,20 @@ class WabaTemplateGatewayTest {
     server.verify();
   }
 
+  @Test void readsLaterPagesBeforeDecidingATemplateIsAbsent() {
+    server.expect(requestTo(containsString("/WABA_1/message_templates")))
+        .andRespond(withSuccess("""
+            {"data":[],"paging":{"next":"https://other.invalid","cursors":{"after":"next"}}}
+            """, MediaType.APPLICATION_JSON));
+    server.expect(requestTo(containsString("after=next")))
+        .andRespond(withSuccess("""
+            {"data":[{"name":"manager_welcome","language":"es","status":"APPROVED"}]}
+            """, MediaType.APPLICATION_JSON));
+    assertThat(gateway.listTemplates("WABA_1")).extracting(TemplateSummary::name)
+        .containsExactly("manager_welcome");
+    server.verify();
+  }
+
   @Test
   void listTemplatesMapsDataArray() {
     server.expect(requestTo(containsString("/v21.0/WABA_1/message_templates")))

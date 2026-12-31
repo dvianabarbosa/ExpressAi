@@ -15,6 +15,9 @@ interface JpaBotRepository extends JpaRepository<BotJpaEntity, String> {
   @Query("SELECT b FROM BotJpaEntity b WHERE b.id = :id")
   Optional<BotJpaEntity> lockById(@Param("id") String id);
 
+  @Query(value = "SELECT id FROM users WHERE id=:owner FOR UPDATE", nativeQuery = true)
+  String lockOwner(@Param("owner") String owner);
+
   List<BotJpaEntity> findByUserId(String userId);
 
   Optional<BotJpaEntity> findByWhatsappPhoneNumberId(String whatsappPhoneNumberId);

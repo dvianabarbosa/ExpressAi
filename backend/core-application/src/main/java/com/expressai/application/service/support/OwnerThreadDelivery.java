@@ -115,6 +115,13 @@ public class OwnerThreadDelivery implements OwnerThreadMessenger {
     sent(to, WhatsappJid.ofManager(phone), whatsapp.sendText(to.id(), to.jid(), body));
   }
 
+  /** Account template with no assistant prefix or body variables. */
+  public String invitation(String sender, String phone, WhatsappGateway.TemplateMessage message) {
+    Destination to = account(sender, phone);
+    String id = whatsapp.sendTemplateClassified(to.id(), to.jid(), message);
+    return sent(to, WhatsappJid.ofManager(phone), id);
+  }
+
   public void list(ManagerLinks.Link link, WhatsappGateway.ListMessage message) {
     if (!lines.current(link)) return;
     Destination to = account(lines.sender(link), link.phone());
