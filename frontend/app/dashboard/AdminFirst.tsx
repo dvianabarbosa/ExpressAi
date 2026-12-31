@@ -31,8 +31,8 @@ const COPY = {
   en: {
     title: "Meet your admin assistant",
     intro: "It writes to you on WhatsApp and sets up, with you, the assistant that will answer your customers.",
-    phone: "Your business WhatsApp number",
-    phoneHint: "With the country code, for example +34 600 000 000.",
+    phone: "Your WhatsApp number",
+    phoneHint: "The phone you want to manage your business from, for example +34 600 000 000. I'll ask for the number that answers your customers later.",
     phoneBad: "Type a whole phone number, with its country code.",
     hint: "Tap me and I'll jump into your phone",
     start: "Write to me on WhatsApp",
@@ -58,8 +58,8 @@ const COPY = {
   es: {
     title: "Te presento a tu asistente de administración",
     intro: "Te escribe por WhatsApp y prepara contigo el asistente que responderá a tus clientes.",
-    phone: "El número de WhatsApp de tu negocio",
-    phoneHint: "Con el prefijo del país, por ejemplo +34 600 000 000.",
+    phone: "Tu número de WhatsApp",
+    phoneHint: "El teléfono desde el que quieres gestionar tu negocio, por ejemplo +34 600 000 000. El número que atenderá a tus clientes te lo pregunto después.",
     phoneBad: "Escribe un número de teléfono completo, con el prefijo del país.",
     hint: "Tócame y salto a tu teléfono",
     start: "Escríbeme por WhatsApp",
@@ -85,8 +85,8 @@ const COPY = {
   va: {
     title: "Et presente el teu assistent d'administració",
     intro: "T'escriu per WhatsApp i prepara amb tu l'assistent que respondrà als teus clients.",
-    phone: "El número de WhatsApp del teu negoci",
-    phoneHint: "Amb el prefix del país, per exemple +34 600 000 000.",
+    phone: "El teu número de WhatsApp",
+    phoneHint: "El telèfon des del qual vols gestionar el teu negoci, per exemple +34 600 000 000. El número que atendrà els teus clients te'l pregunte després.",
     phoneBad: "Escriu un número de telèfon complet, amb el prefix del país.",
     hint: "Toca'm i salte al teu telèfon",
     start: "Escriu-me per WhatsApp",
@@ -144,7 +144,7 @@ function CodeWay({ onAssistant }: { onAssistant: () => void }) {
 
 /**
  * What a new owner sees first: the admin assistant beside a phone. Pressing it (or the
- * button) is the opt-in: it jumps into the phone and makes the manager number write to the business phone. The phone
+ * button) is the opt-in: it jumps into the phone and makes the manager number write to the owner's phone. The phone
  * is linked only when its holder answers that message.
  *
  * `onAssistant` runs while the owner is being set up, so the page can notice the assistant the

@@ -5,7 +5,7 @@ The dashboard SHALL show the admin assistant and the phone to an account without
 
 #### Scenario: First visit
 - **WHEN** a new owner opens the dashboard
-- **THEN** they see the admin assistant, a field for their business number and the consent, with a button that does the same as pressing the pet
+- **THEN** they see the admin assistant, a field for the WhatsApp number they will manage the business from, which says the number that answers customers is asked later, and the consent, with a button that does the same as pressing the pet
 
 ### Requirement: Pressing the pet sends one real message
 The system SHALL send one approved message to the number given, and SHALL link nothing until its holder answers.
