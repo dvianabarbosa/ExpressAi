@@ -5,6 +5,12 @@ description: Give your assistant an identity and instructions, then test safely 
 
 An assistant is one bot with its own settings, knowledge, conversations, and channel connections. Before starting, [sign in](/getting-started/account/) and prepare a short description of your business and how you want customers treated.
 
+## Put your admin assistant on your phone first
+
+Your admin assistant looks after the others from WhatsApp, so it comes first. On the first screen, type your WhatsApp number and drag the pet onto the phone. When its message arrives, confirm that it was you. It then asks for your business name, the number your customers write to and what you do, creates the assistant, and sends you a link to [connect that number](/getting-started/connect-whatsapp/).
+
+You can also create an assistant from the dashboard once your admin assistant is linked.
+
 ## Create the bot
 
 1. From **Summary** or **My Bots**, select **+ Create Bot**.

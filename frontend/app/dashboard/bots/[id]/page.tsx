@@ -33,6 +33,7 @@ interface Bot {
   ownerThreadStarted?: boolean;
   replyMode?: string;
   whatsappNumber: string | null;
+  businessPhone?: string | null;
   coexistence?: boolean;
   capabilities?: string[];
   instagramConnected?: boolean;
@@ -105,6 +106,23 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
     else if (target === "INSTAGRAM") instagram.start();
     else google.start();
   });
+
+  // The admin assistant's WhatsApp link (?connect=whatsapp) lands on the connection step itself.
+  const [guided, setGuided] = useState(false);
+  const connectReady = !!bot && !isConnected && !whatsapp.disabled && !whatsappOff;
+  const startWhatsapp = whatsapp.start;
+  useEffect(() => {
+    if (loading) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("connect") !== "whatsapp") return;
+    params.delete("connect");
+    const query = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (query ? `?${query}` : ""));
+    // The flag goes either way, or it would open the dialog after a later disconnect.
+    if (!connectReady) return;
+    setGuided(true);
+    startWhatsapp();
+  }, [loading, connectReady, startWhatsapp]);
 
   // Surface the ?instagram= flag the OAuth callback route bounces back with, then strip it from
   // the URL so a refresh doesn't replay the toast.
@@ -617,7 +635,7 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
       )}
 
       {whatsapp.preflightOpen && (
-        <ConnectPreflightModal onCancel={whatsapp.cancelPreflight} onConfirm={whatsapp.confirmPreflight} />
+        <ConnectPreflightModal number={guided ? bot.businessPhone : null} onCancel={whatsapp.cancelPreflight} onConfirm={whatsapp.confirmPreflight} />
       )}
     </div>
   );

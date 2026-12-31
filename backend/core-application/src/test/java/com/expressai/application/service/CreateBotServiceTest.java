@@ -61,7 +61,7 @@ class CreateBotServiceTest {
             clock,
             PlanResolver.of(subscriptions, Plan.FREE),
             new ProductFlavorPolicy("EXPRESSAI"),
-            announceChannel, OwnerFixtures.OFF);
+            announceChannel, OwnerFixtures.OFF, null);
   }
 
   private static Command cmd(String avatar) {
@@ -205,7 +205,7 @@ class CreateBotServiceTest {
             clock,
             PlanResolver.of(subscriptions, Plan.BUSINESS),
             new ProductFlavorPolicy("EXPRESSAI"),
-            announceChannel, OwnerFixtures.OFF);
+            announceChannel, OwnerFixtures.OFF, null);
 
     Bot bot = businessService.create(cmd(null));
 
@@ -222,9 +222,37 @@ class CreateBotServiceTest {
             clock,
             PlanResolver.of(subscriptions, Plan.FREE),
             new ProductFlavorPolicy("EXPRESSAI"),
-            announceChannel, new ManagerNumber(cmd(null).whatsappPhoneNumberId(), "34555", ""));
+            announceChannel, new ManagerNumber(cmd(null).whatsappPhoneNumberId(), "34555", ""), null);
     assertThatThrownBy(() -> service.create(cmd(null)))
         .isInstanceOf(com.expressai.domain.exception.AssistantConflictException.class);
     verify(bots, never()).save(any());
+  }
+
+  @Test
+  void administratorComesFirst() {
+    var links = org.mockito.Mockito.mock(com.expressai.application.port.out.ManagerLinks.class);
+    var number = new ManagerNumber("manager", "34555", "");
+    var user = UserId.of("user-1");
+    var draft = new CreateBotUseCase.DraftCommand(user, "Helper", "Friendly", null);
+    when(ids.newId()).thenReturn("bot-1", "int-1", "int-2");
+    when(clock.now()).thenReturn(NOW);
+    when(links.byUser(user)).thenReturn(Optional.empty());
+    for (String flavor : List.of("EXPRESSAI", "HR")) {
+      service = new CreateBotService(bots, integrations, ids, clock,
+          PlanResolver.of(subscriptions, Plan.BUSINESS), new ProductFlavorPolicy(flavor),
+          announceChannel, number, links);
+      if (flavor.equals("HR")) continue;
+      assertThatThrownBy(() -> service.createDraft(draft)).isInstanceOfSatisfying(
+          com.expressai.domain.exception.AssistantConflictException.class,
+          e -> assertThat(e.code()).isEqualTo("manager_link_required"));
+      assertThatThrownBy(() -> service.create(cmd(null))).isInstanceOfSatisfying(
+          com.expressai.domain.exception.AssistantConflictException.class,
+          e -> assertThat(e.code()).isEqualTo("manager_link_required"));
+      verify(bots, never()).save(any());
+      verify(bots, never()).saveDraft(any(), any());
+    }
+    // HR is exempt.
+    when(bots.saveDraft(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+    assertThat(service.createDraft(draft)).isNotNull();
   }
 }

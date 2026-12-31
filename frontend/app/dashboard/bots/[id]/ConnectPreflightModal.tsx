@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useLanguage } from "@/lib/language-context";
+import { useLanguage, pick } from "@/lib/language-context";
 import { translations } from "@/lib/translations";
 import { branded } from "@/lib/flavor";
 
@@ -13,13 +13,22 @@ const FB_RECOVER = "https://www.facebook.com/login/identify";
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.expressai.bot";
 const GUIDE = `${SITE}/help/connect-whatsapp`;
 
+const NUMBER = {
+  en: "In Meta's window, choose the number for your customers:",
+  es: "En la ventana de Meta, elige el número para tus clientes:",
+  va: "En la finestra de Meta, tria el número per als teus clients:",
+};
+
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function ConnectPreflightModal({
+  number,
   onConfirm,
   onCancel,
 }: {
+  /** The number the owner told the admin assistant their customers write to. */
+  number?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -130,6 +139,11 @@ export default function ConnectPreflightModal({
       >
         <h2 className="text-lg font-bold">{t.preflightTitle}</h2>
         <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{branded(t.preflightIntro)}</p>
+        {number && (
+          <p className="mt-3 text-sm font-medium text-zinc-800 dark:text-zinc-100">
+            {pick(NUMBER, lang)} <span className="font-mono">{number}</span>
+          </p>
+        )}
 
         <div className="mt-5 space-y-4">
           {items.map((item) => (

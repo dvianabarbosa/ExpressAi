@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useLanguage, pick } from "@/lib/language-context";
 import BotAvatar from "@/components/BotAvatar";
 import PhonePreview, { PhoneBubble } from "@/app/dashboard/PhonePreview";
@@ -39,7 +38,6 @@ const COPY = {
     consent:
       "By moving me to the phone you agree that ExpressAi writes to this number about your business. Send /unlink to stop.",
     warning: "Anyone with that phone will be able to manage your assistants.",
-    own: "I'd rather create it here",
     other: "Use another number",
     preview: "Preview",
     empty: "Drop me here",
@@ -67,7 +65,6 @@ const COPY = {
     consent:
       "Al pasarme al teléfono aceptas que ExpressAi escriba a este número sobre tu negocio. Envía /unlink para dejar de recibir mensajes.",
     warning: "Quien tenga ese teléfono podrá gestionar tus asistentes.",
-    own: "Prefiero crearlo aquí",
     other: "Usar otro número",
     preview: "Vista previa",
     empty: "Suéltame aquí",
@@ -95,7 +92,6 @@ const COPY = {
     consent:
       "En passar-me al telèfon acceptes que ExpressAi escriga a este número sobre el teu negoci. Envia /unlink per a deixar de rebre missatges.",
     warning: "Qui tinga eixe telèfon podrà gestionar els teus assistents.",
-    own: "Preferisc crear-lo ací",
     other: "Usar un altre número",
     preview: "Vista prèvia",
     empty: "Solta'm ací",
@@ -149,7 +145,7 @@ function Dragged({ drag }: { drag: Drag }) {
 
 /** Until Meta has approved the first message the owner writes first. Mounted only then, because
  *  asking for the link status can reserve a manager number for the account. */
-function CodeWay({ onAssistant, fallback }: { onAssistant: () => void; fallback: React.ReactNode }) {
+function CodeWay({ onAssistant }: { onAssistant: () => void }) {
   const phone = useMoveToPhone(true);
   const linked = !!phone.link.status?.linked;
   useEffect(() => {
@@ -171,7 +167,6 @@ function CodeWay({ onAssistant, fallback }: { onAssistant: () => void; fallback:
         dragging={!!pet.drag}
         dropRing={phone.accepts ? dropRing(pet.drag) : ""}
       />
-      {fallback}
       <Dragged drag={pet.drag} />
     </>
   );
@@ -298,7 +293,7 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
   });
   if (invite === undefined) return null;
   if (!invite || (!invite.available && !moving)) return fallback;
-  if (codeWay) return <CodeWay onAssistant={onAssistant} fallback={fallback} />;
+  if (codeWay) return <CodeWay onAssistant={onAssistant} />;
 
   const to = (text: string) => {
     const [before, after] = text.split("{phone}");
@@ -333,9 +328,6 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
                   {c.other}
                 </button>
               )}
-              <Link href="/bots/new" className={QUIET}>
-                {c.own}
-              </Link>
             </div>
           </>
         ) : (
@@ -395,9 +387,6 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
               <button type="submit" disabled={busy} className={PRIMARY}>
                 {c.start}
               </button>
-              <Link href="/bots/new" className={QUIET}>
-                {c.own}
-              </Link>
             </div>
             {/* Read before the drop or the press, because that act is the opt-in. */}
             <p className="mt-3 max-w-prose text-xs text-zinc-500 dark:text-zinc-400">

@@ -247,7 +247,7 @@ public class JdbcManagerLinks implements ManagerLinks {
               phone_id = excluded.phone_id,
               verified_at = excluded.verified_at, last_inbound_at = excluded.last_inbound_at,
               active_bot_id = null, held_text = null, held_at = null,
-              setup_name = null, setup_language = 'es'
+              setup_name = null, setup_number = null, setup_language = 'es'
             """, next.userId().value(), next.phone(), Timestamp.from(now), claimed.get(0), phoneId);
         db.update("""
             UPDATE account_manager_links SET setup_name='' WHERE user_id=?
@@ -288,17 +288,17 @@ public class JdbcManagerLinks implements ManagerLinks {
 
   @Override public Setup setup(Link link) {
     return db.queryForObject("""
-        SELECT setup_name, setup_language FROM account_manager_links
+        SELECT setup_name, setup_number, setup_language FROM account_manager_links
         WHERE user_id=? AND phone_id=? AND phone=? AND verified_at=?
-        """, (r, i) -> new Setup(r.getString(1), r.getString(2)), link.userId().value(),
+        """, (r, i) -> new Setup(r.getString(1), r.getString(2), r.getString(3)), link.userId().value(),
         phoneId, link.phone(), Timestamp.from(link.verifiedAt()));
   }
 
   @Override public void setup(Link link, Setup answers) {
     if (db.update("""
-        UPDATE account_manager_links SET setup_name=?, setup_language=?
+        UPDATE account_manager_links SET setup_name=?, setup_number=?, setup_language=?
         WHERE user_id=? AND phone_id=? AND phone=? AND verified_at=?
-        """, answers.name(), answers.language(), link.userId().value(), phoneId, link.phone(),
+        """, answers.name(), answers.number(), answers.language(), link.userId().value(), phoneId, link.phone(),
         Timestamp.from(link.verifiedAt())) != 1) throw new IllegalStateException("Manager link changed");
   }
 

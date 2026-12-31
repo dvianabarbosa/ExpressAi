@@ -149,8 +149,10 @@ phone is linked when its holder answers with the button. This first link needs n
 WhatsApp only allows that message once Meta has approved it, separately for the WhatsApp account of each manager
 number. Adding a number sends the message to Meta (`manager_welcome`, category `UTILITY`, language
 `es_ES`). **Manager numbers** shows Meta's answer and a button to send it again. Until it says `APPROVED`, the
-owner writes first, with a code. The message is in Spanish. Keep one free number on the list: without
-one, a new customer waits.
+owner writes first, with a code. The message is in Spanish.
+
+An owner cannot create an assistant until the admin assistant is linked to their phone. Keep one free number
+on the list: without one, a new customer waits and cannot create anything.
 
 ### Delivery outside the 24-hour window
 

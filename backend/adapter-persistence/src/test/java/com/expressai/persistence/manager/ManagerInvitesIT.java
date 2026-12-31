@@ -130,7 +130,7 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
         delivery, handshake, () -> NOW, BASE);
     create = new CreateBotService(bots, integrations, () -> UUID.randomUUID().toString(),
         () -> NOW, PlanResolver.of(mock(SubscriptionRepository.class), Plan.FREE),
-        new ProductFlavorPolicy(flavor), mock(AnnounceChannelUseCase.class), number);
+        new ProductFlavorPolicy(flavor), mock(AnnounceChannelUseCase.class), number, root);
     messages = new ManagerMessagesService(number, processed, root, handshake, null, delivery, null,
         null, null, null, () -> NOW, service, new ManagerSetup(create, BASE));
   }
@@ -138,6 +138,13 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
   private void approval(String state) {
     when(templates.listTemplates("waba")).thenReturn(List.of(
         new TemplateSummary("id", "manager_welcome", state, "UTILITY", "es_ES")));
+  }
+
+  private void ownLine() {
+    db.update("""
+        INSERT INTO manager_numbers(phone_id,digits) VALUES (?,'34910000001')
+        ON CONFLICT (phone_id) DO UPDATE SET digits=excluded.digits
+        """, LINE);
   }
 
   @AfterEach void clean() {
@@ -209,6 +216,14 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     refused("manager_phone_unavailable", () -> service.invite(B, PHONE));
     text("name", "Panadería");
     text("name", "Panadería");
+    text("bad-number", "el de la tienda");
+    verify(wa).sendText(eq(LINE), any(), contains("No reconozco"));
+    ownLine();
+    text("admin-number", "910 000 001");
+    verify(wa).sendText(eq(LINE), any(), contains("Ese es mi número"));
+    text("number", "600 999 888");
+    text("number", "600 999 888");
+    text("number-again", "600 999 888");
     assertThat(bots.findByOwner(A)).isEmpty();
     text("description", "Pan y pasteles");
     text("description", "Pan y pasteles");
@@ -216,10 +231,12 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     assertThat(bots.findByOwner(A)).hasSize(1);
     assertThat(bot.name()).isEqualTo("Panadería");
     assertThat(bot.businessProfile().description()).isEqualTo("Pan y pasteles");
+    assertThat(bot.businessProfile().phone()).isEqualTo("+34600999888");
     assertThat(bot.status()).isEqualTo(BotStatus.CREATED);
     assertThat(links.byUser(A).orElseThrow().active()).isEqualTo(bot.id());
     assertThat(integrations.findByBotId(bot.id())).hasSize(2);
-    verify(wa).sendText(eq(LINE), any(), contains(BASE + "dashboard/bots/" + bot.id().value()));
+    verify(wa).sendText(eq(LINE), any(), contains(BASE + "dashboard/bots/"
+        + bot.id().value() + "?connect=whatsapp"));
   }
 
   @Test void declineBlocksAcrossAccountsAndConsumesOnce() {
@@ -393,6 +410,18 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     assertThat(bots.findByOwner(A)).hasSize(1);
   }
 
+  @Test void noAssistantBeforeTheAdministrator() {
+    refused("manager_link_required", () -> createDraft("early"));
+    service.invite(A, PHONE);
+    refused("manager_link_required", () -> createDraft("sent"));
+    tap("start", payloads().getFirst());
+    assertThat(createDraft("linked")).isTrue();
+    configure(new ManagerNumber("", "", ""), "EXPRESSAI");
+    create.createDraft(new com.expressai.application.port.in.CreateBotUseCase.DraftCommand(
+        B, "self-hosted", "description", null));
+    assertThat(bots.findByOwner(B)).hasSize(1);
+  }
+
   private boolean createDraft(String name) {
     try {
       create.createDraft(new com.expressai.application.port.in.CreateBotUseCase.DraftCommand(
@@ -464,6 +493,7 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     messages.receive(LINE, new Incoming("file", PHONE, null, null, null, null, NOW, false, file));
     verify(wa, times(2)).sendText(any(), any(), contains("Respon amb text"));
     text("new", "New");
+    text("this", "Este");
     text("long-description", "x".repeat(501));
     assertThat(bots.findByOwner(A)).isEmpty();
     text("valid", "x".repeat(500));
@@ -471,6 +501,7 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     assertThat(draft.name()).isEqualTo("New");
     assertThat(draft.personality()).isNotEqualTo("x".repeat(500));
     assertThat(draft.businessProfile().description()).hasSize(500);
+    assertThat(draft.businessProfile().phone()).isEqualTo("+" + PHONE);
     verify(wa).sendText(any(), any(), contains("està preparat"));
   }
 

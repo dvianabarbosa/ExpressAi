@@ -8,6 +8,7 @@ import com.expressai.application.port.in.ManagerMessagesUseCase.Incoming;
 import com.expressai.application.port.out.ManagerLinks;
 import com.expressai.application.port.out.ManagerLinks.Link;
 import com.expressai.application.port.out.ManagerLinks.Setup;
+import com.expressai.application.service.support.PhoneNumbers;
 import com.expressai.domain.exception.PlanLimitExceededException;
 import com.expressai.domain.valuetype.BusinessProfile;
 import java.time.Instant;
@@ -36,10 +37,33 @@ public class ManagerSetup {
         "Com es diu el teu negoci?") + "\n/es · /en · /va";
   }
 
+  private static String number(String lang) {
+    return say(lang, "¿Qué número de WhatsApp atenderá a tus clientes? Escríbelo con el prefijo del"
+            + " país, o responde «este» si es el de este teléfono.",
+        "Which WhatsApp number will answer your customers? Type it with its country code, or reply"
+            + " “this” if it’s the one on this phone.",
+        "Quin número de WhatsApp atendrà els teus clients? Escriu-lo amb el prefix del país, o"
+            + " respon «este» si és el d’este telèfon.");
+  }
+
   private static String description(String lang) {
     return say(lang, "¿A qué se dedica? Cuéntame los servicios, horarios y precios.",
         "What does it do? Tell me about services, hours and prices.",
         "A què es dedica? Conta’m els serveis, horaris i preus.");
+  }
+
+  /** International digits, or null. A nine-digit Spanish number gets its prefix, as on the
+   * dashboard's first screen. */
+  private static String customerNumber(String text, String own) {
+    if (text.matches("(es |és )?(este|esta|aquest|this)( mismo| mateix| one)?[.!]?")) return own;
+    if (!text.matches("[+]?[0-9 ().-]+")) return null;
+    String digits = PhoneNumbers.digitsOnly(text);
+    if (digits == null) return null;
+    if (!text.startsWith("+")) {
+      if (digits.startsWith("00")) digits = digits.substring(2);
+      else if (digits.matches("[6-9][0-9]{8}")) digits = "34" + digits;
+    }
+    return digits.matches("[1-9][0-9]{8,14}") ? digits : null;
   }
 
   String answer(ManagerLinks links, Link link, Incoming message, String text, Instant now) {
@@ -48,16 +72,18 @@ public class ManagerSetup {
     String command = text.toLowerCase(Locale.ROOT);
     if (command.matches("/(es|en|va)")) {
       lang = command.substring(1);
-      links.setup(link, new Setup(step.name() == null ? "" : step.name(), lang));
-      return step.name() == null || step.name().isEmpty() ? name(lang) : description(lang);
+      links.setup(link, new Setup(step.name() == null ? "" : step.name(), step.number(), lang));
+      return step.name() == null || step.name().isEmpty() ? name(lang)
+          : step.number() == null ? number(lang) : description(lang);
     }
     boolean first = step.name() == null || step.name().isEmpty();
+    String question = first ? name(lang) : step.number() == null ? number(lang) : description(lang);
     if (step.name() == null || command.equals("/reset")) {
-      links.setup(link, new Setup("", lang));
+      links.setup(link, new Setup("", null, lang));
     }
     if (message.voice() != null || message.media() != null || text.isBlank() || text.indexOf(0) >= 0) {
       return say(lang, "Responde con texto, por favor.", "Please reply in text.",
-          "Respon amb text, per favor.") + " " + (first ? name(lang) : description(lang));
+          "Respon amb text, per favor.") + " " + question;
     }
     if (step.name() == null || command.equals("/reset")) return name(lang);
     if (first) {
@@ -65,13 +91,30 @@ public class ManagerSetup {
         return say(lang, "El nombre admite hasta 100 caracteres.", "Use up to 100 characters.",
             "El nom admet fins a 100 caràcters.") + " " + name(lang);
       }
-      links.setup(link, new Setup(text, lang));
+      links.setup(link, new Setup(text, null, lang));
+      return number(lang);
+    }
+    if (step.number() == null) {
+      String digits = customerNumber(command, link.phone());
+      if (digits == null) {
+        return say(lang, "No reconozco ese número.", "I don’t recognise that number.",
+            "No reconec eixe número.") + " " + number(lang);
+      }
+      if (links.managerDigits(digits)) {
+        return say(lang, "Ese es mi número. Tu asistente necesita uno tuyo.",
+            "That’s my number. Your assistant needs one of yours.",
+            "Eixe és el meu número. El teu assistent en necessita un de teu.") + " " + number(lang);
+      }
+      links.setup(link, new Setup(step.name(), digits, lang));
       return description(lang);
     }
 
+    // The number sent twice is not what the business does.
+    if (text.matches("[+]?[0-9 ().-]+")) return description(lang);
+
     BusinessProfile profile;
     try {
-      profile = new BusinessProfile(null, text, null, null, null, null, null, null);
+      profile = new BusinessProfile(null, text, null, null, null, "+" + step.number(), null, null);
     } catch (IllegalArgumentException tooLong) {
       return say(lang, "Resume la descripción en 500 caracteres como máximo.",
           "Please use up to 500 characters for the description.",
@@ -82,11 +125,18 @@ public class ManagerSetup {
           // Bot currently supports es/en. The setup conversation also supports Valencian.
           null, null, profile, "va".equals(lang) ? "es" : lang));
       links.choose(link, draft.id(), now).orElseThrow();
-      links.setup(link, new Setup(null, lang));
-      return say(lang, "Tu asistente está listo. Conecta el número para tus clientes aquí.",
-          "Your assistant is ready. Connect your customer number here.",
-          "El teu assistent està preparat. Connecta el número per als clients ací.")
-          + "\n" + base + "/dashboard/bots/" + draft.id().value();
+      links.setup(link, new Setup(null, null, lang));
+      String customers = "+" + step.number();
+      return say(lang, "Tu asistente está listo. Falta conectar el " + customers + " con Meta."
+              + "\n\nEse número debe estar en la app WhatsApp Business, y la seguirás usando igual."
+              + " Abre este enlace, mejor en un ordenador y con ese teléfono a mano:",
+          "Your assistant is ready. Next, connect " + customers + " with Meta."
+              + "\n\nThat number must be on the WhatsApp Business app, and you keep using it as now."
+              + " Open this link, best on a computer and with that phone at hand:",
+          "El teu assistent està preparat. Falta connectar el " + customers + " amb Meta."
+              + "\n\nEixe número ha d’estar en l’app WhatsApp Business, i la continuaràs usant igual."
+              + " Obri este enllaç, millor en un ordinador i amb eixe telèfon a mà:")
+          + "\n" + base + "/dashboard/bots/" + draft.id().value() + DashboardActions.CONNECT_WHATSAPP;
     } catch (PlanLimitExceededException limit) {
       return say(lang, "Has alcanzado el límite de asistentes de tu plan.",
           "You’ve reached your plan’s assistant limit.",
