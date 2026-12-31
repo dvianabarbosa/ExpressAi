@@ -11,22 +11,19 @@ const SLOP_PX = 6;
 const EDGE_PX = 90;
 const SCROLL_STEP_PX = 14;
 
-/** Where the pet can be dropped: a channel card, or the phone that links the owner's WhatsApp. */
-export type DropTarget = Channel | "PHONE";
+export type PetDrag = { x: number; y: number; over: Channel | null };
 
-export type PetDrag = { x: number; y: number; over: DropTarget | null };
-
-function targetAt(x: number, y: number): DropTarget | null {
+function targetAt(x: number, y: number): Channel | null {
   const zone = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-channel]");
-  return (zone?.dataset.dropChannel as DropTarget | undefined) ?? null;
+  return (zone?.dataset.dropChannel as Channel | undefined) ?? null;
 }
 
 /**
- * Dragging the pet onto a channel card or the phone, with pointer events so it works with touch.
+ * Dragging the pet onto a channel card, with pointer events so it works with touch.
  * Only elements carrying data-drop-channel accept a drop; anywhere else does nothing. It is an
  * extra path: everything that accepts a drop keeps its own button.
  */
-export function usePetDrag(onDrop: (target: DropTarget) => void) {
+export function usePetDrag(onDrop: (target: Channel) => void) {
   const [drag, setDrag] = useState<PetDrag | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
 

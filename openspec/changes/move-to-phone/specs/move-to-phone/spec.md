@@ -1,10 +1,10 @@
 ## ADDED Requirements
 
-### Requirement: The pet can be dropped on a phone to link WhatsApp
-The assistant page SHALL offer the phone to an account that has a manager number, working confirmation email and no linked phone, and SHALL offer a button that does the same as the drop.
+### Requirement: The pet jumps into a phone to link WhatsApp
+The assistant page SHALL offer the phone to an account that has a manager number, working confirmation email and no linked phone, and SHALL offer a button that does the same as pressing the pet.
 
 #### Scenario: Dropping the pet
-- **WHEN** the owner drops the pet on the phone or presses the button
+- **WHEN** the owner presses the pet or the button
 - **THEN** one linking code is requested, and the message to send is shown with a link and, on wide screens, a QR code
 
 #### Scenario: Dropping it elsewhere
@@ -16,7 +16,7 @@ The assistant page SHALL offer the phone to an account that has a manager number
 - **THEN** the phone stays hidden in that browser and linking remains available under Account
 
 ### Requirement: Consent comes before the act
-The page SHALL state, before the drop or the press, that the owner agrees to receive WhatsApp messages from ExpressAi and how to stop them.
+The page SHALL state, before the press, that the owner agrees to receive WhatsApp messages from ExpressAi and how to stop them.
 
 #### Scenario: Reading the consent
 - **WHEN** the phone is offered

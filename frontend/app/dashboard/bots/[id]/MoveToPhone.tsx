@@ -6,6 +6,8 @@ import BotAvatar from "@/components/BotAvatar";
 import type { PetLook } from "@/lib/assistant-pets";
 import { useManagerLink } from "@/app/dashboard/useManagerLink";
 import PhonePreview, { PhoneBubble } from "@/app/dashboard/PhonePreview";
+import PetButton from "@/app/dashboard/PetButton";
+import { usePetJump } from "@/app/dashboard/usePetJump";
 
 /** "Not now" is remembered in this browser; the same link stays available under Account. */
 const LATER_KEY = "expressai:move-to-phone-later";
@@ -14,12 +16,12 @@ const COPY = {
   en: {
     title: "Take {name} with you",
     intro: "Run your business by texting or sending voice notes. One link covers all your assistants.",
-    hint: "Hold me and drag me onto the phone",
+    hint: "Tap me and I'll jump into your phone",
     start: "Move to my phone",
     later: "Not now",
     warning: "Anyone with that phone can read your customers' conversations.",
     preview: "Preview",
-    empty: "Drop me here",
+    empty: "I'll live here",
     ask: "Hi! Want me in your real phone? Send me the message below and I'll answer you there.",
     here: "Hi, I'm here in your phone! How can I help?",
     almost: "Two steps and {name} is there",
@@ -44,12 +46,12 @@ const COPY = {
   es: {
     title: "Llévate a {name} contigo",
     intro: "Gestiona tu negocio escribiendo o enviando notas de voz. Una sola vinculación cubre todos tus asistentes.",
-    hint: "Mantenme pulsado y arrástrame al teléfono",
+    hint: "Tócame y salto a tu teléfono",
     start: "Pasar a mi teléfono",
     later: "Ahora no",
     warning: "Quien tenga ese teléfono podrá leer las conversaciones de tus clientes.",
     preview: "Vista previa",
-    empty: "Suéltame aquí",
+    empty: "Aquí viviré yo",
     ask: "¡Hola! ¿Me quieres en tu teléfono de verdad? Envíame el mensaje de abajo y te contesto allí.",
     here: "¡Hola! Ya estoy aquí, en tu teléfono. ¿En qué te ayudo?",
     almost: "Dos pasos y {name} estará allí",
@@ -74,12 +76,12 @@ const COPY = {
   va: {
     title: "Emporta't {name} amb tu",
     intro: "Gestiona el teu negoci escrivint o enviant notes de veu. Una sola vinculació cobrix tots els teus assistents.",
-    hint: "Mantín-me premut i arrossega'm al telèfon",
+    hint: "Toca'm i salte al teu telèfon",
     start: "Passar al meu telèfon",
     later: "Ara no",
     warning: "Qui tinga eixe telèfon podrà llegir les converses dels teus clients.",
     preview: "Vista prèvia",
-    empty: "Solta'm ací",
+    empty: "Ací viuré jo",
     ask: "Hola! Em vols en el teu telèfon de veritat? Envia'm el missatge de baix i et conteste allí.",
     here: "Hola! Ja estic ací, en el teu telèfon. En què et puc ajudar?",
     almost: "Dos passos i {name} estarà allí",
@@ -111,8 +113,7 @@ function readLater() {
   }
 }
 
-/** Held by the page, because the pet that gets dragged and the phone it lands on share it.
- *  `first`: an account with no phone and no assistant links by the message alone, without email. */
+/** `first`: an account with no phone and no assistant links by the message alone, without email. */
 export function useMoveToPhone(first = false) {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
@@ -132,7 +133,6 @@ export function useMoveToPhone(first = false) {
     lang,
     link,
     visible,
-    accepts: visible && !status?.linked && !code,
     dismiss: () => {
       setClosed(true);
       if (status?.linked) return;
@@ -151,8 +151,8 @@ const QUIET =
   "inline-flex items-center justify-center min-h-[40px] text-sm text-zinc-500 dark:text-zinc-400 px-3 py-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]";
 
 /**
- * The first thing a new owner does with their assistant: drag the pet onto a phone. The phone is a
- * preview; dropping the pet only prepares the message that links the owner's real WhatsApp, and
+ * The first thing a new owner does with their assistant: press the pet and it jumps into a phone.
+ * The phone is a preview; the jump only prepares the message that links the owner's real WhatsApp, and
  * the greeting appears once the server says the phone is linked, never before.
  */
 export default function MoveToPhone({
@@ -160,23 +160,18 @@ export default function MoveToPhone({
   name,
   avatarUrl,
   look,
-  onPointerDown,
-  dragging,
-  dropRing,
 }: {
   phone: ReturnType<typeof useMoveToPhone>;
   name: string;
   avatarUrl: string | null;
   look: PetLook | null;
-  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
-  dragging: boolean;
-  dropRing: string;
 }) {
-  const { c, first, lang, link, visible, accepts, dismiss } = phone;
+  const { c, first, lang, link, visible, dismiss } = phone;
   const { status, code, codeExpired, busy, error } = link;
+  const { pet, phone: phoneRef, jumping, jump } = usePetJump();
   const heading = useRef<HTMLHeadingElement>(null);
   const linked = !!status?.linked;
-  const step = linked ? "done" : code ? "send" : "drop";
+  const step = jumping ? "jump" : linked ? "done" : code ? "send" : "jump";
 
   // The button that was pressed is gone on the next step: keep the keyboard and the reader here.
   // The last step arrives on its own, so never take the focus from a field being typed in.
@@ -191,9 +186,7 @@ export default function MoveToPhone({
   if (!visible) return null;
 
   const named = (text: string) => text.replace("{name}", () => name);
-  const face = (size: string, live = false) => (
-    <BotAvatar name={name} avatarUrl={avatarUrl} pet={look} className={size} live={live} />
-  );
+  const start = () => jump(() => link.requestCode());
 
   return (
     <section
@@ -205,30 +198,20 @@ export default function MoveToPhone({
           {named(step === "done" ? c.done : step === "send" ? (first ? c.almostFirst : c.almost) : c.title)}
         </h2>
 
-        {step === "drop" && (
+        {step === "jump" && (
           <>
             <p className="mt-1 max-w-prose text-sm text-zinc-500 dark:text-zinc-400">{c.intro}</p>
-            <div className="mt-4 flex items-center gap-4">
-              <span
-                onPointerDown={accepts ? onPointerDown : undefined}
-                onDragStart={(e) => e.preventDefault()}
-                onContextMenu={(e) => e.preventDefault()}
-                className={`inline-flex shrink-0 cursor-grab touch-none select-none [-webkit-touch-callout:none] ${dragging ? "opacity-30" : ""}`}
-              >
-                {face("w-24 h-24 sm:w-28 sm:h-28", true)}
-              </span>
-              <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">{c.hint}</p>
-            </div>
+            <PetButton ref={pet} jumping={jumping} name={name} avatarUrl={avatarUrl} look={look} hint={c.hint} consentId="move-to-phone-consent" onPress={start} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={link.requestCode} disabled={busy} className={PRIMARY}>
+              <button type="button" onClick={start} aria-describedby="move-to-phone-consent" disabled={busy || jumping} className={PRIMARY}>
                 {c.start}
               </button>
-              <button type="button" onClick={dismiss} className={QUIET}>
+              <button type="button" onClick={dismiss} disabled={jumping} className={QUIET}>
                 {c.later}
               </button>
             </div>
-            {/* Read before the drop or the press, because that act is the opt-in. */}
-            <p className="mt-3 max-w-prose text-xs text-zinc-500 dark:text-zinc-400">
+            {/* Read before the press, because that act is the opt-in. */}
+            <p id="move-to-phone-consent" className="mt-3 max-w-prose text-xs text-zinc-500 dark:text-zinc-400">
               {c.consent} {c.warning}
             </p>
           </>
@@ -300,9 +283,9 @@ export default function MoveToPhone({
 
       <PhonePreview
         label={c.preview}
-        face={step === "drop" ? undefined : face("w-7 h-7")}
-        drop={step === "drop" ? c.empty : null}
-        ring={dropRing}
+        ref={phoneRef}
+        face={step === "jump" ? undefined : <BotAvatar name={name} avatarUrl={avatarUrl} pet={look} className="w-7 h-7" />}
+        empty={step === "jump" ? c.empty : null}
         footer={
           step === "send" && !codeExpired ? (
             <div className="flex items-end gap-2 border-t border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-900">

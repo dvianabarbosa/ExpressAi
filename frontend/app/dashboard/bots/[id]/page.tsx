@@ -12,11 +12,11 @@ import ChannelChips from "@/components/ChannelChips";
 import ConnectPreflightModal from "./ConnectPreflightModal";
 import { useInstanceFeatures } from "@/lib/instance-features";
 import AssistantPanel from "./AssistantPanel";
-import { ChannelConnectProvider, ChannelLines, type ChannelLine } from "./channel-connect";
+import { ChannelConnectProvider, ChannelLines, type Channel, type ChannelLine } from "./channel-connect";
 import { useWhatsappConnect } from "./useWhatsappConnect";
 import { useInstagramConnect } from "./useInstagramConnect";
 import { googleReturnNotice, useGoogleConnect, useGoogleReturnFlag } from "./useGoogleConnect";
-import { usePetDrag, type DropTarget } from "./usePetDrag";
+import { usePetDrag } from "./usePetDrag";
 import MoveToPhone, { useMoveToPhone } from "./MoveToPhone";
 
 interface Bot {
@@ -101,8 +101,7 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
   const googleOff = features?.google === false;
   const phone = useMoveToPhone();
   const pet = usePetDrag((target) => {
-    if (target === "PHONE") phone.link.requestCode();
-    else if (target === "WHATSAPP") whatsapp.start();
+    if (target === "WHATSAPP") whatsapp.start();
     else if (target === "INSTAGRAM") instagram.start();
     else google.start();
   });
@@ -263,9 +262,9 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
   const dropsOnWhatsapp = !isConnected && !whatsapp.disabled && !whatsappOff;
   const dropsOnInstagram = hasInstagram && !bot.instagramConnected && !instagramOff;
   const dropsOnGoogle = !googleComplete && !googleOff;
-  const canDrag = phone.accepts || dropsOnWhatsapp || dropsOnInstagram || dropsOnGoogle;
+  const canDrag = dropsOnWhatsapp || dropsOnInstagram || dropsOnGoogle;
   // Signal Green, never the pet's colour (DESIGN.md).
-  const dropRing = (channel: DropTarget, accepts: boolean) =>
+  const dropRing = (channel: Channel, accepts: boolean) =>
     !pet.drag || !accepts
       ? ""
       : pet.drag.over === channel
@@ -335,15 +334,7 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
         </p>
       )}
 
-      <MoveToPhone
-        phone={phone}
-        name={bot.name}
-        avatarUrl={bot.avatarUrl}
-        look={lookOf(bot)}
-        onPointerDown={pet.onPointerDown}
-        dragging={!!pet.drag}
-        dropRing={dropRing("PHONE", phone.accepts)}
-      />
+      <MoveToPhone phone={phone} name={bot.name} avatarUrl={bot.avatarUrl} look={lookOf(bot)} />
 
       {/* The assistant comes first: the owner can talk to it before connecting anything. */}
       <ChannelConnectProvider
