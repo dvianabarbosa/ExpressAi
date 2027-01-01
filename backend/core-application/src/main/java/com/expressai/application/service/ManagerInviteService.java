@@ -2,6 +2,7 @@ package com.expressai.application.service;
 
 import static com.expressai.application.service.support.LinkTokens.sha256Hex;
 
+import com.expressai.application.log.LogText;
 import com.expressai.application.port.in.ManagerInviteUseCase;
 import com.expressai.application.port.out.BotRepository;
 import com.expressai.application.port.out.Clock;
@@ -130,19 +131,23 @@ public class ManagerInviteService implements ManagerInviteUseCase {
       if (id == null || id.isBlank()) invites.fail(item.id(), State.SENT);
       else invites.accepted(item.id(), sha256Hex(id));
     } catch (WhatsappSendException failure) {
-      // Only a 4xx is a refusal. A gateway error can follow an accepted message.
-      if (failure.httpStatus() >= 400 && failure.httpStatus() < 500) {
-        invites.fail(item.id(), State.SENT);
+      // Only a 4xx is a refusal. A gateway error or a timeout can follow an accepted message.
+      if (failure.httpStatus() >= 400 && failure.httpStatus() < 500 && failure.httpStatus() != 408) {
+        invites.refused(item.id(), failure.metaCode() == null
+            ? "HTTP " + failure.httpStatus() : "Meta error " + failure.metaCode());
       }
-      log.warning("[manager-invite] id=" + item.id() + " status=" + failure.httpStatus());
+      log.warning("[manager-invite] id=" + item.id() + " status=" + failure.httpStatus()
+          + " code=" + failure.metaCode());
     } catch (RuntimeException uncertain) {
       // The request may have reached Meta. Never release or repeat this claim.
       log.warning("[manager-invite] uncertain id=" + item.id());
     }
   }
 
-  void deliveryFailed(String receiver, String messageId) {
-    invites.deliveryFailed(receiver, sha256Hex(messageId));
+  void deliveryFailed(String receiver, String messageId, String reason) {
+    invites.deliveryFailed(receiver, sha256Hex(messageId),
+        // The text is kept for months, the phone is not.
+        reason == null ? "no reason given" : LogText.bounded(reason.replaceAll("\\d{7,}", "…")));
   }
 
   static boolean button(String action) {

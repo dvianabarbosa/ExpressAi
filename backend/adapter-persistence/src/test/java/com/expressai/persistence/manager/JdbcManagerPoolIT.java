@@ -262,4 +262,19 @@ class JdbcManagerPoolIT extends AbstractPostgresIntegrationTest {
       assertThat(n.used()).isZero();
     });
   }
+
+  @Test void listShowsTheNewestRefusalOfTheWeek() {
+    add("pn1", "34911", 2, null);
+    assertThat(pool.entries().getFirst().lastRefusal()).isNull();
+    for (String row : new String[] {"1,'old','8 days'", "2,'first','2 hours'", "3,'newest','1 hour'",
+        "4,NULL,'1 minute'"}) {
+      var v = row.split(",");
+      db.update("INSERT INTO manager_invitation_sends(invitation_id,phone_hash,phone_id,token_hash,"
+          + "opted_in_at,claimed_at,refusal) VALUES (-" + v[0] + ",'h','pn1','pool-" + v[0]
+          + "',now(),now()-interval " + v[2] + "," + v[1] + ")");
+    }
+    assertThat(pool.entries()).singleElement()
+        .satisfies(n -> assertThat(n.lastRefusal().reason()).isEqualTo("newest"));
+    db.update("DELETE FROM manager_invitation_sends");
+  }
 }

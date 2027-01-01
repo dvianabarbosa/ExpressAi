@@ -360,8 +360,9 @@ public class WabaWebhookController {
       // Logged before the store update: public-API template sends have no conversation message,
       // so the update matches nothing and this line is the only place Meta's reason survives.
       if (managerNumber != null) {
-        log.warn("[manager] delivery failed id={}", event.id);
-        route(event.id, () -> manager.deliveryFailed(managerNumber, event.id));
+        log.warn("[manager] delivery failed id={} reason={}", event.id,
+            com.expressai.application.log.LogText.bounded(failureReason));
+        route(event.id, () -> manager.deliveryFailed(managerNumber, event.id, failureReason));
       } else {
         log.warn("[WABA Webhook] delivery failed id={} reason={}", event.id,
             failureReason != null ? failureReason : "unknown");

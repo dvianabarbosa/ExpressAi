@@ -26,7 +26,10 @@ public interface ManagerInvites {
   boolean claim(Waiting item, String receiver, String tokenHash, Instant now, BooleanSupplier serves);
   void fail(long id, State expected);
   void accepted(long id, String messageHash);
-  void deliveryFailed(String receiver, String messageHash);
+  /** Meta said no to the claimed send: it reached nobody and does not use the daily budget. */
+  void refused(long id, String reason);
+  /** The same answer, arriving later for an accepted message. */
+  void deliveryFailed(String receiver, String messageHash, String reason);
   /** @param codeHash kept for the account instead of linking now, or null to link at once */
   Optional<Answer> answer(String receiver, String phone, String tokenHash, boolean join,
       String codeHash, Instant now, Instant inbound, Predicate<UserId> serves);

@@ -50,11 +50,16 @@ public class JdbcManagerPool implements ManagerPool {
 
   @Override public List<Entry> entries() {
     return db.query("""
-        SELECT n.phone_id,waba_id,digits,capacity,count(a.user_id)
-        FROM manager_numbers n LEFT JOIN manager_assignments a USING(phone_id)
-        WHERE enabled AND origin='LIST' GROUP BY n.phone_id ORDER BY added_order
+        SELECT n.phone_id,waba_id,digits,capacity,
+          (SELECT count(*) FROM manager_assignments a WHERE a.phone_id=n.phone_id),r.refusal,r.claimed_at
+        FROM manager_numbers n LEFT JOIN LATERAL (
+          SELECT refusal,claimed_at FROM manager_invitation_sends s
+          WHERE s.phone_id=n.phone_id AND refusal IS NOT NULL AND claimed_at>now()-interval '7 days'
+          ORDER BY claimed_at DESC LIMIT 1) r ON true
+        WHERE enabled AND origin='LIST' ORDER BY added_order
         """, (r, i) -> new Entry(r.getString(1), r.getString(2), r.getString(3), r.getInt(4),
-            r.getInt(5)));
+            r.getInt(5), null, r.getString(6) == null ? null
+                : new Refusal(r.getString(6), r.getTimestamp(7).toInstant())));
   }
 
   @Override public List<Account> accounts() {

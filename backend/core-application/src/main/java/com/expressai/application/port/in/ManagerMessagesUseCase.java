@@ -10,7 +10,8 @@ public interface ManagerMessagesUseCase {
   boolean shared(String phoneNumberId);
 
   boolean selfChat(String phoneNumberId, String recipient);
-  void deliveryFailed(String receiver, String messageId);
+  /** @param reason what Meta answered, or null */
+  void deliveryFailed(String receiver, String messageId, String reason);
   void observeWaba(String phoneNumberId, String wabaId);
 
   /** Whether this chat on this number belongs to the manager: it is not a customer's. */
