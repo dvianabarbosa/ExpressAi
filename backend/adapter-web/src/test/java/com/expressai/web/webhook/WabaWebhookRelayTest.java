@@ -313,10 +313,10 @@ class WabaWebhookRelayTest {
     org.mockito.Mockito.when(manager.matches("PNID_1")).thenReturn(true);
     org.mockito.Mockito.when(manager.shared("PNID_1")).thenReturn(shared);
     sendRaw(wrap("").replace("\"messages\":[]",
-        "\"statuses\":[{\"id\":\"reply\",\"status\":\"failed\"}]"));
-    verify(manager).deliveryFailed("PNID_1", "reply");
+        "\"statuses\":[{\"id\":\"reply\",\"status\":\"failed\",\"errors\":[{\"code\":131042,\"title\":\"No payment\"}]}]"));
+    verify(manager).deliveryFailed("PNID_1", "reply", "131042: No payment");
     verify(updateDeliveryStatus).update(new UpdateMessageDeliveryStatusUseCase.Command("reply",
-        com.expressai.domain.enums.MessageDeliveryStatus.FAILED, null));
+        com.expressai.domain.enums.MessageDeliveryStatus.FAILED, "131042: No payment"));
     org.mockito.Mockito.verifyNoInteractions(ingest, relay);
   }
 

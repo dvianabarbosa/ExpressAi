@@ -76,10 +76,15 @@ public class JdbcManagerInvites implements ManagerInvites {
     if (links.managerDigits(phone)) throw refused("manager_own_number");
     if (unavailable(phone)) throw refused("manager_phone_unavailable");
     Timestamp since = Timestamp.from(now.minusSeconds(86400));
-    if (exists("SELECT FROM manager_invitation_sends WHERE user_id=? AND claimed_at>? OFFSET 4",
-        user.value(), since)) throw refused("manager_account_limit");
-    if (exists("SELECT FROM manager_invitation_sends WHERE phone_hash=? AND claimed_at>? OFFSET 4",
-        sha256Hex(phone), since)) throw refused("manager_phone_limit");
+    if (exists("""
+        SELECT FROM manager_invitation_sends WHERE user_id=? AND claimed_at>? AND refusal IS NULL OFFSET 4
+        """, user.value(), since)
+        // Refused tries are free, not endless: each one is a call to Meta.
+        || exists("SELECT FROM manager_invitation_sends WHERE user_id=? AND claimed_at>? OFFSET 19",
+            user.value(), since)) throw refused("manager_account_limit");
+    if (exists("""
+        SELECT FROM manager_invitation_sends WHERE phone_hash=? AND claimed_at>? AND refusal IS NULL OFFSET 4
+        """, sha256Hex(phone), since)) throw refused("manager_phone_limit");
   }
 
   @Override public Optional<Waiting> optIn(UserId user, String phone, Instant now, boolean pending) {
@@ -139,15 +144,26 @@ public class JdbcManagerInvites implements ManagerInvites {
   }
 
   @Override public void accepted(long id, String messageHash) {
-    db.update("UPDATE manager_invitations SET message_hash=? WHERE id=? AND state='SENT'",
-        messageHash, id);
+    tx.executeWithoutResult(status -> {
+      db.update("UPDATE manager_invitations SET message_hash=? WHERE id=? AND state='SENT'",
+          messageHash, id);
+      // Kept here too: the owner may have tried another phone before the refusal arrives.
+      db.update("UPDATE manager_invitation_sends SET message_hash=? WHERE invitation_id=?",
+          messageHash, id);
+    });
   }
 
-  @Override public void deliveryFailed(String receiver, String messageHash) {
-    db.update("""
-        UPDATE manager_invitations SET state='FAILED',token_hash=null,expires_at=null
-        WHERE phone_id=? AND message_hash=? AND state='SENT'
-        """, receiver, messageHash);
+  @Override public void refused(long id, String reason) {
+    tx.executeWithoutResult(status -> {
+      fail(id, State.SENT);
+      db.update("UPDATE manager_invitation_sends SET refusal=? WHERE invitation_id=? AND refusal IS NULL",
+          reason, id);
+    });
+  }
+
+  @Override public void deliveryFailed(String receiver, String messageHash, String reason) {
+    db.queryForList("SELECT invitation_id FROM manager_invitation_sends WHERE phone_id=? AND message_hash=?",
+        Long.class, receiver, messageHash).forEach(id -> refused(id, reason));
   }
 
   @Override public Optional<Answer> answer(String receiver, String phone, String tokenHash,

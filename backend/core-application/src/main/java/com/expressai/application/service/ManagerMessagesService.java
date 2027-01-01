@@ -85,8 +85,8 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     return shared(id) && number.number().equals(PhoneNumbers.digitsOnly(phone));
   }
 
-  @Override public void deliveryFailed(String receiver, String messageId) {
-    invitations.deliveryFailed(receiver, messageId);
+  @Override public void deliveryFailed(String receiver, String messageId, String reason) {
+    invitations.deliveryFailed(receiver, messageId, reason);
   }
 
   @Override public void observeWaba(String id, String wabaId) {

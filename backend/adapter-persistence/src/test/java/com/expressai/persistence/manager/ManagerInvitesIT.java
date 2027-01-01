@@ -435,12 +435,12 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
   @Test void laterRefusalOnlyAppliesToTheMatchingClaim() {
     when(wa.sendTemplateClassified(any(), any(), any())).thenReturn("first", "retry");
     service.invite(A, PHONE);
-    messages.deliveryFailed("other", "first");
+    messages.deliveryFailed("other", "first", "x");
     assertThat(service.status(A).state()).isEqualTo(State.SENT);
-    messages.deliveryFailed(LINE, "first");
+    messages.deliveryFailed(LINE, "first", "131042: No payment method");
     assertThat(service.status(A).state()).isEqualTo(State.FAILED);
     service.invite(A, PHONE);
-    messages.deliveryFailed(LINE, "first");
+    messages.deliveryFailed(LINE, "first", "131042: No payment method");
     assertThat(service.status(A).state()).isEqualTo(State.SENT);
   }
 
@@ -453,6 +453,51 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     assertThat(service.invite(A, PHONE).state()).isEqualTo(State.SENT);
     service.tick();
     verify(wa, times(2)).sendTemplateClassified(any(), any(), any());
+  }
+
+  @Test void refusedSendsKeepTheirReasonAndDoNotUseTheBudget() {
+    var ids = new java.util.concurrent.atomic.AtomicInteger();
+    when(wa.sendTemplateClassified(any(), any(), any())).thenAnswer(x -> "m" + ids.incrementAndGet());
+    for (int i = 1; i <= 6; i++) {
+      assertThat(service.invite(A, PHONE).state()).isEqualTo(State.SENT);
+      messages.deliveryFailed(LINE, "m" + i, "131042: No payment method");
+    }
+    assertThat(db.queryForList("SELECT DISTINCT refusal FROM manager_invitation_sends", String.class))
+        .containsExactly("131042: No payment method");
+    // The refusal still counts after the owner moved on to another phone.
+    service.invite(A, PHONE);
+    service.invite(A, "34111");
+    messages.deliveryFailed(LINE, "m7", null);
+    assertThat(service.status(A).state()).isEqualTo(State.SENT);
+    assertThat(db.queryForObject("SELECT count(*) FROM manager_invitation_sends WHERE refusal IS NULL",
+        Integer.class)).isEqualTo(1);
+    db.update("UPDATE manager_invitation_sends SET refusal='x'");
+    for (int i = 9; i <= 20; i++) {
+      service.invite(A, PHONE);
+      messages.deliveryFailed(LINE, "m" + i, "x");
+    }
+    refused("manager_account_limit", () -> service.invite(A, PHONE));
+  }
+
+  @Test void directRefusalKeepsMetasCode() {
+    when(wa.sendTemplateClassified(any(), any(), any()))
+        .thenThrow(new WhatsappSendException(400, 131042, "refused", null));
+    service.invite(A, PHONE);
+    assertThat(db.queryForObject("SELECT refusal FROM manager_invitation_sends", String.class))
+        .isEqualTo("Meta error 131042");
+  }
+
+  @Test void firstReasonStaysWithoutThePhoneAndATimeoutStillCounts() {
+    when(wa.sendTemplateClassified(any(), any(), any())).thenReturn("m1")
+        .thenThrow(new WhatsappSendException(408, null, "timeout", null));
+    service.invite(A, PHONE);
+    messages.deliveryFailed(LINE, "m1", "131026: " + PHONE + "0000 unreachable");
+    messages.deliveryFailed(LINE, "m1", "again");
+    assertThat(db.queryForObject("SELECT refusal FROM manager_invitation_sends", String.class))
+        .isEqualTo("131026: … unreachable");
+    assertThat(service.invite(A, PHONE).state()).isEqualTo(State.SENT);
+    assertThat(db.queryForObject("SELECT count(*) FROM manager_invitation_sends WHERE refusal IS NULL",
+        Integer.class)).isEqualTo(1);
   }
 
   @Test void budgetsSurviveReplacementAndAreRecheckedAtClaim() {

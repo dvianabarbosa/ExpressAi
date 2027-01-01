@@ -36,7 +36,7 @@ public class ManagerPoolService implements ManagerPoolUseCase {
     var numbers = pool.entries().stream().map(n -> {
       if (!statuses.containsKey(n.wabaId())) statuses.put(n.wabaId(), welcome.status(n.wabaId()));
       return new Entry(n.phoneId(), n.wabaId(), n.digits(), n.capacity(), n.used(),
-          statuses.get(n.wabaId()));
+          statuses.get(n.wabaId()), n.lastRefusal());
     }).toList();
     return new Inventory(numbers, pool.accounts().stream()
         .filter(a -> a.phoneId() != null || !settings.ownsShared(UserId.of(a.userId()), bots)).toList());

@@ -1,6 +1,7 @@
 package com.expressai.application.port.out;
 
 import com.expressai.domain.id.UserId;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -9,10 +10,12 @@ public interface ManagerPool {
   record Line(String phoneId, String digits, String wabaId) {
     @Override public String toString() { return "Manager line"; }
   }
+  /** The newest invitation of the last seven days that Meta did not deliver. */
+  record Refusal(String reason, Instant at) {}
   record Entry(String phoneId, String wabaId, String digits, int capacity, int used,
-      String templateStatus) {
+      String templateStatus, Refusal lastRefusal) {
     public Entry(String phoneId, String wabaId, String digits, int capacity, int used) {
-      this(phoneId, wabaId, digits, capacity, used, null);
+      this(phoneId, wabaId, digits, capacity, used, null, null);
     }
     @Override public String toString() { return "Manager number"; }
   }
