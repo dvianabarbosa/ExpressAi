@@ -132,7 +132,8 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     // token atomically, so a retry after a rollback can safely try again.
     if (ManagerInviteService.button(message.action())) {
       links.remember(hash, null);
-      if (link == null) invitations.tap(receiver, phone, message.action(), now, at);
+      if (link == null && (!invitations.mailsCode(message.action())
+          || processed.recordIfAbsent(message.id()))) invitations.tap(receiver, phone, message.action(), now, at);
       return true;
     }
     if (link == null && links.routed(hash)) return true;
@@ -283,7 +284,14 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     if (bots.isEmpty()) {
       String reply = setup.answer(links, link, message, text, now);
       effects.afterCommit = () -> {
-        if (lines.current(link)) delivery.fixed(lines.sender(link), phone, reply);
+        if (!lines.current(link)) return;
+        // The last answer creates the assistant. Its chat keeps the reply, which asks the question
+        // the owner answers next.
+        Bot created = lines.owned(link.userId()).stream().findFirst().orElse(null);
+        var thread = created == null ? java.util.Optional.<Conversation>empty()
+            : lines.open(created, link);
+        if (thread.isPresent()) delivery.post(created, thread.get(), reply, now, false);
+        else delivery.fixed(lines.sender(link), phone, reply);
       };
       return;
     }

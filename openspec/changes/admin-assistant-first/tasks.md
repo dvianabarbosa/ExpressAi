@@ -13,3 +13,8 @@
 ## 4. Press instead of drag
 - [x] 4.1 Pressing the pet makes it walk and jump into the phone while the request runs
 - [x] 4.2 Browser run with made-up data: mouse, touch, keyboard, reduced motion, slow, refused and unclear answers
+## 5. One panel, code in the chat (replaces 4)
+- [x] 5.1 The pet, the jump and the drawn phone are gone from both screens
+- [x] 5.2 The phone is linked by the mailed code typed in the chat
+- [x] 5.3 Introduction, then answers, reminders and tools
+- [ ] 5.4 One real sign-up with a real phone

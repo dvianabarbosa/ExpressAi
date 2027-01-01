@@ -13,7 +13,8 @@ public interface ManagerInvites {
   record Waiting(long id, UserId user, String phone) {
     @Override public String toString() { return "Waiting invitation " + id; }
   }
-  enum Outcome { JOINED, DECLINED, HAS_ASSISTANT }
+  /** CODE_NEEDED: accepted on the phone, and linked only by the code mailed to the account. */
+  enum Outcome { JOINED, CODE_NEEDED, DECLINED, HAS_ASSISTANT }
   record Answer(UserId user, Outcome outcome) {}
   enum Hint { NONE, REMIND, SILENT }
 
@@ -26,7 +27,8 @@ public interface ManagerInvites {
   void fail(long id, State expected);
   void accepted(long id, String messageHash);
   void deliveryFailed(String receiver, String messageHash);
+  /** @param codeHash kept for the account instead of linking now, or null to link at once */
   Optional<Answer> answer(String receiver, String phone, String tokenHash, boolean join,
-      Instant now, Instant inbound, Predicate<UserId> serves);
+      String codeHash, Instant now, Instant inbound, Predicate<UserId> serves);
   Hint hint(String receiver, String phone, Instant now);
 }

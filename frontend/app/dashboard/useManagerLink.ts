@@ -90,7 +90,7 @@ export function useManagerLink(messagePrefix: string) {
     };
   }, [sendUrl]);
 
-  // A ref, because the pet calls this without waiting for a render.
+  // A ref, so a second press before the render asks for nothing.
   const requesting = useRef(false);
 
   /** True once there is a code to send. */

@@ -19,7 +19,7 @@ Para isso, seus assistentes não precisam de um número de WhatsApp conectado. U
 3. Escaneie o código QR com seu telefone, ou selecione **Send in WhatsApp** se já estiver nele. Envie a mensagem como está, dentro de 10 minutos.
 4. Abra o e-mail de confirmação, enviado ao endereço com o qual você faz login, e confirme pelo link dentro de 15 minutos. Apenas enviar a mensagem não ativa o acesso.
 
-Você também pode começar pela página de um assistente: arraste o assistente até o telefone, ou selecione **Move to my phone**, e continue a partir da etapa 3.
+Você também pode começar pela página de um assistente: selecione **Link my phone** e continue a partir da etapa 3.
 
 O WhatsApp mostra então **✅ Phone linked**, e o cartão mostra **Linked number**. Salve o número como contato e peça uma visão geral por texto ou mensagem de voz.
 

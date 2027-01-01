@@ -87,6 +87,14 @@ class AnthropicOwnerAdminGatewayTest {
   }
 
   @Test
+  void thePromptGuidesANewOwnerThroughInstructionsRemindersAndTools() {
+    String prompt = AnthropicOwnerAdminGateway.ADMIN_SYSTEM_PROMPT;
+    String setup = prompt.substring(prompt.indexOf("SETTING UP:"));
+    assertThat(setup).containsSubsequence("one thing at a time", "instructions edit",
+        "set_owner_reminder", "Tools:", "Never start");
+  }
+
+  @Test
   void thePromptNamesTheOfferToolAndTheToolsLineAsEvidence() {
     assertThat(AnthropicOwnerAdminGateway.ADMIN_SYSTEM_PROMPT)
         .contains("offer_connection").contains("\"tools:\"").contains("google");

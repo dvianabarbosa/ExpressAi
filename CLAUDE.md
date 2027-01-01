@@ -406,10 +406,10 @@ Only `status`, assistant creation and an invitation may allocate. No Meta call r
 
 **Admin assistant first** (`openspec/changes/admin-assistant-first/`, V6): an account with no assistant and no
 link gives its business phone on the first screen, and `ManagerInviteService` sends the `manager_welcome` template
-from its manager number. The send links nothing: only a button on that message does, with a token stored as a hash.
-Claim before sending and never repeat an uncertain send. "No he sido yo" blocks the phone for every account. A first
-link needs no email, here or with a code (`ManagerLinks.firstCode`); every other link still does. `ManagerSetup` then
-asks the name, the customer number (V7) and what the business does, and creates the draft. The template must be approved on **each** manager
+from its manager number. The send links nothing: its button mails a code to the account (`mailedHash`, bound to that phone), and typing it in the chat links.
+Claim before sending and never repeat an uncertain send. "No he sido yo" blocks the phone for every account. Without
+platform mail a first link needs no email. `ManagerSetup` then asks the name, the customer number (V7) and what the
+business does, and creates the draft; the manager goes on with SETTING UP in its prompt. The template must be approved on **each** manager
 WABA, in `es_ES` (`ManagerWelcome`); submit it from `/dashboard/admin/manager-numbers`.
 
 **No assistant before the admin assistant** (`openspec/changes/admin-before-assistants/`): `CreateBotService` refuses with

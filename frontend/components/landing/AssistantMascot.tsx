@@ -78,7 +78,6 @@ export default function AssistantMascot({
   glasses,
   santaHat = false,
   still = false,
-  walking = false,
 }: {
   className?: string;
   /** Accessible name; omit when the mascot is purely decorative. */
@@ -94,8 +93,6 @@ export default function AssistantMascot({
   /** No eye-follow: for small, repeated pets (dashboard lists) where a row of eyes tracking the
    *  pointer would be noise. Float and blink come from CSS, see `.pet-live` in globals.css. */
   still?: boolean;
-  /** Little feet that step, while the pet crosses the page (see `.mascot-foot` in globals.css). */
-  walking?: boolean;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const pupilRefs = useRef<(SVGGElement | null)[]>([]);
@@ -164,10 +161,6 @@ export default function AssistantMascot({
         </clipPath>
       </defs>
       <ellipse className="mascot-shadow" cx="128" cy="224" rx="74" ry="6" fill="#18181b" opacity="0.07" />
-      {walking &&
-        [92, 158].map((x) => (
-          <ellipse key={x} className="mascot-foot" cx={x} cy="212" rx="26" ry="16" fill={palette.body} stroke={palette.mouth} strokeWidth="4" />
-        ))}
       <g className="mascot-body">
         {hairOn?.hair === "long" && (
           <path d={LONG_BACK} fill={hairOn.fill} stroke={hairOn.edge} strokeWidth="3" strokeLinejoin="round" />

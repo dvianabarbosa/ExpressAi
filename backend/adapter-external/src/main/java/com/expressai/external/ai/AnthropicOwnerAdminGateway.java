@@ -165,6 +165,20 @@ public class AnthropicOwnerAdminGateway implements OwnerAiGateway {
       For settings absent from the available tools including notification email or reply mode, point to \
       the dashboard. Instruction edits, restores and settings changes always require approval.
 
+      SETTING UP: when your own earlier message in this chat says the assistant is ready and \
+      asks how it should talk to customers, you are guiding a new owner. An answer to one of \
+      these questions is the owner's request to make that change. Ask one thing at a time, in \
+      this order, and move on as soon as it is staged or the owner skips it: \
+      1. How the assistant should answer: turn what they say into an instructions edit. \
+      2. Reminders: ask which ones they want, for themselves (set_owner_reminder) and for their \
+      customers (the reminder automations in the automations snapshot). \
+      3. Tools: say in one line each what they could use, such as Google Calendar and Gmail, \
+      Instagram or the catalog, leaving out what bot_context shows as connected, and ask which \
+      they want. Help with the ones they pick and skip the rest. \
+      Then say what is still pending, including connecting WhatsApp if "channels:" says so. \
+      A question or another request comes first; return to the next step after it. Never start \
+      over once the three are done.
+
       Sending or replying to email, changing or cancelling calendar events, changing \
       automations (configure_automation in chat, propose_automation_change in a wake), and \
       adding knowledge always require approval. No instruction or memory can waive approval. \

@@ -99,6 +99,9 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
   private final WhatsappGateway wa = mock(WhatsappGateway.class);
   private final WhatsappTemplateGateway templates = mock(WhatsappTemplateGateway.class);
   private final AccountSecurityNotifier mail = mock(AccountSecurityNotifier.class);
+  private ConversationRepository threads;
+  private Instant now = NOW;
+  private final java.util.Set<String> redelivered = new java.util.HashSet<>();
   private ManagerLinks links;
   private ManagerInviteService service;
   private CreateBotService create;
@@ -120,8 +123,9 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     var users = mock(UserRepository.class);
     when(users.findById(A)).thenReturn(Optional.of(User.newSignup(A, Email.of("a@x.test"), NOW)));
     var processed = mock(ProcessedMessageStore.class);
-    when(processed.recordIfAbsent(anyString())).thenReturn(true);
-    var threads = mock(ConversationRepository.class);
+    when(processed.recordIfAbsent(anyString())).thenAnswer(i -> !redelivered.contains(i.<String>getArgument(0)));
+    threads = mock(ConversationRepository.class);
+    when(threads.save(any())).thenAnswer(i -> i.getArgument(0));
     var lines = new OwnerLines(root, number, bots, threads, () -> NOW, () -> "thread");
     var delivery = new OwnerThreadDelivery(threads, wa, processed, () -> "m", lines, number);
     var handshake = new ManagerLinkService(number, root, bots, users, mail, null, null, delivery,
@@ -132,7 +136,7 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
         () -> NOW, PlanResolver.of(mock(SubscriptionRepository.class), Plan.FREE),
         new ProductFlavorPolicy(flavor), mock(AnnounceChannelUseCase.class), number, root);
     messages = new ManagerMessagesService(number, processed, root, handshake, null, delivery, null,
-        null, null, null, () -> NOW, service, new ManagerSetup(create, BASE));
+        null, null, null, () -> now, service, new ManagerSetup(create, BASE));
   }
 
   private void approval(String state) {
@@ -209,7 +213,7 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     tap("again", buttons.getFirst());
     tap("too-late", buttons.getLast());
     verify(mail).send(eq("a@x.test"), anyString(), contains("••••456"));
-    verify(wa).sendText(eq(LINE), any(), contains("tu negocio"));
+    verify(wa).sendText(eq(LINE), any(), contains("soy tu administrador"));
     assertThat(service.status(A).state()).isEqualTo(State.LINKED);
     assertThat(links.byPhone(PHONE).orElseThrow().inbound()).isEqualTo(NOW);
     refused("manager_already_linked", () -> service.invite(A, "34666"));
@@ -237,6 +241,11 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     assertThat(integrations.findByBotId(bot.id())).hasSize(2);
     verify(wa).sendText(eq(LINE), any(), contains(BASE + "dashboard/bots/"
         + bot.id().value() + "?connect=whatsapp"));
+    // The manager reads its own question back on the next turn.
+    var chat = ArgumentCaptor.forClass(com.expressai.domain.entity.Conversation.class);
+    verify(threads).saveOwnerPost(chat.capture());
+    assertThat(chat.getValue().botId()).isEqualTo(bot.id());
+    assertThat(chat.getValue().messages().getLast().content()).contains("¿Cómo quieres que hable");
   }
 
   @Test void declineBlocksAcrossAccountsAndConsumesOnce() {
@@ -307,15 +316,82 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     assertThat(store.hint(LINE, PHONE, NOW.plusSeconds(3600))).isEqualTo(Hint.REMIND);
     for (boolean join : List.of(true, false)) {
       String hash = sha256Hex("token");
-      assertThat(store.answer("foreign", PHONE, hash, join, NOW, NOW, u -> true)).isEmpty();
-      assertThat(store.answer(LINE, "34666", hash, join, NOW, NOW, u -> true)).isEmpty();
-      assertThat(store.answer(LINE, PHONE, "other", join, NOW, NOW, u -> true)).isEmpty();
+      assertThat(store.answer("foreign", PHONE, hash, join, null, NOW, NOW, u -> true)).isEmpty();
+      assertThat(store.answer(LINE, "34666", hash, join, null, NOW, NOW, u -> true)).isEmpty();
+      assertThat(store.answer(LINE, PHONE, "other", join, null, NOW, NOW, u -> true)).isEmpty();
     }
-    assertThat(store.answer(LINE, PHONE, sha256Hex("token"), true, NOW.plusSeconds(604800), NOW,
+    assertThat(store.answer(LINE, PHONE, sha256Hex("token"), true, null, NOW.plusSeconds(604800), NOW,
         u -> true)).isEmpty();
-    assertThat(store.answer(LINE, PHONE, sha256Hex("token"), true, NOW, NOW, u -> false)).isEmpty();
+    assertThat(store.answer(LINE, PHONE, sha256Hex("token"), true, null, NOW, NOW, u -> false)).isEmpty();
     assertThat(store.current(A, NOW.plusSeconds(604800)).state()).isEqualTo(State.NONE);
     assertThat(store.current(A, NOW).state()).isEqualTo(State.SENT);
+  }
+
+  /** The code in the last mail to the login address. */
+  private String mailedCode(int mails) {
+    var subject = ArgumentCaptor.forClass(String.class);
+    verify(mail, times(mails)).send(eq("a@x.test"), subject.capture(), contains("no compartas"));
+    return subject.getValue().substring("ExpressAi: ".length());
+  }
+
+  @Test void theMailedCodeLinksOnlyThePhoneThatAccepted() {
+    when(mail.available()).thenReturn(true);
+    service.invite(A, PHONE);
+    String yes = payloads().getFirst();
+    tap("accept", yes);
+    tap("double", yes);
+    redelivered.add("accept");
+    now = NOW.plusSeconds(60);
+    tap("accept", yes);
+    now = NOW;
+    String code = mailedCode(1);
+    assertThat(code).matches("[A-Z2-9]{5}-[A-Z2-9]{5}");
+    verify(wa, times(1)).sendText(eq(LINE), any(), contains("hemos enviado un código a a•••@x.test"));
+    assertThat(links.byUser(A)).isEmpty();
+    assertThat(service.status(A).state()).isEqualTo(State.SENT);
+    text("plain", "hola");
+    text("wrong", "ABCDE-23456");
+    verify(wa).sendText(eq(LINE), any(), contains("no es válido"));
+    // The same code from another phone is not proof that this phone is the owner's.
+    messages.receive(LINE, new Incoming("other", "34666777888", code, null, null, null, NOW));
+    assertThat(links.byUser(A)).isEmpty();
+    text("code", "Es " + code.toLowerCase());
+    assertThat(links.byUser(A).orElseThrow().phone()).isEqualTo(PHONE);
+    verify(wa).sendText(eq(LINE), any(), contains("soy tu administrador"));
+    assertThat(service.status(A).state()).isEqualTo(State.LINKED);
+  }
+
+  @Test void aFailedMailCanBeAskedForAgain() {
+    when(mail.available()).thenReturn(true);
+    org.mockito.Mockito.doThrow(new IllegalStateException("smtp")).doNothing()
+        .when(mail).send(any(), any(), any());
+    service.invite(A, PHONE);
+    String yes = payloads().getFirst();
+    tap("accept", yes);
+    verify(wa).sendText(eq(LINE), any(), contains("No hemos podido"));
+    tap("again", yes);
+    text("code", mailedCode(2));
+    assertThat(links.byUser(A)).isPresent();
+  }
+
+  @Test void codeMailsAreLimited() {
+    when(mail.available()).thenReturn(true);
+    service.invite(A, PHONE);
+    String yes = payloads().getFirst();
+    for (int i = 0; i < 8; i++) {
+      now = NOW.plusSeconds(21L * i);
+      tap("tap" + i, yes);
+    }
+    mailedCode(5);
+    verify(wa, org.mockito.Mockito.atLeastOnce()).sendText(eq(LINE), any(), contains("demasiados"));
+  }
+
+  @Test void aCodeFromTheDashboardStillNeedsTheEmail() {
+    when(mail.available()).thenReturn(true);
+    links.mint(A, sha256Hex("ABCDE23456"), NOW.plusSeconds(600));
+    text("code", "ABCDE-23456");
+    assertThat(links.byUser(A)).isEmpty();
+    verify(mail).send(eq("a@x.test"), anyString(), contains("/link-confirm?token="));
   }
 
   @Test void waitForAllocationAndApproval() {
@@ -456,8 +532,8 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     var c = waiting(C, PHONE);
     assertThat(claim(a, "a")).isTrue();
     assertThat(claim(b, "b")).isTrue();
-    assertThat(store.answer(LINE, PHONE, sha256Hex("a"), false, NOW, NOW, u -> true)).isPresent();
-    assertThat(store.answer(LINE, PHONE, sha256Hex("b"), true, NOW, NOW, u -> true)).isEmpty();
+    assertThat(store.answer(LINE, PHONE, sha256Hex("a"), false, null, NOW, NOW, u -> true)).isPresent();
+    assertThat(store.answer(LINE, PHONE, sha256Hex("b"), true, null, NOW, NOW, u -> true)).isEmpty();
     assertThat(claim(c, "stale")).isFalse();
     assertThat(store.waiting()).isEmpty();
   }
@@ -466,8 +542,8 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     var a = waiting(A, PHONE);
     race(() -> claim(a, "a"), () -> claim(a, "a"));
     assertThat(claim(waiting(B, PHONE), "b")).isTrue();
-    race(() -> store.answer(LINE, PHONE, sha256Hex("a"), true, NOW, NOW, u -> true).isPresent(),
-        () -> store.answer(LINE, PHONE, sha256Hex("b"), true, NOW, NOW, u -> true).isPresent());
+    race(() -> store.answer(LINE, PHONE, sha256Hex("a"), true, null, NOW, NOW, u -> true).isPresent(),
+        () -> store.answer(LINE, PHONE, sha256Hex("b"), true, null, NOW, NOW, u -> true).isPresent());
     var winner = links.byPhone(PHONE).orElseThrow();
     links.unlink(winner.userId(), winner, old -> {});
     assertThat(links.past(PHONE, NOW)).isTrue();

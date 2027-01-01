@@ -28,8 +28,12 @@ public class ManagerSetup {
   }
 
   static String welcome(String lang) {
-    return say(lang, "✅ Teléfono vinculado.", "✅ Phone linked.", "✅ Telèfon vinculat.")
-        + " " + name(lang);
+    return say(lang, "✅ Teléfono vinculado. Desde ahora soy tu administrador: te ayudo a montar tu"
+            + " negocio y a llevarlo desde este chat.",
+        "✅ Phone linked. From now on I’m your administrator: I’ll help you set up your business"
+            + " and run it from this chat.",
+        "✅ Telèfon vinculat. Des d’ara soc el teu administrador: t’ajude a muntar el teu negoci i"
+            + " a portar-lo des d’este xat.") + "\n\n" + name(lang);
   }
 
   private static String name(String lang) {
@@ -50,6 +54,19 @@ public class ManagerSetup {
     return say(lang, "¿A qué se dedica? Cuéntame los servicios, horarios y precios.",
         "What does it do? Tell me about services, hours and prices.",
         "A què es dedica? Conta’m els serveis, horaris i preus.");
+  }
+
+  /** The first of the questions the manager goes on with (SETTING UP in its prompt). */
+  private static String instructions(String lang) {
+    return say(lang, "Mientras tanto seguimos aquí, paso a paso: primero cómo debe responder, luego"
+            + " los recordatorios y después las herramientas que quieras usar.\n\n¿Cómo quieres que"
+            + " hable tu asistente con tus clientes, y qué debe hacer o no hacer nunca?",
+        "Meanwhile we carry on here, step by step: first how it should answer, then reminders, then"
+            + " the tools you want to use.\n\nHow should your assistant talk to your customers, and"
+            + " what must it always or never do?",
+        "Mentrestant continuem ací, pas a pas: primer com ha de respondre, després els recordatoris"
+            + " i després les ferramentes que vulgues usar.\n\nCom vols que parle el teu assistent"
+            + " amb els teus clients, i què ha de fer o no fer mai?");
   }
 
   /** International digits, or null. A nine-digit Spanish number gets its prefix, as on the
@@ -136,7 +153,8 @@ public class ManagerSetup {
           "El teu assistent està preparat. Falta connectar el " + customers + " amb Meta."
               + "\n\nEixe número ha d’estar en l’app WhatsApp Business, i la continuaràs usant igual."
               + " Obri este enllaç, millor en un ordinador i amb eixe telèfon a mà:")
-          + "\n" + base + "/dashboard/bots/" + draft.id().value() + DashboardActions.CONNECT_WHATSAPP;
+          + "\n" + base + "/dashboard/bots/" + draft.id().value() + DashboardActions.CONNECT_WHATSAPP
+          + "\n\n" + instructions(lang);
     } catch (PlanLimitExceededException limit) {
       return say(lang, "Has alcanzado el límite de asistentes de tu plan.",
           "You’ve reached your plan’s assistant limit.",

@@ -111,12 +111,17 @@ public class JdbcManagerLinks implements ManagerLinks {
         throw new com.expressai.domain.exception.AssistantConflictException(
             "manager_unavailable", "Manager number unavailable.");
       }
-      db.update("""
+      code(db, id, phoneId, hash, expires);
+    });
+  }
+
+  /** Caller holds the user lock and has checked eligibility. Replaces any code of the account. */
+  static void code(JdbcTemplate db, UserId id, String phoneId, String hash, Instant expires) {
+    db.update("""
         INSERT INTO account_manager_codes (user_id, code_hash, expires_at, phone_id) VALUES (?, ?, ?, ?)
         ON CONFLICT (user_id) DO UPDATE SET phone_id = excluded.phone_id, code_hash = excluded.code_hash,
           expires_at = excluded.expires_at, phone = null, token_hash = null, sent_at = null
         """, id.value(), hash, Timestamp.from(expires), phoneId);
-    });
   }
 
   private boolean eligible(UserId id) {
