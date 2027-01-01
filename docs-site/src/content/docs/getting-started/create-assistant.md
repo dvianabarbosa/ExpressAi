@@ -7,7 +7,7 @@ An assistant is one bot with its own settings, knowledge, conversations, and cha
 
 ## Put your admin assistant on your phone first
 
-Your admin assistant looks after the others from WhatsApp, so it comes first. On the first screen, type your WhatsApp number, business or personal, and select **Let's start**. When its message arrives, tap **Sí, empezar**. We email a code to your sign-in address: type it in that chat to confirm the account is yours. It then asks for your business name, the number your customers write to and what you do, creates the assistant, and sends you a link to [connect that number](/getting-started/connect-whatsapp/). After that it goes through how the assistant should answer, the reminders you want and the tools you can use.
+Your admin assistant looks after the others from WhatsApp, so it comes first. On the first screen, type your WhatsApp number, business or personal, and select **Let's start**. Its message can take a few minutes. When it arrives, tap **Sí, empezar**. We email a code to your sign-in address: type it in that chat to confirm the account is yours. It then asks for your business name, the number your customers write to and what you do, creates the assistant, and sends you a link to [connect that number](/getting-started/connect-whatsapp/). After that it goes through how the assistant should answer, the reminders you want and the tools you can use.
 
 You can also create an assistant from the dashboard once your admin assistant is linked.
 
