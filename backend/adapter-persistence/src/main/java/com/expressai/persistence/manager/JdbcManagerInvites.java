@@ -76,9 +76,9 @@ public class JdbcManagerInvites implements ManagerInvites {
     if (links.managerDigits(phone)) throw refused("manager_own_number");
     if (unavailable(phone)) throw refused("manager_phone_unavailable");
     Timestamp since = Timestamp.from(now.minusSeconds(86400));
-    if (exists("SELECT FROM manager_invitation_sends WHERE user_id=? AND claimed_at>? OFFSET 2",
+    if (exists("SELECT FROM manager_invitation_sends WHERE user_id=? AND claimed_at>? OFFSET 4",
         user.value(), since)) throw refused("manager_account_limit");
-    if (exists("SELECT FROM manager_invitation_sends WHERE phone_hash=? AND claimed_at>? OFFSET 1",
+    if (exists("SELECT FROM manager_invitation_sends WHERE phone_hash=? AND claimed_at>? OFFSET 4",
         sha256Hex(phone), since)) throw refused("manager_phone_limit");
   }
 
