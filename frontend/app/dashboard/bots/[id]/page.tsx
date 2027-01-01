@@ -334,7 +334,7 @@ export default function BotDetailPage({ params }: { params: Promise<{ id: string
         </p>
       )}
 
-      <MoveToPhone phone={phone} name={bot.name} avatarUrl={bot.avatarUrl} look={lookOf(bot)} />
+      <MoveToPhone phone={phone} name={bot.name} />
 
       {/* The assistant comes first: the owner can talk to it before connecting anything. */}
       <ChannelConnectProvider

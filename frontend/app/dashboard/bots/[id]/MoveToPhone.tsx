@@ -2,12 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLanguage, pick } from "@/lib/language-context";
-import BotAvatar from "@/components/BotAvatar";
-import type { PetLook } from "@/lib/assistant-pets";
 import { useManagerLink } from "@/app/dashboard/useManagerLink";
-import PhonePreview, { PhoneBubble } from "@/app/dashboard/PhonePreview";
-import PetButton from "@/app/dashboard/PetButton";
-import { usePetJump } from "@/app/dashboard/usePetJump";
 
 /** "Not now" is remembered in this browser; the same link stays available under Account. */
 const LATER_KEY = "expressai:move-to-phone-later";
@@ -16,20 +11,15 @@ const COPY = {
   en: {
     title: "Take {name} with you",
     intro: "Run your business by texting or sending voice notes. One link covers all your assistants.",
-    hint: "Tap me and I'll jump into your phone",
-    start: "Move to my phone",
+    start: "Link my phone",
     later: "Not now",
     warning: "Anyone with that phone can read your customers' conversations.",
-    preview: "Preview",
-    empty: "I'll live here",
-    ask: "Hi! Want me in your real phone? Send me the message below and I'll answer you there.",
-    here: "Hi, I'm here in your phone! How can I help?",
     almost: "Two steps and {name} is there",
     almostFirst: "One step and {name} is there",
     stepSend: "Send the message from your phone, as it is.",
     stepScan: "Scan the code with your phone, or send the message from WhatsApp on this device.",
     stepEmail: "Open the email we send to your sign-in address and confirm.",
-    consent: "By moving me to your phone you agree to get WhatsApp messages from ExpressAi about your business. Send /unlink to stop.",
+    consent: "By continuing you agree to get WhatsApp messages from ExpressAi about your business. Send /unlink to stop.",
     send: "Send in WhatsApp",
     validUntil: "Valid until",
     expired: "This code has expired. If you already sent it, check your email.",
@@ -46,20 +36,15 @@ const COPY = {
   es: {
     title: "Llévate a {name} contigo",
     intro: "Gestiona tu negocio escribiendo o enviando notas de voz. Una sola vinculación cubre todos tus asistentes.",
-    hint: "Tócame y salto a tu teléfono",
-    start: "Pasar a mi teléfono",
+    start: "Vincular mi teléfono",
     later: "Ahora no",
     warning: "Quien tenga ese teléfono podrá leer las conversaciones de tus clientes.",
-    preview: "Vista previa",
-    empty: "Aquí viviré yo",
-    ask: "¡Hola! ¿Me quieres en tu teléfono de verdad? Envíame el mensaje de abajo y te contesto allí.",
-    here: "¡Hola! Ya estoy aquí, en tu teléfono. ¿En qué te ayudo?",
     almost: "Dos pasos y {name} estará allí",
     almostFirst: "Un paso y {name} estará allí",
     stepSend: "Envía el mensaje desde tu teléfono, tal como está.",
     stepScan: "Escanea el código con tu teléfono, o envía el mensaje desde WhatsApp en este dispositivo.",
     stepEmail: "Abre el email que enviamos a la dirección con la que inicias sesión y confirma.",
-    consent: "Al pasarme a tu teléfono aceptas recibir mensajes de WhatsApp de ExpressAi sobre tu negocio. Envía /unlink para dejar de recibirlos.",
+    consent: "Al continuar aceptas recibir mensajes de WhatsApp de ExpressAi sobre tu negocio. Envía /unlink para dejar de recibirlos.",
     send: "Enviar por WhatsApp",
     validUntil: "Válido hasta las",
     expired: "Este código ha caducado. Si ya lo enviaste, revisa tu email.",
@@ -76,20 +61,15 @@ const COPY = {
   va: {
     title: "Emporta't {name} amb tu",
     intro: "Gestiona el teu negoci escrivint o enviant notes de veu. Una sola vinculació cobrix tots els teus assistents.",
-    hint: "Toca'm i salte al teu telèfon",
-    start: "Passar al meu telèfon",
+    start: "Vincular el meu telèfon",
     later: "Ara no",
     warning: "Qui tinga eixe telèfon podrà llegir les converses dels teus clients.",
-    preview: "Vista prèvia",
-    empty: "Ací viuré jo",
-    ask: "Hola! Em vols en el teu telèfon de veritat? Envia'm el missatge de baix i et conteste allí.",
-    here: "Hola! Ja estic ací, en el teu telèfon. En què et puc ajudar?",
     almost: "Dos passos i {name} estarà allí",
     almostFirst: "Un pas i {name} estarà allí",
     stepSend: "Envia el missatge des del teu telèfon, tal com està.",
     stepScan: "Escaneja el codi amb el teu telèfon, o envia el missatge des de WhatsApp en este dispositiu.",
     stepEmail: "Obri l'email que enviem a l'adreça amb què inicies sessió i confirma.",
-    consent: "En passar-me al teu telèfon acceptes rebre missatges de WhatsApp d'ExpressAi sobre el teu negoci. Envia /unlink per a deixar de rebre'ls.",
+    consent: "En continuar acceptes rebre missatges de WhatsApp d'ExpressAi sobre el teu negoci. Envia /unlink per a deixar de rebre'ls.",
     send: "Enviar per WhatsApp",
     validUntil: "Vàlid fins a les",
     expired: "Este codi ha caducat. Si ja l'has enviat, revisa el teu email.",
@@ -113,7 +93,8 @@ function readLater() {
   }
 }
 
-/** `first`: an account with no phone and no assistant links by the message alone, without email. */
+/** `first`: the account has no assistant yet, so this step cannot be put off. Without platform mail
+ *  its message links the phone alone. */
 export function useMoveToPhone(first = false) {
   const { lang } = useLanguage();
   const c = pick(COPY, lang);
@@ -125,7 +106,7 @@ export function useMoveToPhone(first = false) {
   const [started, setStarted] = useState(false);
   if (code && !started) setStarted(true);
 
-  const offered = !!status?.available && !!status.number && (first || status.confirmationEmailAvailable) && !status.linked && !later;
+  const offered = !!status?.available && !!status.number && !status.linked && (first || (status.confirmationEmailAvailable && !later));
   const visible = !closed && (started || offered);
   return {
     c,
@@ -150,28 +131,15 @@ const PRIMARY =
 const QUIET =
   "inline-flex items-center justify-center min-h-[40px] text-sm text-zinc-500 dark:text-zinc-400 px-3 py-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366]";
 
-/**
- * The first thing a new owner does with their assistant: press the pet and it jumps into a phone.
- * The phone is a preview; the jump only prepares the message that links the owner's real WhatsApp, and
- * the greeting appears once the server says the phone is linked, never before.
- */
-export default function MoveToPhone({
-  phone,
-  name,
-  avatarUrl,
-  look,
-}: {
-  phone: ReturnType<typeof useMoveToPhone>;
-  name: string;
-  avatarUrl: string | null;
-  look: PetLook | null;
-}) {
+/** Linking the owner's WhatsApp from the assistant page: one button prepares the message they send,
+ *  and the panel says so once the server reports the phone as linked. */
+export default function MoveToPhone({ phone, name }: { phone: ReturnType<typeof useMoveToPhone>; name: string }) {
   const { c, first, lang, link, visible, dismiss } = phone;
   const { status, code, codeExpired, busy, error } = link;
-  const { pet, phone: phoneRef, jumping, jump } = usePetJump();
+  const byMessage = first && !status?.confirmationEmailAvailable;
   const heading = useRef<HTMLHeadingElement>(null);
   const linked = !!status?.linked;
-  const step = jumping ? "jump" : linked ? "done" : code ? "send" : "jump";
+  const step = linked ? "done" : code ? "send" : "start";
 
   // The button that was pressed is gone on the next step: keep the keyboard and the reader here.
   // The last step arrives on its own, so never take the focus from a field being typed in.
@@ -186,127 +154,98 @@ export default function MoveToPhone({
   if (!visible) return null;
 
   const named = (text: string) => text.replace("{name}", () => name);
-  const start = () => jump(() => link.requestCode());
 
   return (
     <section
       aria-labelledby="move-to-phone-title"
-      className="mb-8 grid items-center gap-6 rounded-xl border border-zinc-100 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 sm:grid-cols-[1fr_auto] md:p-6"
+      className="mb-8 rounded-xl border border-zinc-100 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 md:p-6"
     >
-      <div className="min-w-0">
-        <h2 id="move-to-phone-title" ref={heading} tabIndex={-1} className="text-lg font-semibold break-words outline-none">
-          {named(step === "done" ? c.done : step === "send" ? (first ? c.almostFirst : c.almost) : c.title)}
-        </h2>
+      <h2 id="move-to-phone-title" ref={heading} tabIndex={-1} className="text-lg font-semibold break-words outline-none">
+        {named(step === "done" ? c.done : step === "send" ? (byMessage ? c.almostFirst : c.almost) : c.title)}
+      </h2>
 
-        {step === "jump" && (
-          <>
-            <p className="mt-1 max-w-prose text-sm text-zinc-500 dark:text-zinc-400">{c.intro}</p>
-            <PetButton ref={pet} jumping={jumping} name={name} avatarUrl={avatarUrl} look={look} hint={c.hint} consentId="move-to-phone-consent" onPress={start} />
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={start} aria-describedby="move-to-phone-consent" disabled={busy || jumping} className={PRIMARY}>
-                {c.start}
-              </button>
-              <button type="button" onClick={dismiss} disabled={jumping} className={QUIET}>
+      {step === "start" && (
+        <>
+          <p className="mt-1 max-w-prose text-sm text-zinc-500 dark:text-zinc-400">{c.intro}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={link.requestCode} aria-describedby="move-to-phone-consent" disabled={busy} className={PRIMARY}>
+              {c.start}
+            </button>
+            {!first && (
+              <button type="button" onClick={dismiss} className={QUIET}>
                 {c.later}
               </button>
-            </div>
-            {/* Read before the press, because that act is the opt-in. */}
-            <p id="move-to-phone-consent" className="mt-3 max-w-prose text-xs text-zinc-500 dark:text-zinc-400">
-              {c.consent} {c.warning}
-            </p>
-          </>
-        )}
-
-        {step === "send" && !codeExpired && (
-          <div className="mt-3 flex flex-wrap items-start gap-5">
-            <div className="min-w-0 flex-1 basis-64">
-              <ol className="list-decimal space-y-2 pl-5 text-sm text-zinc-700 dark:text-zinc-200">
-                <li>
-                  <span className="md:hidden">{c.stepSend}</span>
-                  <span className="hidden md:inline">{c.stepScan}</span>
-                </li>
-                {!first && <li>{c.stepEmail}</li>}
-              </ol>
-              <a href={link.sendUrl} target="_blank" rel="noopener noreferrer" className={`mt-4 ${PRIMARY}`}>
-                {c.send}
-              </a>
-              <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
-                {c.validUntil}{" "}
-                {code &&
-                  new Date(code.expiresAt).toLocaleTimeString(lang === "va" ? "ca-ES" : lang, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-              </p>
-            </div>
-            {link.qrDataUrl && (
-              <div className="hidden rounded-xl border border-zinc-200 bg-white p-2 dark:border-zinc-700 md:block">
-                {/* A data URL made here: nothing for next/image to optimise. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={link.qrDataUrl} alt={c.qrAlt} width={148} height={148} className="block" />
-              </div>
             )}
           </div>
-        )}
+          {/* Read before the press, because that act is the opt-in. */}
+          <p id="move-to-phone-consent" className="mt-3 max-w-prose text-xs text-zinc-500 dark:text-zinc-400">
+            {c.consent} {c.warning}
+          </p>
+        </>
+      )}
 
-        {step === "send" && codeExpired && (
-          <div className="mt-3 space-y-3" role="status">
-            <p className="text-sm text-zinc-700 dark:text-zinc-200">{first ? c.expiredFirst : c.expired}</p>
-            <button type="button" onClick={link.requestCode} disabled={busy} className={PRIMARY}>
-              {c.newCode}
+      {step === "send" && !codeExpired && (
+        <div className="mt-3 flex flex-wrap items-start gap-5">
+          <div className="min-w-0 flex-1 basis-64">
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-zinc-700 dark:text-zinc-200">
+              <li>
+                <span className="md:hidden">{c.stepSend}</span>
+                <span className="hidden md:inline">{c.stepScan}</span>
+              </li>
+              {!byMessage && <li>{c.stepEmail}</li>}
+            </ol>
+            <a href={link.sendUrl} target="_blank" rel="noopener noreferrer" className={`mt-4 ${PRIMARY}`}>
+              {c.send}
+            </a>
+            <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+              {c.validUntil}{" "}
+              {code &&
+                new Date(code.expiresAt).toLocaleTimeString(lang === "va" ? "ca-ES" : lang, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+            </p>
+          </div>
+          {link.qrDataUrl && (
+            <div className="hidden rounded-xl border border-zinc-200 bg-white p-2 dark:border-zinc-700 md:block">
+              {/* A data URL made here: nothing for next/image to optimise. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={link.qrDataUrl} alt={c.qrAlt} width={148} height={148} className="block" />
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === "send" && codeExpired && (
+        <div className="mt-3 space-y-3" role="status">
+          <p className="text-sm text-zinc-700 dark:text-zinc-200">{byMessage ? c.expiredFirst : c.expired}</p>
+          <button type="button" onClick={link.requestCode} disabled={busy} className={PRIMARY}>
+            {c.newCode}
+          </button>
+        </div>
+      )}
+
+      {step === "done" && (
+        <>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400" role="status">
+            {c.doneBody} <span className="font-mono">{status?.maskedPhone}</span>.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a href={link.openChatUrl} target="_blank" rel="noopener noreferrer" className={PRIMARY}>
+              {c.openChat}
+            </a>
+            <button type="button" onClick={dismiss} className={QUIET}>
+              {c.close}
             </button>
           </div>
-        )}
+        </>
+      )}
 
-        {step === "done" && (
-          <>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400" role="status">
-              {c.doneBody} <span className="font-mono">{status?.maskedPhone}</span>.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <a href={link.openChatUrl} target="_blank" rel="noopener noreferrer" className={PRIMARY}>
-                {c.openChat}
-              </a>
-              <button type="button" onClick={dismiss} className={QUIET}>
-                {c.close}
-              </button>
-            </div>
-          </>
-        )}
-
-        {error && (
-          <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
-            {c.error}
-          </p>
-        )}
-      </div>
-
-      <PhonePreview
-        label={c.preview}
-        ref={phoneRef}
-        face={step === "jump" ? undefined : <BotAvatar name={name} avatarUrl={avatarUrl} pet={look} className="w-7 h-7" />}
-        empty={step === "jump" ? c.empty : null}
-        footer={
-          step === "send" && !codeExpired ? (
-            <div className="flex items-end gap-2 border-t border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-900">
-              <span className="min-w-0 flex-1 rounded-2xl border border-zinc-200 px-3 py-1.5 text-xs break-words text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">
-                {link.message}
-              </span>
-              <a
-                href={link.sendUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                tabIndex={-1}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#052e16] hover:bg-[#1ebe5d]"
-              >
-                <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M3 20.5 21.5 12 3 3.5v6.6l12 1.9-12 1.9z" /></svg>
-              </a>
-            </div>
-          ) : null
-        }
-      >
-        <PhoneBubble>{step === "done" ? c.here : c.ask}</PhoneBubble>
-      </PhonePreview>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          {c.error}
+        </p>
+      )}
     </section>
   );
 }

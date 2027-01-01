@@ -151,7 +151,7 @@ public class JdbcManagerInvites implements ManagerInvites {
   }
 
   @Override public Optional<Answer> answer(String receiver, String phone, String tokenHash,
-      boolean join, Instant now, Instant inbound, Predicate<UserId> serves) {
+      boolean join, String codeHash, Instant now, Instant inbound, Predicate<UserId> serves) {
     String hash = sha256Hex(phone);
     if (!join) return decline(receiver, phone, hash, tokenHash);
     return tx.execute(status -> {
@@ -175,6 +175,11 @@ public class JdbcManagerInvites implements ManagerInvites {
       if (!JdbcManagerLinks.firstEligible(db, user)) {
         fail(ids.getFirst(), State.SENT);
         return Optional.of(new Answer(user, Outcome.HAS_ASSISTANT));
+      }
+      if (codeHash != null) {
+        // The buttons stay live, so the same one asks for another code.
+        JdbcManagerLinks.code(db, user, receiver, codeHash, now.plusSeconds(900));
+        return Optional.of(new Answer(user, Outcome.CODE_NEEDED));
       }
       if (!JdbcManagerLinks.firstLink(db, user, receiver, phone, now, inbound)) return Optional.empty();
       return Optional.of(new Answer(user, Outcome.JOINED));

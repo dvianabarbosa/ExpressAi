@@ -21,6 +21,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -146,28 +149,85 @@ public class ManagerInviteService implements ManagerInviteUseCase {
     return action != null && (action.startsWith(JOIN) || action.startsWith(NOT_ME));
   }
 
+  private static final int CODES_PER_HOUR = 5;
+
+  // Single-instance like the link guesses. Only phones that accepted a live invitation get here.
+  private final Map<String, Mails> mails = new ConcurrentHashMap<>();
+
+  private static class Mails {
+    final Instant until;
+    Instant last = Instant.MIN;
+    int sent;
+
+    Mails(Instant until) { this.until = until; }
+  }
+
+  /** Each of these taps mails a code and leaves the button live: a repeated delivery is not a tap. */
+  boolean mailsCode(String action) {
+    return action.startsWith(JOIN) && links.mailAvailable();
+  }
+
   void tap(String receiver, String phone, String action, Instant now, Instant inbound) {
+    if (!mailsCode(action)) {
+      answer(receiver, phone, action, null, now, inbound);
+      return;
+    }
+    mails.values().removeIf(m -> !m.until.isAfter(now));
+    Mails mine = mails.computeIfAbsent(sha256Hex(phone), k -> new Mails(now.plusSeconds(3600)));
+    synchronized (mine) {
+      // A double tap must not replace the code just mailed.
+      if (mine.last.plusSeconds(20).isAfter(now)) return;
+      if (mine.sent >= CODES_PER_HOUR) {
+        mine.last = now;
+        delivery.fixed(receiver, phone, "Has pedido demasiados códigos. Prueba dentro de una hora.\n"
+            + "Too many codes. Try again in an hour.");
+        return;
+      }
+      String code = links.newCode();
+      var user = answer(receiver, phone, action, ManagerLinkService.mailedHash(phone, code), now, inbound);
+      if (user.isEmpty()) return;
+      String told;
+      try {
+        told = links.mailCode(user.get(), phone, code);
+        mine.sent++;
+        mine.last = now;
+      } catch (RuntimeException failure) {
+        log.warning("[manager-invite] code mail failed cause=" + failure.getClass().getSimpleName());
+        told = "No hemos podido enviar el código a tu correo. Pulsa otra vez «Sí, empezar».\n"
+            + "We could not email your code. Tap «Sí, empezar» again.";
+      }
+      delivery.fixed(receiver, phone, told);
+    }
+  }
+
+  /** Settles the button. Returns the account that now waits for its mailed code, if any. */
+  private Optional<UserId> answer(String receiver, String phone, String action, String codeHash,
+      Instant now, Instant inbound) {
     boolean join = action.startsWith(JOIN);
     String token = action.substring(join ? JOIN.length() : NOT_ME.length());
-    if (!token.matches("[A-Za-z0-9_-]{43}")) return;
-    invites.answer(receiver, phone, sha256Hex(token), join, now, inbound,
-        user -> number.forAccount(user, bots).filter(l -> receiver.equals(l.phoneId())).isPresent())
-        .ifPresent(answer -> {
-          switch (answer.outcome()) {
-            case JOINED -> links.linked(answer.user(), receiver, phone);
-            case DECLINED -> delivery.fixed(receiver, phone,
-                "Lo siento. No volveremos a enviarte invitaciones.");
-            case HAS_ASSISTANT -> delivery.fixed(receiver, phone,
-                "Ya tienes un asistente. Vincula tu teléfono desde el panel.\n"
-                    + base + "/dashboard/account");
-          }
-        });
+    if (!token.matches("[A-Za-z0-9_-]{43}")) return Optional.empty();
+    var settled = invites.answer(receiver, phone, sha256Hex(token), join, codeHash, now, inbound,
+        user -> number.forAccount(user, bots).filter(l -> receiver.equals(l.phoneId())).isPresent());
+    settled.ifPresent(answer -> {
+      switch (answer.outcome()) {
+        case CODE_NEEDED -> { }
+        case JOINED -> links.linked(answer.user(), receiver, phone);
+        case DECLINED -> delivery.fixed(receiver, phone,
+            "Lo siento. No volveremos a enviarte invitaciones.");
+        case HAS_ASSISTANT -> delivery.fixed(receiver, phone,
+            "Ya tienes un asistente. Vincula tu teléfono desde el panel.\n"
+                + base + "/dashboard/account");
+      }
+    });
+    return settled.filter(a -> a.outcome() == ManagerInvites.Outcome.CODE_NEEDED)
+        .map(ManagerInvites.Answer::user);
   }
 
   boolean hint(String receiver, String phone, Instant now) {
     Hint hint = invites.hint(receiver, phone, now);
     if (hint == Hint.REMIND) {
-      delivery.fixed(receiver, phone, "Usa los botones de la invitación para responder.");
+      delivery.fixed(receiver, phone, "Usa los botones de la invitación para responder. "
+          + "Si ya has pulsado «Sí, empezar», escribe aquí el código que hemos enviado a tu correo.");
     }
     return hint != Hint.NONE;
   }

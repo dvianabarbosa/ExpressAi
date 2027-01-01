@@ -72,10 +72,6 @@ body {
   .pet-live .mascot-body { animation: pet-float 4.6s cubic-bezier(.45,0,.55,1) infinite; }
   .pet-live .mascot-eyes { transform-box: fill-box; transform-origin: center; animation: pet-blink 5.4s infinite; }
 }
-/* The pet on its way to the phone (app/dashboard/usePetJump.ts), which never runs under reduced motion. */
-.mascot-foot { animation: pet-step .34s ease-in-out infinite; }
-.mascot-foot + .mascot-foot { animation-delay: -.17s; }
-@keyframes pet-step { 0%,100% { transform: translate(-7px, 0); } 50% { transform: translate(9px, -13px); } }
 @keyframes pet-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
 @keyframes pet-blink { 0%,93%,97%,100% { transform: scaleY(1); } 95% { transform: scaleY(.08); } }
 

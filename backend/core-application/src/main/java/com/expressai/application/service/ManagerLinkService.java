@@ -84,14 +84,65 @@ public class ManagerLinkService implements ManagerLinkUseCase {
       throw new AssistantConflictException("confirmation_email_unavailable",
           "Platform email unavailable.");
     }
+    String code = newCode();
+    Instant expires = clock.now().plusSeconds(600);
+    number.scope(links, line.phoneId()).mint(user, LinkTokens.sha256Hex(code), expires);
+    return new Code(dashed(code), expires);
+  }
+
+  String newCode() {
     StringBuilder code = new StringBuilder();
     do {
       code.setLength(0);
       for (int i = 0; i < 10; i++) code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
     } while (!codeLike(code.toString()));
-    Instant expires = clock.now().plusSeconds(600);
-    number.scope(links, line.phoneId()).mint(user, LinkTokens.sha256Hex(code.toString()), expires);
-    return new Code(code.insert(5, '-').toString(), expires);
+    return code.toString();
+  }
+
+  private static String dashed(String code) {
+    return code.substring(0, 5) + "-" + code.substring(5);
+  }
+
+  /** A code mailed to the account for one phone. Hashed apart from the codes the dashboard shows,
+   *  which prove the session but not the mailbox. */
+  static String mailedHash(String phone, String code) {
+    return LinkTokens.sha256Hex("mail:" + phone + ":" + code.replace("-", "").toUpperCase(Locale.ROOT));
+  }
+
+  boolean mailAvailable() {
+    return mail.available();
+  }
+
+  /** Mails the code and returns what the phone is told: whose account it is and where to look. */
+  String mailCode(UserId user, String phone, String code) {
+    var account = users.findById(user).orElseThrow();
+    String email = account.email().value();
+    mail.send(email, "ExpressAi: " + dashed(code), """
+        Tu código es %1$s
+        Escríbelo en el chat de WhatsApp de ExpressAi en el teléfono %2$s. Caduca en 15 minutos.
+        Si no has sido tú, ignora este mensaje y no compartas el código: da acceso a tu cuenta.
+
+        Your code is %1$s
+        Type it in the ExpressAi WhatsApp chat on the phone %2$s. It expires in 15 minutes.
+        If this wasn't you, ignore this message and don't share the code: it gives access to your account.
+        """.formatted(dashed(code), masked(phone)));
+    String name = firstName(account.name().orElse(""));
+    return (name.isEmpty() ? "" : "¿Eres " + name + "? ")
+        + "Para comprobar que la cuenta es tuya, hemos enviado un código a " + maskedEmail(email)
+        + ". Escríbelo aquí; caduca en 15 minutos.\n\n"
+        + (name.isEmpty() ? "" : "Are you " + name + "? ")
+        + "To check that the account is yours, we emailed a code to " + maskedEmail(email)
+        + ". Type it here; it expires in 15 minutes.";
+  }
+
+  /** The owner typed their name and the phone may be a stranger's: one plain word, never a link. */
+  private static String firstName(String name) {
+    String first = name.strip().split("\\s+", 2)[0];
+    return first.matches("[\\p{L}\\p{M}'’-]{2,30}") ? first : "";
+  }
+
+  private static String maskedEmail(String email) {
+    return email.substring(0, 1) + "•••" + email.substring(email.indexOf('@'));
   }
 
   // Single-instance like webhook deduplication. No raw senders, messages or codes retained.
@@ -139,8 +190,13 @@ public class ManagerLinkService implements ManagerLinkUseCase {
         state.guesses++;
       }
       String hash = codeHash(matches.group());
-      var first = number.scope(links, sender).firstCode(hash, phone, now, inbound,
+      var scoped = number.scope(links, sender);
+      var first = scoped.firstCode(mailedHash(phone, matches.group()), phone, now, inbound,
           user -> serves(user, sender));
+      // Without platform mail the first link of an empty account has only the phone to prove it.
+      if (first.isEmpty() && !mail.available()) {
+        first = scoped.firstCode(hash, phone, now, inbound, user -> serves(user, sender));
+      }
       if (first.isPresent()) {
         synchronized (state) { state.guesses = 0; }
         linked(first.get(), sender, phone);
@@ -172,8 +228,8 @@ public class ManagerLinkService implements ManagerLinkUseCase {
     if (missed) {
       // Not the hourly text: whoever sent an expired code is waiting for an answer. The guess
       // limit bounds these.
-      delivery.fixed(sender, phone, "Este código no es válido o ha caducado. Genera otro en el panel.\n"
-          + "This code is invalid or has expired. Get a new one in the dashboard.\n"
+      delivery.fixed(sender, phone, "Este código no es válido o ha caducado. Pulsa otra vez «Sí, empezar» o genera otro en el panel.\n"
+          + "This code is invalid or has expired. Tap «Sí, empezar» again or get a new one in the dashboard.\n"
           + base + "/dashboard/account");
       return true;
     }
@@ -240,11 +296,8 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   }
 
   private Optional<Preview> previewOf(ManagerLinks.Pending p) {
-    return users.findById(p.userId()).map(user -> {
-      String email = user.email().value();
-      return new Preview(email.substring(0, 1) + "•••" + email.substring(email.indexOf('@')),
-          masked(p.phone()));
-    });
+    return users.findById(p.userId())
+        .map(user -> new Preview(maskedEmail(user.email().value()), masked(p.phone())));
   }
 
   @Override public Optional<Preview> preview(String token) {

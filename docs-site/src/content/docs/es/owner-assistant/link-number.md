@@ -19,7 +19,7 @@ Para esto, tus asistentes no necesitan un número de WhatsApp conectado. Usa tu 
 3. Escanea el código QR con tu teléfono, o selecciona **Enviar por WhatsApp** si ya estás en él. Envía el mensaje tal cual, en un plazo de 10 minutos.
 4. Abre el correo de confirmación, enviado a la dirección con la que inicias sesión, y confirma a través de su enlace en un plazo de 15 minutos. Enviar solo el mensaje no activa el acceso.
 
-También puedes empezar desde la página de un asistente: arrastra el asistente al teléfono, o selecciona **Pasar a mi teléfono**, y continúa desde el paso 3.
+También puedes empezar desde la página de un asistente: selecciona **Vincular mi teléfono** y continúa desde el paso 3.
 
 WhatsApp muestra entonces **✅ Teléfono vinculado**, y la tarjeta muestra **Número vinculado**. Guarda el número como contacto y pide un resumen general por texto o nota de voz.
 
