@@ -91,8 +91,8 @@ class ManagerPoolServiceTest {
     refused("manager_unavailable", () -> welcome.submit(welcome.settingsWaba()));
     when(links.managerWaba()).thenReturn(Optional.of("123"));
     welcome.submit(welcome.settingsWaba());
-    verify(templates).listTemplates("123");
-    verify(templates).createTemplate(any());
+    verify(templates, org.mockito.Mockito.times(2)).listTemplates("123");
+    verify(templates, org.mockito.Mockito.times(2)).createTemplate(any());
   }
 
   @Test void anApprovalIsTrustedForAWhileAndAPendingAnswerIsNot() {
@@ -114,12 +114,15 @@ class ManagerPoolServiceTest {
     when(pool.entries()).thenReturn(List.of(new ManagerPool.Entry("2", "1", "34913", 2, 0),
         new ManagerPool.Entry("3", "4", "34914", 1, 0)));
     when(templates.listTemplates("1")).thenReturn(List.of(
-        new TemplateSummary("i", "manager_welcome", "PENDING", "UTILITY", "es_ES")));
+        new TemplateSummary("i", "manager_welcome", "PENDING", "UTILITY", "es_ES"),
+        new TemplateSummary("s", "manager_start", "APPROVED", "UTILITY", "es_ES")));
     when(templates.listTemplates("4")).thenThrow(new IllegalArgumentException("private"));
     service.template("2");
     verify(templates, never()).createTemplate(any());
     assertThat(service.inventory().numbers()).extracting(ManagerPool.Entry::templateStatus)
         .containsExactly("PENDING", null);
+    assertThat(service.inventory().numbers()).extracting(ManagerPool.Entry::startStatus)
+        .containsExactly("APPROVED", null);
     refused("manager_template_failed", () -> service.template("3"));
     refused("manager_unavailable", () -> service.template("777"));
     when(templates.listTemplates("waba")).thenReturn(List.of(
@@ -131,6 +134,8 @@ class ManagerPoolServiceTest {
             + "Has pedido en el panel que te escriba a este número. "
             + "¿Configuramos el asistente que responderá a tus clientes?")),
         List.of("Sí, empezar", "No he sido yo")));
+    verify(templates).createTemplate(org.mockito.ArgumentMatchers.argThat(t -> t != null
+        && "manager_start".equals(t.name()) && t.toString().contains("en nuestra web")));
   }
 
   @BeforeEach void setUp() {

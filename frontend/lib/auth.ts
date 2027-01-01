@@ -5,6 +5,7 @@ import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import { compare } from "bcryptjs";
+import { hasChatAccount } from "@/lib/chat-accounts";
 
 class EmailNotVerifiedError extends CredentialsSignin {
   code = "unverified";
@@ -154,7 +155,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     // Invite-only access: accounts that already exist keep working; an email with
     // no account yet must have been granted access (AllowedEmail) before it can
-    // sign in — everyone else is sent to the request-access page.
+    // sign in, or have been opened in WhatsApp — everyone else is sent to the request-access page.
     async signIn({ user, account }) {
       const email = user.email?.toLowerCase();
       // Facebook accounts registered with a phone number arrive with no email, and email is
@@ -167,6 +168,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         prisma.allowedEmail.findUnique({ where: { email } }),
       ]);
       if (existing || allowed) return true;
+      // Google has verified the address, and so has the code typed in the chat.
+      if (account?.provider === "google" && (await hasChatAccount(email))) return true;
       // Facebook carries a distinct query param so request-access can show Facebook-specific
       // copy ("your Facebook email may differ...") only to people who actually came from a
       // Facebook attempt — Google and credentials logins land on the same page unmodified.

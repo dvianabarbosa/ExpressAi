@@ -33,10 +33,14 @@ public class ManagerPoolService implements ManagerPoolUseCase {
 
   @Override public Inventory inventory() {
     var statuses = new HashMap<String, String>();
+    var starts = new HashMap<String, String>();
     var numbers = pool.entries().stream().map(n -> {
-      if (!statuses.containsKey(n.wabaId())) statuses.put(n.wabaId(), welcome.status(n.wabaId()));
+      if (!statuses.containsKey(n.wabaId())) {
+        statuses.put(n.wabaId(), welcome.status(n.wabaId()));
+        starts.put(n.wabaId(), welcome.status(n.wabaId(), ManagerWelcome.START));
+      }
       return new Entry(n.phoneId(), n.wabaId(), n.digits(), n.capacity(), n.used(),
-          statuses.get(n.wabaId()), n.lastRefusal());
+          statuses.get(n.wabaId()), starts.get(n.wabaId()), n.lastRefusal());
     }).toList();
     return new Inventory(numbers, pool.accounts().stream()
         .filter(a -> a.phoneId() != null || !settings.ownsShared(UserId.of(a.userId()), bots)).toList());

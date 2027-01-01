@@ -5515,7 +5515,7 @@ class IngestIncomingWhatsappMessageServiceTest {
     }
     return new ManagerMessagesService(number, processed, links, handshake, new ManagerPicker(delivery),
         delivery, proposals, settlements, service, chats, clock, invitations,
-        new ManagerSetup(drafts, "https://app.test/"));
+        new ManagerSetup(drafts, "https://app.test/"), org.mockito.Mockito.mock(ManagerStartService.class));
   }
 
   private Incoming managerText(String id, String text) {

@@ -3,7 +3,13 @@ title: Your account
 description: Request access, register, verify your email, and sign in to the owner dashboard.
 ---
 
-ExpressAi is currently invite-only. You need access approved for the email address you will use, and access to that inbox. Creating an ExpressAi account does not connect WhatsApp, Instagram, or your business email automatically.
+The quickest way in is WhatsApp. Type your phone on the [home page](https://expressai.bot/) and tap **Sí, empezar** in the message we send you. Then type your email in the chat, and the code we send to it. Your account is ready, and [the setup goes on in the chat](/getting-started/create-assistant/).
+
+To use the dashboard with that account, choose **Continue with Google** with the same email, or select **Forgot password?** on the sign-in page to choose a password. No invitation is needed.
+
+## Without WhatsApp
+
+Registering directly on the website is invite-only. You need access approved for the email address you will use, and access to that inbox. Creating an ExpressAi account does not connect WhatsApp, Instagram, or your business email automatically.
 
 ## Register and verify
 

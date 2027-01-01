@@ -412,6 +412,11 @@ platform mail a first link needs no email. `ManagerSetup` then asks the name, th
 business does, and creates the draft; the manager goes on with SETTING UP in its prompt. The template must be approved on **each** manager
 WABA, in `es_ES` (`ManagerWelcome`); submit it from `/dashboard/admin/manager-numbers`.
 
+**Start on WhatsApp** (`openspec/changes/start-on-whatsapp/`, V9): a landing visitor types a phone and `ManagerStartService`
+writes from the number `ManagerPool.free()` names, with the `manager_start` template. The account is created only when that
+phone types the code mailed to the address it gave. Sends are booked under the negated start id. The public answer
+never says whether a phone is a customer. `hasChatAccount` lets such an address sign in on the web without `AllowedEmail`.
+
 **No assistant before the admin assistant** (`openspec/changes/admin-before-assistants/`): `CreateBotService` refuses with
 `manager_link_required` while `ManagerNumber.needsLink` holds, also for an account still waiting for its number. HR and
 instances without a manager number are exempt. The number told in the chat is only a wish, kept as the business phone;

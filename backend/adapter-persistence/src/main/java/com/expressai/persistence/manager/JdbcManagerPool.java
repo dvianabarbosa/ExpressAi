@@ -29,6 +29,12 @@ public class JdbcManagerPool implements ManagerPool {
         .stream().findFirst();
   }
 
+  @Override public Optional<Line> free() {
+    return next().flatMap(id -> db.query(
+        "SELECT phone_id,digits,waba_id FROM manager_numbers WHERE phone_id=?",
+        (r, i) -> new Line(r.getString(1), r.getString(2), r.getString(3)), id).stream().findFirst());
+  }
+
   @Override public boolean configured() {
     return db.queryForObject("SELECT EXISTS(SELECT FROM manager_numbers WHERE origin='LIST' AND enabled)",
         Boolean.class);
@@ -58,7 +64,7 @@ public class JdbcManagerPool implements ManagerPool {
           ORDER BY claimed_at DESC LIMIT 1) r ON true
         WHERE enabled AND origin='LIST' ORDER BY added_order
         """, (r, i) -> new Entry(r.getString(1), r.getString(2), r.getString(3), r.getInt(4),
-            r.getInt(5), null, r.getString(6) == null ? null
+            r.getInt(5), null, null, r.getString(6) == null ? null
                 : new Refusal(r.getString(6), r.getTimestamp(7).toInstant())));
   }
 
@@ -181,7 +187,7 @@ public class JdbcManagerPool implements ManagerPool {
     });
   }
 
-  private Optional<String> free() {
+  private Optional<String> next() {
     return db.queryForList("""
         SELECT phone_id FROM manager_numbers n WHERE enabled AND origin='LIST'
         AND capacity > (SELECT count(*) FROM manager_assignments WHERE phone_id=n.phone_id)
@@ -192,7 +198,7 @@ public class JdbcManagerPool implements ManagerPool {
   private void fill() {
     for (String id : db.queryForList("SELECT user_id FROM manager_waiting ORDER BY position",
         String.class)) {
-      var line = free();
+      var line = next();
       if (line.isEmpty()) break;
       var user = UserId.of(id);
       lock(user);
@@ -205,7 +211,7 @@ public class JdbcManagerPool implements ManagerPool {
       db.execute("SELECT pg_advisory_xact_lock(17432, 2)");
       lock(user);
       if (assigned(user).isPresent()) return false;
-      var line = free();
+      var line = next();
       if (line.isPresent()) {
         bind(user, line.get());
         return false;

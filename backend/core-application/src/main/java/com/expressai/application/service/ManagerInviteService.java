@@ -131,10 +131,8 @@ public class ManagerInviteService implements ManagerInviteUseCase {
       if (id == null || id.isBlank()) invites.fail(item.id(), State.SENT);
       else invites.accepted(item.id(), sha256Hex(id));
     } catch (WhatsappSendException failure) {
-      // Only a 4xx is a refusal. A gateway error or a timeout can follow an accepted message.
-      if (failure.httpStatus() >= 400 && failure.httpStatus() < 500 && failure.httpStatus() != 408) {
-        invites.refused(item.id(), failure.metaCode() == null
-            ? "HTTP " + failure.httpStatus() : "Meta error " + failure.metaCode());
+      if (refusal(failure)) {
+        invites.refused(item.id(), reason(failure));
       }
       log.warning("[manager-invite] id=" + item.id() + " status=" + failure.httpStatus()
           + " code=" + failure.metaCode());
@@ -142,6 +140,15 @@ public class ManagerInviteService implements ManagerInviteUseCase {
       // The request may have reached Meta. Never release or repeat this claim.
       log.warning("[manager-invite] uncertain id=" + item.id());
     }
+  }
+
+  /** Only a 4xx. A gateway error or a timeout can follow an accepted message. */
+  static boolean refusal(WhatsappSendException failure) {
+    return failure.httpStatus() >= 400 && failure.httpStatus() < 500 && failure.httpStatus() != 408;
+  }
+
+  static String reason(WhatsappSendException failure) {
+    return failure.metaCode() == null ? "HTTP " + failure.httpStatus() : "Meta error " + failure.metaCode();
   }
 
   void deliveryFailed(String receiver, String messageId, String reason) {

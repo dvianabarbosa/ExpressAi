@@ -12,6 +12,8 @@ interface ManagerNumber {
   used: number;
   /** Meta's answer on the first message, or null: not submitted, or Meta could not be read. */
   templateStatus: string | null;
+  /** The same for the message to visitors of the landing page. */
+  startStatus: string | null;
   /** The newest invitation of the last seven days that Meta did not deliver. */
   lastRefusal: { reason: string; at: string } | null;
 }
@@ -179,20 +181,23 @@ export default function ManagerNumbersPage() {
                 <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                   First message to new customers: {n.templateStatus ?? "not found"}
                 </p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  First message to website visitors: {n.startStatus ?? "not found"}
+                </p>
                 {n.lastRefusal && (
                   <p className="mt-1 break-words text-xs text-red-600 dark:text-red-400">
                     Last message not delivered, {new Date(n.lastRefusal.at).toLocaleString("en-GB")}:{" "}
                     {n.lastRefusal.reason}
                   </p>
                 )}
-                {!n.templateStatus && (
+                {(!n.templateStatus || !n.startStatus) && (
                   <button
                     type="button"
                     className={`mt-2 ${secondaryBtn}`}
                     disabled={busy}
                     onClick={() => change({ action: "template", phoneId: n.phoneId }, "Sent to Meta for approval.")}
                   >
-                    Send it to Meta for approval
+                    Send what is missing to Meta for approval
                   </button>
                 )}
               </div>

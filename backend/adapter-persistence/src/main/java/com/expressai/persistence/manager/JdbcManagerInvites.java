@@ -156,6 +156,8 @@ public class JdbcManagerInvites implements ManagerInvites {
   @Override public void refused(long id, String reason) {
     tx.executeWithoutResult(status -> {
       fail(id, State.SENT);
+      // A visitor's send is booked under the negated id of their start.
+      if (id < 0) db.update("DELETE FROM manager_starts WHERE id=? AND state='SENT'", -id);
       db.update("UPDATE manager_invitation_sends SET refusal=? WHERE invitation_id=? AND refusal IS NULL",
           reason, id);
     });
@@ -212,6 +214,7 @@ public class JdbcManagerInvites implements ManagerInvites {
           """, Long.class, receiver, hash, tokenHash);
       if (sent.isEmpty() || unavailable(phone)) return Optional.empty();
       db.update("INSERT INTO manager_invitation_blocks VALUES (?)", hash);
+      db.update("DELETE FROM manager_starts WHERE phone=?", phone);
       db.update("""
           UPDATE manager_invitations SET state=CASE WHEN id=? THEN 'DECLINED' ELSE 'FAILED' END,
             phone=null,token_hash=null,expires_at=null

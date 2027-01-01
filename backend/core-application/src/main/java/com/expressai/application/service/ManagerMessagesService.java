@@ -47,12 +47,14 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
   private final Clock clock;
   private final ManagerInviteService invitations;
   private final ManagerSetup setup;
+  private final ManagerStartService starts;
 
   public ManagerMessagesService(ManagerNumber number, ProcessedMessageStore processed,
       ManagerLinks links, ManagerLinkService handshake, ManagerPicker picker,
       OwnerThreadDelivery delivery, AssistantProposalRepository proposals,
       AssistantProposalUseCase decisions, IngestIncomingWhatsappMessageService ingest,
-      WebChatRepository chats, Clock clock, ManagerInviteService invitations, ManagerSetup setup) {
+      WebChatRepository chats, Clock clock, ManagerInviteService invitations, ManagerSetup setup,
+      ManagerStartService starts) {
     this.number = number;
     this.processed = processed;
     this.links = links;
@@ -67,6 +69,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     this.clock = clock;
     this.invitations = invitations;
     this.setup = setup;
+    this.starts = starts;
   }
 
   @Override public boolean matches(String phoneNumberId) {
@@ -119,7 +122,7 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
     String phone = PhoneNumbers.digitsOnly(message.phone());
     if (number.number().equals(phone) || links.managerDigits(phone)) return true;
     if (message.id() == null || message.id().isBlank()) {
-      if (ManagerInviteService.button(message.action())) return true;
+      if (ManagerInviteService.button(message.action()) || ManagerStartService.button(message.action())) return true;
       return !shared || ManagerLinkService.holdsCode(message.text()) || privateEvent(receiver, phone, null, message.receivedAt());
     }
     if (phone == null || !phone.matches("[1-9][0-9]{1,14}")) return true;
@@ -134,6 +137,15 @@ public class ManagerMessagesService implements ManagerMessagesUseCase {
       links.remember(hash, null);
       if (link == null && (!invitations.mailsCode(message.action())
           || processed.recordIfAbsent(message.id()))) invitations.tap(receiver, phone, message.action(), now, at);
+      return true;
+    }
+    boolean start = ManagerStartService.button(message.action());
+    if (start || (link == null && starts.talking(receiver, phone, message.text(), now))) {
+      links.remember(hash, null);
+      if (link == null && processed.recordIfAbsent(message.id())) {
+        if (start) starts.tap(receiver, phone, message.action(), now);
+        else starts.answer(receiver, phone, message.text(), now, at);
+      }
       return true;
     }
     if (link == null && links.routed(hash)) return true;

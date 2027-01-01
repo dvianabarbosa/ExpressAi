@@ -5,7 +5,13 @@ translation: generated
 source_hash: 1f42ea2ad309dedd95382e45406ba02d70ac7a15f24330bf1c23d0f0fb6c94a5
 ---
 
-O ExpressAi atualmente funciona apenas por convite. Você precisa ter o acesso aprovado para o endereço de e-mail que utilizará, além de acesso a essa caixa de entrada. Criar uma conta ExpressAi não conecta automaticamente o WhatsApp, o Instagram ou o e-mail da sua empresa.
+A forma mais rápida de entrar é o WhatsApp. Digite seu telefone na [página inicial](https://expressai.bot/) e toque em **Sí, empezar** na mensagem que enviamos. Depois digite na conversa seu e-mail e o código que enviamos para ele. Sua conta fica pronta e [a configuração continua na conversa](/pt-br/getting-started/create-assistant/).
+
+Para usar o painel com essa conta, escolha **Continue with Google** com o mesmo e-mail, ou selecione **Forgot password?** na página de login para escolher uma senha. Não é preciso convite.
+
+## Sem o WhatsApp
+
+Registrar-se diretamente no site é apenas por convite. Você precisa ter o acesso aprovado para o endereço de e-mail que utilizará, além de acesso a essa caixa de entrada. Criar uma conta ExpressAi não conecta automaticamente o WhatsApp, o Instagram ou o e-mail da sua empresa.
 
 ## Registre-se e verifique
 

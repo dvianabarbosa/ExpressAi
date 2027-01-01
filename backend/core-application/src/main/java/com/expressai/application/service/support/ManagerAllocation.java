@@ -26,6 +26,18 @@ public class ManagerAllocation {
         .filter(s -> !s.isEmpty()).findFirst().orElse("");
   }
 
+  /** A visitor typed their phone and no number can write to them yet. */
+  public void visitorWaiting() {
+    try {
+      if (!operator.isEmpty() && mail.available()) {
+        mail.send(operator, "Manager number needed",
+            "A visitor of the website is waiting for a manager number.\n" + base + "/dashboard/admin/manager-numbers");
+      }
+    } catch (RuntimeException unavailable) {
+      log.warning("[manager-pool] notice failed cause=" + unavailable.getClass().getSimpleName());
+    }
+  }
+
   void request(UserId user) {
     try {
       if (!pool.request(user)) return;
