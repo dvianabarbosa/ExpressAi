@@ -302,6 +302,17 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     return store.optIn(user, phone, NOW, false).orElseThrow();
   }
 
+  /** Messages this phone already got today, whoever asked for them. */
+  private void earlierSends(int count) {
+    for (int i = 1; i <= count; i++) {
+      db.update("""
+          INSERT INTO manager_invitation_sends(invitation_id,phone_hash,phone_id,token_hash,
+            opted_in_at,claimed_at) VALUES (?,?,?,?,?,?)
+          """, -i, sha256Hex(PHONE), LINE, "earlier-" + i, java.sql.Timestamp.from(NOW),
+          java.sql.Timestamp.from(NOW));
+    }
+  }
+
   private boolean claim(Waiting item, String token) {
     return store.claim(item, LINE, sha256Hex(token), NOW, () -> true);
   }
@@ -451,9 +462,10 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
     refused("manager_own_number", () -> service.invite(A, "34991"));
     var stale = waiting(A, "34123");
     var late = waiting(C, PHONE);
-    for (String phone : List.of("34111", "34222", PHONE)) service.invite(A, phone);
+    for (String phone : List.of("34111", "34222", "34444", "34555", PHONE)) service.invite(A, phone);
     assertThat(claim(stale, "stale")).isFalse();
     refused("manager_account_limit", () -> service.invite(A, "34333"));
+    earlierSends(3);
     service.invite(B, PHONE);
     refused("manager_phone_limit", () -> claim(late, "late"));
     assertThat(store.optIn(A, "34333", NOW.plusSeconds(86400), false)).isPresent();
@@ -509,12 +521,13 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
   }
 
   @Test void twoAccountsRaceForTheLastPhoneSlot() throws Exception {
+    earlierSends(3);
     assertThat(claim(waiting(A, PHONE), "first")).isTrue();
     var b = waiting(B, PHONE);
     var c = waiting(C, PHONE);
     race(() -> tryClaim(b), () -> tryClaim(c));
     assertThat(db.queryForObject("SELECT count(*) FROM manager_invitation_sends",
-        Integer.class)).isEqualTo(2);
+        Integer.class)).isEqualTo(5);
   }
 
   private boolean tryClaim(Waiting item) {
