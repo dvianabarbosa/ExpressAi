@@ -9,7 +9,7 @@ Un asistente es un bot con su propia configuración, conocimiento, conversacione
 
 ## Primero, pasa tu asistente de administración a tu teléfono
 
-Tu asistente de administración cuida de los demás desde WhatsApp, por eso va primero. En la primera pantalla, escribe tu número de WhatsApp, de empresa o personal, y selecciona **Empezar**. Cuando llegue su mensaje, pulsa **Sí, empezar**. Enviamos un código al email con el que inicias sesión: escríbelo en ese chat para confirmar que la cuenta es tuya. Después te pregunta el nombre de tu negocio, el número al que escriben tus clientes y a qué te dedicas, crea el asistente y te envía un enlace para [conectar ese número](/es/getting-started/connect-whatsapp/). Luego repasa contigo cómo debe responder el asistente, los recordatorios que quieres y las herramientas que puedes usar.
+Tu asistente de administración cuida de los demás desde WhatsApp, por eso va primero. En la primera pantalla, escribe tu número de WhatsApp, de empresa o personal, y selecciona **Empezar**. Su mensaje puede tardar unos minutos. Cuando llegue, pulsa **Sí, empezar**. Enviamos un código al email con el que inicias sesión: escríbelo en ese chat para confirmar que la cuenta es tuya. Después te pregunta el nombre de tu negocio, el número al que escriben tus clientes y a qué te dedicas, crea el asistente y te envía un enlace para [conectar ese número](/es/getting-started/connect-whatsapp/). Luego repasa contigo cómo debe responder el asistente, los recordatorios que quieres y las herramientas que puedes usar.
 
 También puedes crear un asistente desde el panel cuando tu asistente de administración esté vinculado.
 

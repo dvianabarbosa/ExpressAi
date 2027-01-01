@@ -29,6 +29,7 @@ const COPY = {
     other: "Use another number",
     sent: "We've just written to you",
     sentBody: "Open WhatsApp on {phone} and tap «Sí, empezar». To check it's you, we then email you a code: type it in that chat and your assistant starts setting up your business with you.",
+    sentWait: "The message can take a few minutes to arrive. You don't need to send it again.",
     waiting: "Your WhatsApp contact is being prepared",
     waitingBody: "We'll write to {phone} as soon as it is ready. You don't have to do anything else.",
     linked: "Your phone is registered",
@@ -51,6 +52,7 @@ const COPY = {
     other: "Usar otro número",
     sent: "Te acabamos de escribir",
     sentBody: "Abre WhatsApp en el {phone} y pulsa «Sí, empezar». Para comprobar que eres tú, te enviamos un código por email: escríbelo en ese chat y tu asistente empezará a preparar tu negocio contigo.",
+    sentWait: "El mensaje puede tardar unos minutos en llegar. No hace falta que lo pidas otra vez.",
     waiting: "Estamos preparando tu contacto de WhatsApp",
     waitingBody: "Escribiremos al {phone} en cuanto esté listo. No tienes que hacer nada más.",
     linked: "Tu teléfono está registrado",
@@ -73,6 +75,7 @@ const COPY = {
     other: "Usar un altre número",
     sent: "T'acabem d'escriure",
     sentBody: "Obri WhatsApp en el {phone} i prem «Sí, empezar». Per a comprovar que eres tu, t'enviem un codi per email: escriu-lo en eixe xat i el teu assistent començarà a preparar el teu negoci amb tu.",
+    sentWait: "El missatge pot tardar uns minuts a arribar. No cal que el demanes una altra vegada.",
     waiting: "Estem preparant el teu contacte de WhatsApp",
     waitingBody: "Escriurem al {phone} en quant estiga llest. No has de fer res més.",
     linked: "El teu telèfon està registrat",
@@ -263,6 +266,9 @@ export default function AdminFirst({ onAssistant, fallback }: { onAssistant: () 
           <p role="status" className="mt-2 max-w-prose text-sm text-zinc-600 dark:text-zinc-300">
             {state === "LINKED" ? c.linkedBody : to(state === "SENT" ? c.sentBody : c.waitingBody)}
           </p>
+          {state === "SENT" && (
+            <p className="mt-2 max-w-prose text-sm text-zinc-500 dark:text-zinc-400">{c.sentWait}</p>
+          )}
           {state !== "LINKED" && (
             <button type="button" onClick={() => setAgain(true)} className={`mt-4 ${QUIET}`}>
               {c.other}
