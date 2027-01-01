@@ -92,11 +92,12 @@ public class WebSecurityConfig {
             // Short-URL → Stripe Checkout redirect. PaymentId is a UUID so the link is
             // unguessable; the Stripe URL itself carries the authenticated fid fragment.
             .requestMatchers(HttpMethod.GET, "/api/checkout/*").permitAll()
+            // The same for a visitor of the landing page, who has no account yet.
             // The voice-call agent is a platform service, not a user — no session, no
             // X-ExpressAi-User-Email header, so InternalApiAuthenticationFilter never populates
             // an Authentication for it. Authorize directly on the internal token instead of
             // falling through to anyRequest().authenticated(), which would 401 every call.
-            .requestMatchers("/api/internal/voice/**").access((authSupplier, ctx) ->
+            .requestMatchers("/api/internal/voice/**", "/api/internal/start/**").access((authSupplier, ctx) ->
                 new AuthorizationDecision(
                     internalApiAuthenticationFilter.isInternalRequest(ctx.getRequest())))
             .anyRequest().authenticated())

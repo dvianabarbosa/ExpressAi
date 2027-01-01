@@ -7,6 +7,7 @@ import CookieConsent from "@/components/CookieConsent";
 import CurrentYear from "@/components/CurrentYear";
 import AssistantMascot from "@/components/landing/AssistantMascot";
 import BotSimulator from "@/components/landing/BotSimulator";
+import StartOnWhatsApp from "@/components/landing/StartOnWhatsApp";
 import { Snow, useChristmas } from "@/components/landing/Christmas";
 import { waMeHref } from "@/components/WhatsAppFab";
 import { LanguageProvider, useLanguage, pick, type Lang } from "@/lib/language-context";
@@ -528,11 +529,11 @@ function HomeContent() {
             </div>
             {/* The pet's viewBox now has 34 units of headroom above the body for hair (≈ 14% of its width),
                 so the old top margins shrink by that much to keep the pet where it was. */}
-            <AssistantMascot title={s.mascot} santaHat={christmas} className={`${christmas ? "mt-2" : "-mt-3"} h-auto w-[168px] sm:mt-0.5 sm:w-[260px] md:-mt-0.5 md:w-[300px]`} />
+            <AssistantMascot title={s.mascot} santaHat={christmas} className={`${christmas ? "mt-2" : "-mt-3"} h-auto w-[140px] sm:mt-0.5 sm:w-[170px] md:w-[180px]`} />
             {christmas && <Snow />}
           </div>
 
-          <h1 className="mt-5 max-w-[16ch] text-balance text-[2.25rem] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl md:mt-8 md:text-7xl">
+          <h1 className="mt-5 max-w-[16ch] text-balance text-[2.25rem] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-5xl md:text-6xl">
             {s.titleA}
             <span className="text-[#008236]">24/7</span>
             {s.titleB}
@@ -541,18 +542,24 @@ function HomeContent() {
             {s.sub}
           </p>
 
-          <div className="mt-6 flex flex-col items-center gap-2 sm:mt-8 sm:flex-row sm:gap-5">
-            {wa && (
-              <a
-                href={wa}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2.5 rounded-full bg-[#25D366] px-7 py-3.5 text-base font-semibold text-[#052e16] hover:bg-[#1ebe5d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 transition-colors"
-              >
-                <WhatsAppGlyph className="h-5 w-5" />
-                {s.cta}
-              </a>
-            )}
+          <div className="mt-6 flex w-full flex-col items-center">
+            <StartOnWhatsApp
+              fallback={
+                wa && (
+                  <a
+                    href={wa}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2.5 rounded-full bg-[#25D366] px-7 py-3.5 text-base font-semibold text-[#052e16] hover:bg-[#1ebe5d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 transition-colors"
+                  >
+                    <WhatsAppGlyph className="h-5 w-5" />
+                    {s.cta}
+                  </a>
+                )
+              }
+            />
+          </div>
+          <div className="mt-5 flex flex-col items-center gap-2 sm:flex-row sm:gap-5">
             <a
               href={SOURCE_URL}
               target="_blank"

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { randomBytes } from "crypto";
+import { hasChatAccount } from "@/lib/chat-accounts";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { forgotPasswordSchema } from "@/lib/validations";
 
@@ -20,11 +21,18 @@ export async function POST(req: Request) {
     // Always return generic success to prevent email enumeration
     const genericResponse = NextResponse.json({ ok: true });
 
-    const user = await prisma.user.findUnique({ where: { email } });
-    // Only proceed for users with a password (credentials signup)
-    if (!user?.password) {
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { password: true, _count: { select: { accounts: true } } },
+    });
+    // Users with a password (credentials signup), and accounts opened in WhatsApp, which choose
+    // their first one here: only whoever reads the mailbox can. Registering would instead let a
+    // stranger pick the password and wait for the owner to confirm the address.
+    const firstPassword = !user?.password && !user?._count.accounts && (await hasChatAccount(email));
+    if (!user?.password && !firstPassword) {
       return genericResponse;
     }
+    if (!user) await prisma.user.create({ data: { email } });
 
     // Delete any existing reset tokens for this user
     await prisma.verificationToken.deleteMany({

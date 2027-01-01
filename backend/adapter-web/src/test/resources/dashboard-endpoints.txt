@@ -8,6 +8,9 @@ ManagerInviteController.invite POST /api/account/manager-invite LINK manager
 ManagerLinkController.status GET /api/account/manager-link LINK manager
 ManagerLinkController.mint POST /api/account/manager-link/code LINK manager
 ManagerLinkController.unlink DELETE /api/account/manager-link LINK manager
+ManagerStartController.available GET /api/internal/start EXCLUDED visitors without an account
+ManagerStartController.start POST /api/internal/start EXCLUDED visitors without an account
+ManagerStartController.account POST /api/internal/start/account EXCLUDED web sign-in check
 OwnerLinkConfirmController.preview GET /api/owner-link/confirm/{token} LINK owner_link
 OwnerLinkConfirmController.confirm POST /api/owner-link/confirm/{token} LINK owner_link
 AdminManagerNumbersController.inventory GET /api/admin/manager-numbers EXCLUDED platform operators only

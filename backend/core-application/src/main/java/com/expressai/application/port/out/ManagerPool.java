@@ -13,9 +13,9 @@ public interface ManagerPool {
   /** The newest invitation of the last seven days that Meta did not deliver. */
   record Refusal(String reason, Instant at) {}
   record Entry(String phoneId, String wabaId, String digits, int capacity, int used,
-      String templateStatus, Refusal lastRefusal) {
+      String templateStatus, String startStatus, Refusal lastRefusal) {
     public Entry(String phoneId, String wabaId, String digits, int capacity, int used) {
-      this(phoneId, wabaId, digits, capacity, used, null, null);
+      this(phoneId, wabaId, digits, capacity, used, null, null, null);
     }
     @Override public String toString() { return "Manager number"; }
   }
@@ -24,6 +24,8 @@ public interface ManagerPool {
   }
 
   Optional<Line> assigned(UserId user);
+  /** The number the next account would get. Reserves nothing. */
+  Optional<Line> free();
   boolean reserved(String phoneId);
   List<String> subscriptions();
   List<Entry> entries();

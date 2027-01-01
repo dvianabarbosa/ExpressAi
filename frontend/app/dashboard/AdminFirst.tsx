@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage, pick } from "@/lib/language-context";
+import { phoneDigits } from "@/lib/phone-digits";
 import MoveToPhone, { useMoveToPhone } from "@/app/dashboard/bots/[id]/MoveToPhone";
 
 type State = "NONE" | "WAITING" | "SENT" | "FAILED" | "DECLINED" | "LINKED";
@@ -90,15 +91,6 @@ const COPY = {
 
 /** The message is out or queued, or the phone already linked. */
 const onItsWay = (state?: State | null) => state === "SENT" || state === "WAITING" || state === "LINKED";
-
-/** International digits, or null. A nine-digit Spanish number gets its prefix. */
-function phoneDigits(value: string): string | null {
-  const plus = value.trim().startsWith("+");
-  let digits = value.replace(/\D/g, "");
-  if (!plus && digits.startsWith("00")) digits = digits.slice(2);
-  else if (!plus && /^[6-9]\d{8}$/.test(digits)) digits = `34${digits}`;
-  return /^[1-9]\d{8,14}$/.test(digits) ? digits : null;
-}
 
 const PRIMARY =
   "inline-flex items-center justify-center min-h-[40px] bg-[#25D366] text-[#052e16] text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#1ebe5d] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:opacity-50";

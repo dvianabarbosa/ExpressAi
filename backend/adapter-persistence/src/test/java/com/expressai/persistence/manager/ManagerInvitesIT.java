@@ -136,7 +136,8 @@ class ManagerInvitesIT extends AbstractPostgresIntegrationTest {
         () -> NOW, PlanResolver.of(mock(SubscriptionRepository.class), Plan.FREE),
         new ProductFlavorPolicy(flavor), mock(AnnounceChannelUseCase.class), number, root);
     messages = new ManagerMessagesService(number, processed, root, handshake, null, delivery, null,
-        null, null, null, () -> now, service, new ManagerSetup(create, BASE));
+        null, null, null, () -> now, service, new ManagerSetup(create, BASE),
+        mock(com.expressai.application.service.ManagerStartService.class));
   }
 
   private void approval(String state) {

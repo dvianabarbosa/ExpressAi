@@ -117,6 +117,17 @@ public class ManagerLinkService implements ManagerLinkUseCase {
   String mailCode(UserId user, String phone, String code) {
     var account = users.findById(user).orElseThrow();
     String email = account.email().value();
+    sendCode(email, phone, code);
+    String name = firstName(account.name().orElse(""));
+    return (name.isEmpty() ? "" : "¿Eres " + name + "? ")
+        + "Para comprobar que la cuenta es tuya, hemos enviado un código a " + maskedEmail(email)
+        + ". Escríbelo aquí; caduca en 15 minutos.\n\n"
+        + (name.isEmpty() ? "" : "Are you " + name + "? ")
+        + "To check that the account is yours, we emailed a code to " + maskedEmail(email)
+        + ". Type it here; it expires in 15 minutes.";
+  }
+
+  void sendCode(String email, String phone, String code) {
     mail.send(email, "ExpressAi: " + dashed(code), """
         Tu código es %1$s
         Escríbelo en el chat de WhatsApp de ExpressAi en el teléfono %2$s. Caduca en 15 minutos.
@@ -126,13 +137,6 @@ public class ManagerLinkService implements ManagerLinkUseCase {
         Type it in the ExpressAi WhatsApp chat on the phone %2$s. It expires in 15 minutes.
         If this wasn't you, ignore this message and don't share the code: it gives access to your account.
         """.formatted(dashed(code), masked(phone)));
-    String name = firstName(account.name().orElse(""));
-    return (name.isEmpty() ? "" : "¿Eres " + name + "? ")
-        + "Para comprobar que la cuenta es tuya, hemos enviado un código a " + maskedEmail(email)
-        + ". Escríbelo aquí; caduca en 15 minutos.\n\n"
-        + (name.isEmpty() ? "" : "Are you " + name + "? ")
-        + "To check that the account is yours, we emailed a code to " + maskedEmail(email)
-        + ". Type it here; it expires in 15 minutes.";
   }
 
   /** The owner typed their name and the phone may be a stranger's: one plain word, never a link. */
@@ -266,6 +270,11 @@ public class ManagerLinkService implements ManagerLinkUseCase {
 
   static boolean holdsCode(String text) {
     return text != null && CODE.matcher(text).results().anyMatch(m -> codeLike(m.group()));
+  }
+
+  static java.util.List<String> codes(String text) {
+    return CODE.matcher(text).results().map(java.util.regex.MatchResult::group)
+        .filter(ManagerLinkService::codeLike).toList();
   }
 
   private static String codeHash(String code) {

@@ -112,7 +112,14 @@ number that was added first when it opens its account page or creates an assista
 number it waits, the first address in `ADMIN_EMAILS` gets one email, and the owner can still link a phone to each
 assistant. A number you add goes to the account you choose, or to the one that has waited longest.
 
-To set up a new customer:
+**Sign-up from the landing page.** With platform mail and a manager number list (or one manager number for
+everyone), the landing page asks visitors for their phone and the free number writes to them. Anyone can then open
+an account by proving an email in the chat, without **Access requests**. The message is a second template,
+`manager_start`, which Meta must approve on each WhatsApp account; **Manager numbers** shows its status and
+submits it. Meta also needs a payment method on that WhatsApp account. Without a free number visitors wait in
+order and the first address in `ADMIN_EMAILS` gets an email. The site writes to at most 50 visitors a day.
+
+To set up a customer by hand:
 
 1. Add and verify the number in WhatsApp Manager, in your own business and not the customer's. Set its
    display name and picture there. Do not open the number in WhatsApp or WhatsApp Business. The phone or
